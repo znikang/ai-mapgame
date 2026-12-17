@@ -66,12 +66,12 @@
   <span id="clock">13:30</span>
   <button id="play" title="讓時間自動前進">▶</button>
   <select id="weather" title="天氣"></select>
-  <button id="elecToggle" title="在地圖上打一場十分鐘的虛構選舉">選舉模式</button>
+  <button id="elecToggle" title="在地圖上打一場虛構選舉">選舉模式</button>
   <span class="spacer"></span>
   <span id="stat"></span>
 </div>
 <div id="help" class="panel">左鍵拖曳：平移　右鍵拖曳：旋轉與俯仰　滾輪：縮放　WASD：平移　Q/E：旋轉　N：日夜切換</div>
-<div id="credit">v39　地圖資料 © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors　建築 © <a href="https://overturemaps.org" target="_blank" rel="noopener">Overture Maps Foundation</a></div>
+<div id="credit">v40　地圖資料 © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors　建築 © <a href="https://overturemaps.org" target="_blank" rel="noopener">Overture Maps Foundation</a></div>
 <div id="army" class="panel"><span id="armyInfo">紅 0 人 0 屋　藍 0 人 0 屋</span> <button id="dropRed" title="按下後點地圖放紅隊，再按一次取消">放紅隊</button> <button id="dropBlue" title="按下後點地圖放藍隊，再按一次取消">放藍隊</button> <button id="armyClear">清空</button></div>
 <div id="walk" class="panel"><span id="walkInfo">小人</span> <button id="walkGo" title="直接飛到他附近">偷看位置</button> <button id="walkFollow">跟著他</button></div>
 <div id="elec" class="panel">
@@ -83,14 +83,14 @@
   <div class="row">立場：<span id="elecStance"></span></div>
   <div id="elecLie" class="hint" style="color:#ffb86b"></div>
   <div id="elecMine"></div>
-  <div class="row">候選人數：<select id="elecN"><option value="2">2 位</option><option value="3" selected>3 位</option><option value="4">4 位</option></select><span class="hint">（含你自己，其餘是電腦）</span></div>
-  <div class="row"><button id="elecStart" title="以畫面中央為選區，重新開始一輪">開始十分鐘選戰</button><button id="elec_walk" title="按下後點地圖放一位助選員">助選員 10</button><button id="elec_truck" title="按下後點地圖放一輛宣傳車">宣傳車 80</button><button id="elecHelp">怎麼玩？</button></div>
+  <div class="row">候選人數：<select id="elecN"><option value="2">2 位</option><option value="3" selected>3 位</option><option value="4">4 位</option></select><span class="hint">（含你自己）</span>　一場：<select id="elecLen"><option value="3">3 分鐘</option><option value="5" selected>5 分鐘</option><option value="10">10 分鐘</option></select></div>
+  <div class="row"><button id="elecStart" title="以畫面中央為選區，重新開始一輪">開始選戰</button><button id="elec_walk" title="按下後點地圖放一位助選員">助選員 10</button><button id="elec_truck" title="按下後點地圖放一輛宣傳車">宣傳車 80</button><button id="elecHelp">怎麼玩？</button></div>
   <div class="hint">你是橘隊。選議題和立場 → 按助選員或宣傳車 → 點地圖放下去。沒按按鈕時點房子可以傾聽。</div>
 </div>
 <div id="elecResult"></div>
 <div id="elecHelpBox">
   <h3>選舉模式怎麼玩</h3>
-  <p class="lead">十分鐘內，在黃色光牆圍起來的選區裡爭取選票。你是橘隊，其他候選人是電腦。所有隊伍、議題與選民都是虛構的。</p>
+  <p class="lead">一場可以選 3、5 或 10 分鐘（短的場次就是整體快轉，下面的秒數以 10 分鐘場為準）。時間內，在黃色光牆圍起來的選區裡爭取選票。你是橘隊，其他候選人是電腦。所有隊伍、議題與選民都是虛構的。</p>
   <h4>一、你能做的事</h4>
   <ol>
     <li><b>傾聽</b>：沒按任何按鈕時點一棟房子，會告訴你這戶大約幾人、最在意哪兩個議題、各想要哪種立場。</li>
@@ -131,7 +131,7 @@
   </ul>
   <h4>六、時間</h4>
   <ul>
-    <li>最後兩分鐘是<b>衝刺</b>：所有效果加倍、不再退燒。</li>
+    <li>最後五分之一的時間是<b>衝刺</b>：所有效果加倍、不再退燒。</li>
     <li>同時有<b>媒體查核</b>：講過兩種立場的隊伍會被隨機抽查。</li>
   </ul>
   <button id="elecHelpClose">知道了</button>
@@ -139,7 +139,7 @@
 <div id="toast"></div>
 <div id="err"></div>
 <script src="three.global.js"></script>
-<script src="map.js?v=39"></script>
-<script src="election.js?v=10"></script>
+<script src="map.js?v=40"></script>
+<script src="election.js?v=11"></script>
 </body>
 </html>

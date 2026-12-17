@@ -20,7 +20,7 @@ const STANCE = [['拓寬道路', '人行優先'], ['壓低房價', '保住房價
 const NAMES = ['橘隊', '紫隊', '粉隊', '棕隊'], COLS = [M.col(0.95, 0.5, 0.1), M.col(0.55, 0.3, 0.85), M.col(0.93, 0.4, 0.62), M.col(0.5, 0.33, 0.2)], CSS = ['#f08a1c', '#9a62e0', '#ee66a0', '#86562f'];
 const Z = () => new Array(E.n).fill(0);
 const ROUND = 600, COST = { walk: 10, truck: 80 }, CELL = 25, RADIUS = 80;   // 選區半徑 800 公尺       // 一輪 600 秒；「里」用 250 公尺見方的格子代替
-const E = { on: false, running: false, t: 0, houses: [], units: [], trucks: [], n: 3, money: [100, 100, 100], act: [0, 1, 2, 3, 4, 5], place: null, cx: 0, cz: 0, groups: [], ai: [0, 4, 6, 8], trust: [1, 1, 1, 1], said: [], caught: [0, 0, 0, 0], rumor: 0, lastToast: 0, tick: 0, fund: 0, flag: 0, saved: null, truckMesh: null, log: '' };
+const E = { speed: 2, on: false, running: false, t: 0, houses: [], units: [], trucks: [], n: 3, money: [100, 100, 100], act: [0, 1, 2, 3, 4, 5], place: null, cx: 0, cz: 0, groups: [], ai: [0, 4, 6, 8], trust: [1, 1, 1, 1], said: [], caught: [0, 0, 0, 0], rumor: 0, lastToast: 0, tick: 0, fund: 0, flag: 0, saved: null, truckMesh: null, log: '' };
 
 // ---- 選民：把戰場範圍內的房子整理成一份名單 ----
 function buildHouses() {
@@ -113,6 +113,7 @@ function spend(tm, kind, x, z, issue, stance) {
 // ---- 每一幀 ----
 function step(dt) {
   if (!E.running) return;
+  dt *= E.speed;                                                                           // 一場的長度可以選：內部固定跑 600 秒的進度，短的場次就是整體快轉
   const sprint = E.t > ROUND - 120;                                                       // 最後兩分鐘衝刺：效果加倍、不再退燒
   E.t += dt;
   for (let tm = 0; tm < E.n; tm++) E.money[tm] += 2 * dt;                                   // 政黨補助
@@ -369,8 +370,8 @@ function talking(tm) {
 }
 function hud() {
   if (!E.on) return;
-  const left = Math.max(0, ROUND - E.t), r = E.houses.length ? tally() : { votes: Z() }, tot = r.votes.reduce((x, y) => x + y, 0);
-  $('elecTime').textContent = E.running ? Math.floor(left / 60) + ':' + String(Math.floor(left % 60)).padStart(2, '0') + (left < 120 ? '　最後衝刺！' : '') : (E.log || '尚未開始');
+  const left = Math.max(0, ROUND - E.t) / E.speed, r = E.houses.length ? tally() : { votes: Z() }, tot = r.votes.reduce((x, y) => x + y, 0);
+  $('elecTime').textContent = E.running ? Math.floor(left / 60) + ':' + String(Math.floor(left % 60)).padStart(2, '0') + (left < 120 / E.speed ? '　最後衝刺！' : '') : (E.log || '尚未開始');
   $('elecMoney').textContent = '經費 ' + Math.floor(E.money[0]);
   // 畫面離開選區時提示選區在哪個方向、多遠
   const off = Math.hypot(M.view.x - E.cx, M.view.z - E.cz), DIRS = ['北', '東北', '東', '東南', '南', '西南', '西', '西北'];
@@ -386,7 +387,7 @@ function hud() {
   const flags = Z();
   for (const v of M.OWN.values()) flags[v - 1]++;
   $('elecList').innerHTML = NAMES.slice(0, E.n).map((nm, tm) => '<div><i style="background:' + CSS[tm] + '"></i><b>' + nm + (tm ? '' : '（你）') + '</b><span>' + talking(tm) + '</span><span>' + (tot > 1 ? Math.round(r.votes[tm] / tot * 100) + '%' : '—') + '</span><span title="誠信：說謊被抓到會下降，影響拜票效果與捐款">信 ' + Math.round(E.trust[tm] * 100) + '</span><span>旗 ' + flags[tm] + '</span><span>人 ' + E.units.filter((u) => u.team === tm && u.hp > 0).length + ' 車 ' + E.trucks.filter((c) => c.team === tm).length + '</span></div>').join('');
-  $('elecMine').innerHTML = E.groups.filter((g) => g.team === 0).map((g) => '<div>' + (g.kind === 'walk' ? '助選員' : '宣傳車') + '　<b>' + ISSUES[g.issue] + '：' + STANCE[g.issue][g.stance] + '</b>　<span>剩 ' + Math.ceil(g.life) + ' 秒</span></div>').join('') || (E.running ? '<div><span>你場上現在沒有人</span></div>' : '');
+  $('elecMine').innerHTML = E.groups.filter((g) => g.team === 0).map((g) => '<div>' + (g.kind === 'walk' ? '助選員' : '宣傳車') + '　<b>' + ISSUES[g.issue] + '：' + STANCE[g.issue][g.stance] + '</b>　<span>剩 ' + Math.ceil(g.life / E.speed) + ' 秒</span></div>').join('') || (E.running ? '<div><span>你場上現在沒有人</span></div>' : '');
   const two = E.said[0] ? E.said[0].map((v, i) => (v === 3 ? ISSUES[i] : null)).filter(Boolean) : [];
   $('elecLie').textContent = two.length ? '你在「' + two.join('、') + '」上講過兩種立場，兩種說法碰頭就會穿幫' + (E.caught[0] ? '（已被抓到 ' + E.caught[0] + ' 戶）' : '') : (E.caught[0] ? '已被抓到 ' + E.caught[0] + ' 戶' : '');
   for (const k of ['walk', 'truck']) { const b = $('elec_' + k); b.disabled = !E.running || E.money[0] < COST[k]; b.classList.toggle('on', E.place === k); }
@@ -394,6 +395,7 @@ function hud() {
 function setup() {
   E.cx = M.view.x; E.cz = M.view.z;
   E.n = clamp(+$('elecN').value || 3, 2, 4);
+  E.speed = 10 / clamp(+$('elecLen').value || 5, 1, 10);
   for (let tm = 0; tm < E.n; tm++) M.TEAM_COL[tm] = COLS[tm].clone();
   // 抽這一場的議題
   const pool = ISSUES.map((n, i) => i);
