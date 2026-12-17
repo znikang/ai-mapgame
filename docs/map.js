@@ -1359,7 +1359,7 @@ function isForestTile(key) {
 function forestTrees(ox, oz, blk) {
   const list = FOREST.filter((f) => f.x1 >= ox && f.x0 <= ox + TS && f.z1 >= oz && f.z0 <= oz + TS), out = [];
   if (!list.length) return out;
-  const step = quality === 'high' ? 2.35 : quality === 'med' ? 2.8 : 3.8, n = Math.floor(TS / step);
+  const step = quality === 'high' ? 2.63 : quality === 'med' ? 3.13 : 4.25, n = Math.floor(TS / step);
   for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
     const hh = (Math.imul(Math.round(ox) + i * 31 + 5, 73856093) ^ Math.imul(Math.round(oz) + j * 17 + 3, 19349663)) >>> 0;
     const x = (i + 0.15 + ((hh >>> 4) % 100) / 143) * step, z = (j + 0.15 + ((hh >>> 12) % 100) / 143) * step;
