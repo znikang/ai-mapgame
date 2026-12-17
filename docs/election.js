@@ -11,9 +11,11 @@ window.TT_ELECTION = function (M) {
 'use strict';
 const T = M.T, $ = (id) => document.getElementById(id), clamp = M.clamp;
 const ISSUES = ['交通', '房價', '綠地', '治安', '防災'];
-const NAMES = ['橘隊', '紫隊'], COLS = [M.col(0.95, 0.5, 0.1), M.col(0.55, 0.3, 0.85)], CSS = ['#f08a1c', '#9a62e0'];
+// 最多四位候選人：第一位是玩家，其餘是電腦。名字、隊伍與顏色都是虛構的
+const NAMES = ['橘隊', '紫隊', '粉隊', '棕隊'], COLS = [M.col(0.95, 0.5, 0.1), M.col(0.55, 0.3, 0.85), M.col(0.93, 0.4, 0.62), M.col(0.5, 0.33, 0.2)], CSS = ['#f08a1c', '#9a62e0', '#ee66a0', '#86562f'];
+const Z = () => new Array(E.n).fill(0);
 const ROUND = 600, COST = { walk: 30, truck: 80 }, CELL = 25;       // 一輪 600 秒；「里」用 250 公尺見方的格子代替
-const E = { on: false, running: false, t: 0, houses: [], units: [], trucks: [], money: [100, 100], issues: [[0, 1], [2, 3]], place: null, cx: 0, cz: 0, ai: 4, tick: 0, fund: 0, flag: 0, saved: null, truckMesh: null, log: '' };
+const E = { on: false, running: false, t: 0, houses: [], units: [], trucks: [], n: 3, money: [100, 100, 100], issues: [[0, 1], [2, 3], [1, 4], [0, 3]], place: null, cx: 0, cz: 0, ai: [0, 4, 6, 8], tick: 0, fund: 0, flag: 0, saved: null, truckMesh: null, log: '' };
 
 // ---- 選民：把戰場範圍內的房子整理成一份名單 ----
 function buildHouses() {
@@ -41,7 +43,7 @@ function buildHouses() {
         (old ? 0.7 : 0.2) + j(4),                                                         // 治安：巷弄裡的老社區
         (M.inWater(x + 6, z) || M.inWater(x - 6, z) || M.inWater(x, z + 6) || M.inWater(x, z - 6) ? 0.8 : M.heightAt(x, z) > 4 ? 0.6 : 0.1) + j(5),   // 防災：河邊與山坡
       ].map((v) => clamp(v, 0, 1));
-      H.push({ key: t.key + ':' + i, x, z, r, pop, w, old, turnout: 0.5 + (old ? 0.18 : 0) + j(6) * 0.4, aware: [0, 0], like: [0, 0], visits: [0, 0], claim: [0, 0], cell: Math.floor((x - E.cx + 500) / CELL) + ',' + Math.floor((z - E.cz + 500) / CELL), flag: 0 });
+      H.push({ key: t.key + ':' + i, x, z, r, pop, w, old, turnout: 0.5 + (old ? 0.18 : 0) + j(6) * 0.4, aware: Z(), like: Z(), visits: Z(), claim: Z(), cell: Math.floor((x - E.cx + 500) / CELL) + ',' + Math.floor((z - E.cz + 500) / CELL), flag: 0 });
     }
   }
   return H;
@@ -70,7 +72,7 @@ function step(dt) {
   if (!E.running) return;
   const sprint = E.t > ROUND - 120;                                                       // 最後兩分鐘衝刺：效果加倍、不再退燒
   E.t += dt;
-  for (let tm = 0; tm < 2; tm++) E.money[tm] += 2 * dt;                                   // 政黨補助
+  for (let tm = 0; tm < E.n; tm++) E.money[tm] += 2 * dt;                                   // 政黨補助
   // 助選員：找一戶還沒完全支持自己的人家，走過去拜票兩秒
   for (const u of E.units) {
     u.life -= dt;
@@ -97,7 +99,7 @@ function step(dt) {
       h.aware[tm] = Math.min(1, h.aware[tm] + 0.5);
       // 越熟越難拉；同一戶被拜訪超過三次開始反感
       h.like[tm] = clamp(h.like[tm] + (h.visits[tm] > 3 ? -0.06 : 0.3 * k * (1 - h.like[tm])), 0, 1);
-      h.like[1 - tm] *= 0.92;
+      for (let o = 0; o < E.n; o++) if (o !== tm) h.like[o] *= 0.93;                       // 被說服之後，對其他人的好感略降
       E.money[tm] += 3;                                                                   // 小額捐款
       h.claim[tm]--; u.goal = null;
     }
@@ -134,25 +136,32 @@ function step(dt) {
   E.trucks = E.trucks.filter((c) => c.life > 0);
   // 每 5 秒：退燒（知名度掉得快、好感度掉得慢）；每 10 秒：募款
   E.tick += dt;
-  if (E.tick >= 5) { E.tick = 0; if (!sprint) for (const h of E.houses) for (let tm = 0; tm < 2; tm++) { h.aware[tm] *= 0.97; h.like[tm] *= 0.992; } }
+  if (E.tick >= 5) { E.tick = 0; if (!sprint) for (const h of E.houses) for (let tm = 0; tm < E.n; tm++) { h.aware[tm] *= 0.97; h.like[tm] *= 0.992; } }
   E.fund += dt;
-  if (E.fund >= 10) { E.fund = 0; for (let tm = 0; tm < 2; tm++) { let n = 0; for (const h of E.houses) if (h.like[tm] > 0.5 && h.like[tm] > h.like[1 - tm]) n++; E.money[tm] += 4 * Math.sqrt(n); } }
-  // 電腦對手（紫隊）：有錢就放，挑「人多、對味、自己還沒經營」的地方；偶爾放宣傳車
-  E.ai -= dt;
-  if (E.ai <= 0) {
-    E.ai = 5 + Math.random() * 5;
-    const truck = E.money[1] >= COST.truck && Math.random() < 0.3;
-    if (truck || E.money[1] >= COST.walk) {
-      let best = null, bs = -1;
-      for (let k = 0; k < 40; k++) { const h = E.houses[Math.floor(Math.random() * E.houses.length)]; if (!h) break; const sc = match(h, 1) * Math.sqrt(h.pop) * (1 - h.like[1]) * (0.6 + h.like[0]); if (sc > bs) { bs = sc; best = h; } }
-      if (best) spend(1, truck ? 'truck' : 'walk', best.x, best.z);
-    }
+  if (E.fund >= 10) { E.fund = 0; for (let tm = 0; tm < E.n; tm++) { let n = 0; for (const h of E.houses) if (h.like[tm] > 0.5 && h.like[tm] >= Math.max(...h.like)) n++; E.money[tm] += 4 * Math.sqrt(n); } }
+  // 電腦對手：每位各自決定。有錢就放，挑「人多、對味、自己還沒經營、別人已經在經營」的地方；偶爾放宣傳車
+  for (let tm = 1; tm < E.n; tm++) {
+    E.ai[tm] -= dt;
+    if (E.ai[tm] > 0) continue;
+    E.ai[tm] = 5 + Math.random() * 5;
+    const truck = E.money[tm] >= COST.truck && Math.random() < 0.3;
+    if (!truck && E.money[tm] < COST.walk) continue;
+    let best = null, bs = -1;
+    for (let k = 0; k < 40; k++) { const h = E.houses[Math.floor(Math.random() * E.houses.length)]; if (!h) break; const sc = match(h, tm) * Math.sqrt(h.pop) * (1 - h.like[tm]) * (0.6 + Math.max(...h.like)); if (sc > bs) { bs = sc; best = h; } }
+    if (best) spend(tm, truck ? 'truck' : 'walk', best.x, best.z);
   }
   // 旗子：好感度明顯領先的那一隊插旗（每兩秒更新一次）
   E.flag += dt;
   if (E.flag >= 2) {
     E.flag = 0;
-    for (const h of E.houses) { const f = h.like[0] - h.like[1] > 0.12 ? 1 : h.like[1] - h.like[0] > 0.12 ? 2 : 0; if (f !== h.flag) { h.flag = f; if (f) M.OWN.set(h.key, f); else M.OWN.delete(h.key); M.FLAGS.dirty = true; } }
+    for (const h of E.houses) {
+      // 第一名要領先第二名一段才插旗
+      let a = 0, sec = 0;
+      for (let tm = 1; tm < E.n; tm++) if (h.like[tm] > h.like[a]) a = tm;
+      for (let tm = 0; tm < E.n; tm++) if (tm !== a) sec = Math.max(sec, h.like[tm]);
+      const f = h.like[a] - sec > 0.12 ? a + 1 : 0;
+      if (f !== h.flag) { h.flag = f; if (f) M.OWN.set(h.key, f); else M.OWN.delete(h.key); M.FLAGS.dirty = true; }
+    }
     hud();
   }
   M.ARMY.units = E.units;
@@ -162,25 +171,27 @@ function step(dt) {
 
 // 目前如果投票，各隊拿幾票。回傳 { votes, cells: Map(格子 -> [票, 票]) }
 function tally() {
-  const rain = { rain: 0.8, snow: 0.7, overcast: 0.95 }[M.getWeather()] || 1, votes = [0, 0], cells = new Map();
+  const rain = { rain: 0.8, snow: 0.7, overcast: 0.95 }[M.getWeather()] || 1, votes = Z(), cells = new Map();
   for (const h of E.houses) {
-    // 票 = 人口 × 投票意願 × 兩隊好感度的相對比例；沒聽過你的人不會投你（知名度是上限）
-    const a = [h.like[0] * (0.3 + 0.7 * h.aware[0]), h.like[1] * (0.3 + 0.7 * h.aware[1])], tot = a[0] + a[1] + 0.35;
-    const turnout = h.turnout * (h.old ? 1 - (1 - rain) * 0.4 : rain) * (0.55 + 0.45 * Math.max(h.aware[0], h.aware[1]));
+    // 票 = 人口 × 投票意願 × 各隊好感度的相對比例；沒聽過你的人不太會投你（知名度打折）
+    const a = h.like.map((v, tm) => v * (0.3 + 0.7 * h.aware[tm])), tot = a.reduce((x, y) => x + y, 0) + 0.35;
+    const turnout = h.turnout * (h.old ? 1 - (1 - rain) * 0.4 : rain) * (0.55 + 0.45 * Math.max(...h.aware));
     let c = cells.get(h.cell);
-    if (!c) cells.set(h.cell, c = [0, 0]);
-    for (let tm = 0; tm < 2; tm++) { const v = h.pop * turnout * a[tm] / tot; votes[tm] += v; c[tm] += v; }
+    if (!c) cells.set(h.cell, c = Z());
+    for (let tm = 0; tm < E.n; tm++) { const v = h.pop * turnout * a[tm] / tot; votes[tm] += v; c[tm] += v; }
   }
   return { votes, cells };
 }
 function finish() {
   E.running = false;
-  const r = tally();
-  let won = [0, 0], rows = '';
-  [...r.cells.values()].filter((c) => c[0] + c[1] > 5).forEach((c, i) => { const w = c[0] >= c[1] ? 0 : 1; won[w]++; rows += '<div><span>第 ' + (i + 1) + ' 里</span><b style="color:' + CSS[0] + '">' + Math.round(c[0]) + '</b> ： <b style="color:' + CSS[1] + '">' + Math.round(c[1]) + '</b></div>'; });
-  const w = won[0] !== won[1] ? (won[0] > won[1] ? 0 : 1) : (r.votes[0] >= r.votes[1] ? 0 : 1);
+  const r = tally(), won = Z(), lead = (c) => c.indexOf(Math.max(...c));
+  let rows = '';
+  [...r.cells.values()].filter((c) => c.reduce((x, y) => x + y, 0) > 5).forEach((c, i) => { won[lead(c)]++; rows += '<div><span>第 ' + (i + 1) + ' 里</span>' + c.map((v, tm) => '<b style="color:' + CSS[tm] + '">' + Math.round(v) + '</b>').join(' ： ') + '</div>'; });
+  // 贏最多里的當選；同樣多就比總票數
+  let w = 0;
+  for (let tm = 1; tm < E.n; tm++) if (won[tm] > won[w] || (won[tm] === won[w] && r.votes[tm] > r.votes[w])) w = tm;
   E.log = NAMES[w] + '當選';
-  $('elecResult').innerHTML = '<h3 style="color:' + CSS[w] + '">' + NAMES[w] + '當選！</h3><p>贏得的里：<b style="color:' + CSS[0] + '">' + won[0] + '</b> ： <b style="color:' + CSS[1] + '">' + won[1] + '</b>　總票數：' + Math.round(r.votes[0]) + ' ： ' + Math.round(r.votes[1]) + '</p><div class="rows">' + rows + '</div><button id="elecAgain">再選一次</button>';
+  $('elecResult').innerHTML = '<h3 style="color:' + CSS[w] + '">' + NAMES[w] + '當選！</h3><p>贏得的里：' + won.map((v, tm) => '<b style="color:' + CSS[tm] + '">' + NAMES[tm] + ' ' + v + '</b>').join('　') + '</p><p>總票數：' + r.votes.map((v, tm) => '<b style="color:' + CSS[tm] + '">' + Math.round(v) + '</b>').join(' ： ') + '</p><div class="rows">' + rows + '</div><button id="elecAgain">再選一次</button>';
   $('elecResult').style.display = 'block';
   $('elecAgain').addEventListener('click', () => { $('elecResult').style.display = 'none'; setup(); });
   hud();
@@ -200,26 +211,35 @@ function drawTrucks() {
 }
 function hud() {
   if (!E.on) return;
-  const left = Math.max(0, ROUND - E.t), r = E.houses.length ? tally() : { votes: [0, 0] }, tot = r.votes[0] + r.votes[1] || 1, p = Math.round(r.votes[0] / tot * 100);
+  const left = Math.max(0, ROUND - E.t), r = E.houses.length ? tally() : { votes: Z() }, tot = r.votes.reduce((x, y) => x + y, 0);
   $('elecTime').textContent = E.running ? Math.floor(left / 60) + ':' + String(Math.floor(left % 60)).padStart(2, '0') + (left < 120 ? '　最後衝刺！' : '') : (E.log || '尚未開始');
   $('elecMoney').textContent = '經費 ' + Math.floor(E.money[0]);
-  $('elecPoll').style.background = 'linear-gradient(90deg,' + CSS[0] + ' ' + p + '%,' + CSS[1] + ' ' + p + '%)';
-  $('elecPoll').textContent = r.votes[0] + r.votes[1] > 1 ? '民調 ' + p + ' ： ' + (100 - p) : '還沒有人表態';
+  // 民調：一條依各隊得票比例分段的色條
+  let at = 0;
+  const stops = [];
+  for (let tm = 0; tm < E.n; tm++) { const p = tot > 1 ? r.votes[tm] / tot * 100 : 100 / E.n; stops.push(CSS[tm] + ' ' + at + '% ' + (at + p) + '%'); at += p; }
+  $('elecPoll').style.background = tot > 1 ? 'linear-gradient(90deg,' + stops.join(',') + ')' : '#29333f';
+  $('elecPoll').textContent = tot > 1 ? '民調' : '還沒有人表態';
+  // 候選人名單：每一位的主打議題、目前的民調、插了幾支旗、場上有幾個人和幾輛車
+  const flags = Z();
+  for (const v of M.OWN.values()) flags[v - 1]++;
+  $('elecList').innerHTML = NAMES.slice(0, E.n).map((nm, tm) => '<div><i style="background:' + CSS[tm] + '"></i><b>' + nm + (tm ? '' : '（你）') + '</b><span>' + ISSUES[E.issues[tm][0]] + '、' + ISSUES[E.issues[tm][1]] + '</span><span>' + (tot > 1 ? Math.round(r.votes[tm] / tot * 100) + '%' : '—') + '</span><span>旗 ' + flags[tm] + '</span><span>人 ' + E.units.filter((u) => u.team === tm && u.hp > 0).length + ' 車 ' + E.trucks.filter((c) => c.team === tm).length + '</span></div>').join('');
   for (const k of ['walk', 'truck']) { const b = $('elec_' + k); b.disabled = !E.running || E.money[0] < COST[k]; b.classList.toggle('on', E.place === k); }
 }
 function setup() {
   E.cx = M.view.x; E.cz = M.view.z;
+  E.n = clamp(+$('elecN').value || 3, 2, 4);
+  for (let tm = 0; tm < E.n; tm++) M.TEAM_COL[tm] = COLS[tm].clone();
   E.houses = buildHouses();
-  E.units = []; E.trucks = []; E.money = [100, 100]; E.t = 0; E.tick = 0; E.fund = 0; E.ai = 4; E.place = null; E.log = '';
+  E.units = []; E.trucks = []; E.money = Z().map(() => 100); E.t = 0; E.tick = 0; E.fund = 0; E.ai = [0, 4, 6, 8]; E.place = null; E.log = '';
   M.OWN.clear(); M.CAP.clear(); M.FLAGS.dirty = true;
   M.ARMY.units = E.units;
   const pick = [...document.querySelectorAll('#elecIssues input:checked')].map((i) => +i.value);
   E.issues[0] = pick.length >= 2 ? pick.slice(0, 2) : [0, 1];
-  const rest = [0, 1, 2, 3, 4].sort(() => Math.random() - 0.5);
-  E.issues[1] = rest.slice(0, 2);                                                         // 電腦隨機選兩個
+  for (let tm = 1; tm < E.n; tm++) E.issues[tm] = [0, 1, 2, 3, 4].sort(() => Math.random() - 0.5).slice(0, 2);   // 電腦各自隨機選兩個
   if (E.houses.length < 30) { M.toast('這附近房子太少，請拉近到市區再開始'); E.running = false; hud(); return; }
   E.running = true;
-  M.toast('選區：畫面中央周圍 ' + E.houses.length + ' 戶　對手主打：' + ISSUES[E.issues[1][0]] + '、' + ISSUES[E.issues[1][1]]);
+  M.toast('選區：畫面中央周圍 ' + E.houses.length + ' 戶，共 ' + E.n + ' 位候選人');
   hud();
 }
 function toggle(on) {
@@ -228,8 +248,8 @@ function toggle(on) {
   $('army').style.display = on ? 'none' : '';
   $('elecToggle').classList.toggle('on', on);
   M.ARMY.external = on;
-  if (on) { E.saved = [M.TEAM_COL[0].clone(), M.TEAM_COL[1].clone(), M.ARMY.units]; M.TEAM_COL[0].copy(COLS[0]); M.TEAM_COL[1].copy(COLS[1]); M.ARMY.units = E.units; hud(); }
-  else { E.running = false; E.units = []; E.trucks = []; drawTrucks(); $('elecResult').style.display = 'none'; M.TEAM_COL[0].copy(E.saved[0]); M.TEAM_COL[1].copy(E.saved[1]); M.ARMY.units = []; M.OWN.clear(); M.FLAGS.dirty = true; }
+  if (on) { E.saved = [M.TEAM_COL[0].clone(), M.TEAM_COL[1].clone(), M.ARMY.units]; for (let tm = 0; tm < 4; tm++) M.TEAM_COL[tm] = COLS[tm].clone(); M.ARMY.units = E.units; hud(); }
+  else { E.running = false; E.units = []; E.trucks = []; drawTrucks(); $('elecResult').style.display = 'none'; M.TEAM_COL.length = 2; M.TEAM_COL[0] = E.saved[0]; M.TEAM_COL[1] = E.saved[1]; M.ARMY.units = []; M.OWN.clear(); M.FLAGS.dirty = true; }
 }
 // 點地圖：放兵模式下就放；否則顯示點到的那戶人家在意什麼
 M.onClick = (x, z) => {
@@ -237,7 +257,7 @@ M.onClick = (x, z) => {
   if (E.place) { if (spend(0, E.place, x, z)) hud(); return true; }
   let best = null, bd = 2.5;
   for (const h of E.houses) { const d = Math.hypot(h.x - x, h.z - z); if (d < bd) { bd = d; best = h; } }
-  if (best) M.toast('約 ' + best.pop + ' 人　在意：' + best.w.map((v, i) => [v, ISSUES[i]]).sort((a, b) => b[0] - a[0]).slice(0, 2).map((e) => e[1]).join('、') + '　好感 ' + Math.round(best.like[0] * 100) + ' ： ' + Math.round(best.like[1] * 100));
+  if (best) M.toast('約 ' + best.pop + ' 人　在意：' + best.w.map((v, i) => [v, ISSUES[i]]).sort((a, b) => b[0] - a[0]).slice(0, 2).map((e) => e[1]).join('、') + '　好感 ' + best.like.map((v, tm) => NAMES[tm][0] + Math.round(v * 100)).join(' '));
   return true;
 };
 M.onFrame.push(step);
