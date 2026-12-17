@@ -64,17 +64,102 @@ const NIGHTC = { sky: col(0.05, 0.07, 0.13), top: col(0.005, 0.01, 0.03) };
 scene.background = DAY.sky.clone();
 scene.fog = new T.FogExp2(DAY.sky.clone(), 0.0015);
 const camera = new T.PerspectiveCamera(36, 1, 2, 4000);
+// 天氣：g 是天空往灰色靠的程度，sun / hemi / fog 是陽光、環境光、霧的倍率，cloud 是雲量
+const WEATHERS = {
+  clear: { label: '晴', g: 0, sun: 1, hemi: 1, fog: 1, cloud: 0.3, rain: 0 },
+  cloudy: { label: '多雲', g: 0.35, sun: 0.65, hemi: 1.08, fog: 1.25, cloud: 0.62, rain: 0 },
+  overcast: { label: '陰', g: 0.82, sun: 0.2, hemi: 1.3, fog: 1.7, cloud: 1, rain: 0 },
+  rain: { label: '雨', g: 0.92, sun: 0.1, hemi: 1.1, fog: 2.6, cloud: 1, rain: 1 },
+  fog: { label: '霧', g: 0.75, sun: 0.22, hemi: 1.25, fog: 6, cloud: 0.15, rain: 0 },
+};
+let weather = 'clear';
+const ENV = { time: { value: 0 }, cover: { value: 0.3 }, cloudCol: { value: col(1, 1, 1) }, fogK: 1 };
+const NOISE_GLSL = `
+float hN(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float vN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hN(i), hN(i + vec2(1.0, 0.0)), f.x), mix(hN(i + vec2(0.0, 1.0)), hN(i + vec2(1.0, 1.0)), f.x), f.y); }
+float fbm(vec2 p) { float a = 0.5, s = 0.0; for (int i = 0; i < 4; i++) { s += a * vN(p); p = p * 2.03 + 17.0; a *= 0.5; } return s; }
+`;
 const sky = new T.Mesh(
   new T.SphereGeometry(1, 24, 12),
   new T.ShaderMaterial({
     side: T.BackSide, depthWrite: false, depthTest: false, fog: false,
-    uniforms: { top: { value: DAY.top.clone() }, bottom: { value: DAY.sky.clone() } },
+    uniforms: { top: { value: DAY.top.clone() }, bottom: { value: DAY.sky.clone() }, uTime: ENV.time, uCover: ENV.cover, uCloud: ENV.cloudCol },
     vertexShader: 'varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-    fragmentShader: 'uniform vec3 top; uniform vec3 bottom; varying vec3 vP; void main(){ float h = clamp(normalize(vP).y * 1.6, 0.0, 1.0); gl_FragColor = vec4(mix(bottom, top, pow(h, 0.7)), 1.0); }',
+    fragmentShader: 'uniform vec3 top; uniform vec3 bottom; uniform float uTime; uniform float uCover; uniform vec3 uCloud; varying vec3 vP;' + NOISE_GLSL + `
+      void main(){
+        vec3 d = normalize(vP);
+        float h = clamp(d.y * 1.6, 0.0, 1.0);
+        vec3 c = mix(bottom, top, pow(h, 0.7));
+        if (d.y > 0.015) {
+          // 把天球投影到一個平面上畫雲，越靠近地平線越淡
+          vec2 uv = d.xz / (d.y + 0.12) * 1.3 + vec2(uTime * 0.012, uTime * 0.005);
+          float n = fbm(uv);
+          float a = smoothstep(0.78 - uCover * 0.5, 1.0 - uCover * 0.42, n) * smoothstep(0.015, 0.16, d.y);
+          c = mix(c, uCloud * (0.82 + 0.18 * n), a * (0.55 + 0.45 * uCover));
+        }
+        gl_FragColor = vec4(c, 1.0);
+      }`,
   }));
 sky.renderOrder = -10;
 sky.frustumCulled = false;
 scene.add(sky);
+// 低空的雲層：拉遠時從上方看得到一朵朵雲飄過。為了不擋住地圖，再陰的天也只蓋住一部分
+const CLOUD_Y = 130;
+const cloudLayer = new T.Mesh(
+  new T.PlaneGeometry(1, 1),
+  new T.ShaderMaterial({
+    transparent: true, depthWrite: false, fog: false, side: T.DoubleSide,
+    uniforms: { uTime: ENV.time, uCover: ENV.cover, uCloud: ENV.cloudCol, uFade: { value: 1 } },
+    vertexShader: 'varying vec3 vW; varying vec2 vU; void main(){ vU = uv; vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
+    fragmentShader: 'uniform float uTime; uniform float uCover; uniform vec3 uCloud; uniform float uFade; varying vec3 vW; varying vec2 vU;' + NOISE_GLSL + `
+      void main(){
+        vec2 p = vW.xz * 0.0045 + vec2(uTime * 0.02, uTime * 0.008);
+        float n = fbm(p);
+        float a = smoothstep(0.58 - uCover * 0.2, 0.8 - uCover * 0.2, n);
+        float edge = 1.0 - smoothstep(0.3, 0.5, length(vU - 0.5));
+        a *= edge * uFade * (0.5 + 0.3 * uCover);
+        if (a < 0.004) discard;
+        gl_FragColor = vec4(uCloud * (0.86 + 0.14 * n), a);
+      }`,
+  }));
+cloudLayer.rotation.x = -Math.PI / 2;
+cloudLayer.renderOrder = 5;
+cloudLayer.frustumCulled = false;
+scene.add(cloudLayer);
+// 雨：一批短線段在視角中心周圍的方盒裡往下掉，位置全在著色器裡算，不佔 CPU
+const RAIN_N = 5000;
+const rain = (() => {
+  const pos = new Float32Array(RAIN_N * 6), tip = new Float32Array(RAIN_N * 2);
+  for (let i = 0; i < RAIN_N; i++) {
+    const x = Math.random(), y = Math.random(), z = Math.random();
+    pos.set([x, y, z, x, y, z], i * 6);
+    tip[i * 2 + 1] = 1;
+  }
+  const g = new T.BufferGeometry();
+  g.setAttribute('position', new T.BufferAttribute(pos, 3));
+  g.setAttribute('aTip', new T.BufferAttribute(tip, 1));
+  const m = new T.ShaderMaterial({
+    transparent: true, depthWrite: false, fog: false,
+    uniforms: { uTime: ENV.time, uCenter: { value: new T.Vector3() }, uSize: { value: 100 }, uCol: { value: col(0.8, 0.85, 0.92) } },
+    vertexShader: `attribute float aTip; uniform float uTime; uniform vec3 uCenter; uniform float uSize; varying float vA;
+      void main(){
+        vec3 p = position;
+        p.y = fract(p.y - uTime * (1.1 + p.x * 0.5));
+        vec3 w = uCenter + (p - vec3(0.5, 0.0, 0.5)) * vec3(uSize, uSize * 0.8, uSize);
+        w.y += aTip * uSize * 0.03; w.x += aTip * uSize * 0.006;
+        vA = 0.38 - aTip * 0.28;
+        gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.0);
+      }`,
+    fragmentShader: 'uniform vec3 uCol; varying float vA; void main(){ gl_FragColor = vec4(uCol, vA); }',
+  });
+  const l = new T.LineSegments(g, m);
+  l.frustumCulled = false;
+  l.visible = false;
+  l.renderOrder = 6;
+  return l;
+})();
+scene.add(rain);
 const hemi = new T.HemisphereLight(col(0.8, 0.88, 1.0), col(0.55, 0.52, 0.48), 1.0);
 scene.add(hemi);
 const sun = new T.DirectionalLight(col(1.0, 0.95, 0.86), 4.5);
@@ -842,7 +927,7 @@ function icoSphere() {
     return mids.get(key);
   };
   for (const [a, b, c] of f) { const ab = mid(a, b), bc = mid(b, c), ca = mid(c, a); idx.push(a, ab, ca, b, bc, ab, c, ca, bc, ab, bc, ca); }
-  return { verts, idx };
+  return { verts, idx, base: v.map(norm), faces: f };
 }
 // 樹冠由幾種零件拼成：捏過的球（blob）、圓錐（cone）、葉片（frond）。
 // 拼完後依高度上色（下暗上亮），所以每種樹都只有一個網格、可以大量複製。
@@ -859,6 +944,12 @@ function treeGeo(build, lo = 0.5) {
         nor.push(p[0], p[1], p[2]);
       }
       for (const i of ico.idx) idx.push(base + i);
+    },
+    // 小顆的球（12 個頂點），給一棵樹上有很多團的樹種用
+    small(cx, cy, cz, r) {
+      const base = pos.length / 3;
+      for (const p of ico.base) { pos.push(cx + p[0] * r, cy + p[1] * r, cz + p[2] * r); nor.push(p[0], p[1], p[2]); }
+      for (const t of ico.faces) idx.push(base + t[0], base + t[1], base + t[2]);
     },
     cone(y0, r, h, seg) {
       const base = pos.length / 3, L = Math.hypot(r, h);
@@ -899,26 +990,55 @@ const DARKS = [col(0.1, 0.3, 0.17), col(0.13, 0.34, 0.2), col(0.09, 0.27, 0.2)];
 const PALMS = [col(0.3, 0.56, 0.2), col(0.36, 0.62, 0.22), col(0.26, 0.52, 0.26)];
 const PINKS = [col(0.86, 0.5, 0.6), col(0.9, 0.62, 0.7), col(0.8, 0.36, 0.5), col(0.3, 0.52, 0.22)];
 const GOLDS = [col(0.88, 0.72, 0.2), col(0.3, 0.5, 0.16), col(0.36, 0.56, 0.2), col(0.8, 0.45, 0.14)];
-// 十種樹。th：樹幹高、tr：樹幹粗細倍率、cy：樹冠中心高度（都會再乘上每棵的大小）、w：出現的比重
+const BAMBOO = [col(0.42, 0.58, 0.2), col(0.36, 0.54, 0.22), col(0.48, 0.6, 0.24)];
+const BLUEGREEN = [col(0.12, 0.3, 0.24), col(0.15, 0.34, 0.26), col(0.1, 0.27, 0.22)];
+const MAPLE = [col(0.74, 0.26, 0.12), col(0.84, 0.46, 0.12), col(0.8, 0.62, 0.16), col(0.4, 0.52, 0.18)];
+const KAPOK = [col(0.86, 0.34, 0.1), col(0.8, 0.26, 0.1), col(0.3, 0.5, 0.2)];
+const GREY = [col(0.3, 0.42, 0.3), col(0.26, 0.38, 0.28), col(0.34, 0.45, 0.3)];
+const AZALEA = [col(0.84, 0.3, 0.55), col(0.9, 0.5, 0.66), col(0.88, 0.84, 0.82), col(0.7, 0.2, 0.42), col(0.28, 0.5, 0.22)];
+const ring = (g, n, rad, y, r, a0) => { for (let i = 0; i < n; i++) { const a = a0 + i / n * Math.PI * 2; g.small(Math.cos(a) * rad, y, Math.sin(a) * rad, r); } };
+// 二十種樹。th：樹幹高、tr：樹幹粗細倍率、cy：樹冠中心高度（都會再乘上每棵的大小）。
+// w：出現的比重，依序是 [盆地平地, 北海岸, 南邊丘陵地帶, 海拔 300 公尺左右的山坡, 海拔 900 公尺以上]，
+// 實際比重依每棵樹所在的緯度與海拔在這幾組之間內插（見 treeWeights）。
 const TREES = [
-  { name: '圓形行道樹', w: 20, th: 0.4, tr: 1, cy: 0.52, cols: GREENS, geo: treeGeo((g) => g.blob(0, 0, 0, 0.36, 0.34, 0.36, 0.13, 0.4)) },
-  { name: '瘦高的樹', w: 9, th: 0.4, tr: 0.9, cy: 0.62, cols: GREENS, geo: treeGeo((g) => g.blob(0, 0, 0, 0.26, 0.48, 0.26, 0.1, 2.1)) },
-  { name: '榕樹', w: 11, th: 0.36, tr: 1.8, cy: 0.5, cols: DARKS.concat(GREENS[0], GREENS[2]), geo: treeGeo((g) => g.blob(0, 0, 0, 0.5, 0.27, 0.5, 0.15, 4.2)) },
-  { name: '樟樹（一團一團）', w: 13, th: 0.42, tr: 1.2, cy: 0.56, cols: GREENS, geo: treeGeo((g) => { g.blob(-0.17, -0.03, 0.05, 0.25, 0.22, 0.25, 0.1, 1); g.blob(0.17, 0, -0.07, 0.24, 0.21, 0.24, 0.1, 2.5); g.blob(0, 0.17, 0.03, 0.26, 0.22, 0.26, 0.1, 4); }) },
-  { name: '針葉樹', w: 6, th: 0.2, tr: 0.9, cy: 0.5, cols: DARKS, geo: treeGeo((g) => { g.cone(-0.32, 0.3, 0.4, 8); g.cone(-0.06, 0.23, 0.38, 8); g.cone(0.2, 0.15, 0.36, 8); }) },
-  { name: '龍柏（細長柱狀）', w: 5, th: 0.12, tr: 0.8, cy: 0.55, cols: DARKS, geo: treeGeo((g) => g.blob(0, 0, 0, 0.13, 0.52, 0.13, 0.06, 3.3)) },
-  { name: '椰子樹', w: 8, th: 1.1, tr: 0.55, cy: 1.1, cols: PALMS, geo: treeGeo((g) => { for (let i = 0; i < 9; i++) g.frond(i * 0.698 + (i % 2) * 0.15, 0.46, i % 2 ? 0.1 : 0.17, i % 2 ? 0.28 : 0.18, 0.1); g.blob(0, 0, 0, 0.07, 0.07, 0.07, 0, 0); }, 0.9) },
-  { name: '小葉欖仁（一層一層）', w: 11, th: 0.86, tr: 0.6, cy: 0.42, cols: GREENS.slice(1, 5), geo: treeGeo((g) => { g.blob(0, 0, 0, 0.42, 0.075, 0.42, 0.12, 0.7); g.blob(0, 0.2, 0, 0.31, 0.065, 0.31, 0.12, 2.9); g.blob(0, 0.38, 0, 0.2, 0.06, 0.2, 0.1, 5.1); g.blob(0, 0.52, 0, 0.1, 0.05, 0.1, 0.05, 1.3); }) },
-  { name: '櫻花', w: 7, th: 0.34, tr: 1, cy: 0.5, cols: PINKS, geo: treeGeo((g) => { g.blob(0, 0.06, 0, 0.42, 0.23, 0.42, 0.17, 5.5); g.blob(0.04, -0.1, -0.03, 0.26, 0.2, 0.26, 0.1, 0.9); }) },
-  { name: '風鈴木', w: 4, th: 0.5, tr: 0.8, cy: 0.66, cols: GOLDS, geo: treeGeo((g) => { g.blob(-0.1, 0, 0.06, 0.24, 0.26, 0.24, 0.14, 2); g.blob(0.12, 0.08, -0.05, 0.22, 0.28, 0.22, 0.14, 4.4); }) },
-  { name: '灌木', w: 6, th: 0.06, tr: 1, cy: 0.16, cols: GREENS, geo: treeGeo((g) => { g.blob(-0.1, 0, 0, 0.26, 0.2, 0.24, 0.16, 1.6); g.blob(0.14, -0.02, 0.05, 0.2, 0.16, 0.2, 0.14, 3.7); }) },
+  { name: '圓形行道樹', w: [20, 14, 16, 10, 2], th: 0.4, tr: 1, cy: 0.52, cols: GREENS, geo: treeGeo((g) => g.blob(0, 0, 0, 0.36, 0.34, 0.36, 0.13, 0.4)) },
+  { name: '瘦高的樹', w: [9, 6, 8, 6, 2], th: 0.4, tr: 0.9, cy: 0.62, cols: GREENS, geo: treeGeo((g) => g.blob(0, 0, 0, 0.26, 0.48, 0.26, 0.1, 2.1)) },
+  { name: '榕樹', w: [11, 8, 9, 2, 0], th: 0.36, tr: 1.8, cy: 0.5, cols: DARKS.concat(GREENS[0], GREENS[2]), geo: treeGeo((g) => g.blob(0, 0, 0, 0.5, 0.27, 0.5, 0.15, 4.2)) },
+  { name: '樟樹（一團一團）', w: [13, 8, 14, 14, 4], th: 0.42, tr: 1.2, cy: 0.56, cols: GREENS, geo: treeGeo((g) => { g.blob(-0.17, -0.03, 0.05, 0.25, 0.22, 0.25, 0.1, 1); g.blob(0.17, 0, -0.07, 0.24, 0.21, 0.24, 0.1, 2.5); g.blob(0, 0.17, 0.03, 0.26, 0.22, 0.26, 0.1, 4); }) },
+  { name: '南洋杉', w: [4, 4, 3, 2, 2], th: 0.2, tr: 0.9, cy: 0.5, cols: DARKS, geo: treeGeo((g) => { g.cone(-0.32, 0.3, 0.4, 8); g.cone(-0.06, 0.23, 0.38, 8); g.cone(0.2, 0.15, 0.36, 8); }) },
+  { name: '龍柏（細長柱狀）', w: [4, 3, 3, 2, 1], th: 0.12, tr: 0.8, cy: 0.55, cols: DARKS, geo: treeGeo((g) => g.blob(0, 0, 0, 0.13, 0.52, 0.13, 0.06, 3.3)) },
+  { name: '大王椰子', w: [8, 2, 10, 0, 0], th: 1.1, tr: 0.55, cy: 1.1, cols: PALMS, geo: treeGeo((g) => { for (let i = 0; i < 9; i++) g.frond(i * 0.698 + (i % 2) * 0.15, 0.46, i % 2 ? 0.1 : 0.17, i % 2 ? 0.28 : 0.18, 0.1); g.blob(0, 0, 0, 0.07, 0.07, 0.07, 0, 0); }, 0.9) },
+  { name: '小葉欖仁（一層一層）', w: [11, 5, 10, 1, 0], th: 0.86, tr: 0.6, cy: 0.42, cols: GREENS.slice(1, 5), geo: treeGeo((g) => { g.blob(0, 0, 0, 0.42, 0.075, 0.42, 0.12, 0.7); g.blob(0, 0.2, 0, 0.31, 0.065, 0.31, 0.12, 2.9); g.blob(0, 0.38, 0, 0.2, 0.06, 0.2, 0.1, 5.1); g.blob(0, 0.52, 0, 0.1, 0.05, 0.1, 0.05, 1.3); }) },
+  { name: '櫻花', w: [4, 6, 2, 14, 12], th: 0.34, tr: 1, cy: 0.5, cols: PINKS, geo: treeGeo((g) => { g.blob(0, 0.06, 0, 0.42, 0.23, 0.42, 0.17, 5.5); g.blob(0.04, -0.1, -0.03, 0.26, 0.2, 0.26, 0.1, 0.9); }) },
+  { name: '風鈴木', w: [4, 1, 7, 1, 0], th: 0.5, tr: 0.8, cy: 0.66, cols: GOLDS, geo: treeGeo((g) => { g.blob(-0.1, 0, 0.06, 0.24, 0.26, 0.24, 0.14, 2); g.blob(0.12, 0.08, -0.05, 0.22, 0.28, 0.22, 0.14, 4.4); }) },
+  { name: '灌木', w: [5, 6, 5, 6, 6], th: 0.06, tr: 1, cy: 0.16, cols: GREENS, geo: treeGeo((g) => { g.blob(-0.1, 0, 0, 0.26, 0.2, 0.24, 0.16, 1.6); g.blob(0.14, -0.02, 0.05, 0.2, 0.16, 0.2, 0.14, 3.7); }) },
+  { name: '竹叢', w: [2, 2, 8, 12, 4], th: 0.1, tr: 0.7, cy: 0.5, cols: BAMBOO, geo: treeGeo((g) => { g.blob(0, 0.04, 0, 0.09, 0.46, 0.09, 0.08, 1); g.blob(0.14, -0.04, 0.05, 0.08, 0.38, 0.08, 0.08, 2); g.blob(-0.12, -0.02, 0.09, 0.08, 0.4, 0.08, 0.08, 3); g.blob(-0.05, -0.08, -0.14, 0.08, 0.34, 0.08, 0.08, 4); g.blob(0.1, -0.1, -0.1, 0.07, 0.3, 0.07, 0.08, 5); }, 0.7) },
+  { name: '柳杉', w: [0, 1, 0, 8, 30], th: 0.25, tr: 1, cy: 0.72, cols: BLUEGREEN, geo: treeGeo((g) => { g.cone(-0.46, 0.24, 0.62, 8); g.cone(-0.12, 0.17, 0.78, 8); }) },
+  { name: '黑松', w: [1, 12, 0, 4, 10], th: 0.72, tr: 1.1, cy: 0.74, cols: BLUEGREEN, geo: treeGeo((g) => { g.blob(-0.13, 0, 0.05, 0.3, 0.1, 0.26, 0.14, 1.2); g.blob(0.15, 0.1, -0.07, 0.26, 0.09, 0.23, 0.14, 3.4); g.blob(-0.02, 0.2, 0.03, 0.18, 0.08, 0.18, 0.1, 5.2); }) },
+  { name: '楓香', w: [3, 3, 2, 10, 14], th: 0.44, tr: 1, cy: 0.6, cols: MAPLE, geo: treeGeo((g) => g.blob(0, 0, 0, 0.36, 0.4, 0.36, 0.2, 1.1)) },
+  { name: '木棉', w: [4, 1, 6, 0, 0], th: 0.95, tr: 1.1, cy: 0.5, cols: KAPOK, geo: treeGeo((g) => { ring(g, 4, 0.3, 0, 0.11, 0.3); ring(g, 4, 0.23, 0.2, 0.1, 1.1); ring(g, 3, 0.13, 0.4, 0.09, 0.2); g.small(0, 0.52, 0, 0.08); }, 0.75) },
+  { name: '檳榔', w: [0, 0, 9, 6, 0], th: 1.3, tr: 0.4, cy: 1.3, cols: PALMS, geo: treeGeo((g) => { for (let i = 0; i < 7; i++) g.frond(i * 0.898, 0.24, 0.1, 0.16, 0.07); g.small(0, -0.03, 0, 0.05); }, 0.9) },
+  { name: '筆筒樹（樹蕨）', w: [0, 2, 1, 10, 10], th: 0.45, tr: 1.3, cy: 0.46, cols: PALMS.concat(GREENS[1]), geo: treeGeo((g) => { for (let i = 0; i < 9; i++) g.frond(i * 0.698, 0.44, 0.07, 0.1, 0.11); }, 0.9) },
+  { name: '木麻黃', w: [1, 16, 0, 0, 0], th: 0.3, tr: 0.9, cy: 0.7, cols: GREY, geo: treeGeo((g) => { g.blob(0, 0, 0, 0.2, 0.46, 0.2, 0.22, 2.7); g.blob(0.05, 0.3, 0, 0.12, 0.26, 0.12, 0.2, 1); }) },
+  { name: '杜鵑', w: [3, 6, 1, 8, 12], th: 0.05, tr: 1, cy: 0.14, cols: AZALEA, geo: treeGeo((g) => { g.blob(0, 0, 0, 0.3, 0.18, 0.28, 0.16, 0.8); g.blob(0.2, -0.03, 0.1, 0.17, 0.13, 0.17, 0.12, 2.2); }) },
 ];
-const TREE_W = TREES.reduce((a, t) => a + t.w, 0);
-function pickTree(h) {
-  let r = h % TREE_W;
-  for (let k = 0; k < TREES.length; k++) { r -= TREES[k].w; if (r < 0) return k; }
+const KZ_LAT = 11057;               // 每一度緯度的場景單位數（原點在北緯 25.0 度）
+// 某個緯度（由 z 換算）下各樹種在平地與山上的比重。偏北往北海岸那組靠，偏南往南邊丘陵那組靠
+function treeWeights(z) {
+  const lat = 25.0 - z / KZ_LAT, t = clamp((lat - 24.98) / 0.2, -1, 1);
+  return TREES.map((tr) => { const w = tr.w; return t > 0 ? w[0] + (w[1] - w[0]) * t : w[0] + (w[2] - w[0]) * -t; });
+}
+// wl：treeWeights 的結果；hm：這棵樹所在的海拔（公尺）；r：0~1 的亂數
+function pickTree(wl, hm, r) {
+  const a = clamp((hm - 80) / 250, 0, 1), b = clamp((hm - 500) / 400, 0, 1);
+  let tot = 0;
+  const w = TREE_TMP;
+  for (let k = 0; k < TREES.length; k++) { const v = wl[k] + (TREES[k].w[3] - wl[k]) * a; w[k] = v + (TREES[k].w[4] - v) * b; tot += w[k]; }
+  let x = r * tot;
+  for (let k = 0; k < TREES.length; k++) { x -= w[k]; if (x < 0) return k; }
   return 0;
 }
+const TREE_TMP = new Float32Array(TREES.length);
 const treeTrunk = new T.CylinderGeometry(0.035, 0.06, 0.4, 5, 1, true);
 const sharedGeo = new Set([...TREES.map((t) => t.geo), treeTrunk]);   // 所有區塊共用，卸載區塊時不能釋放
 const treeMat = new T.MeshStandardMaterial({ roughness: 0.95, vertexColors: true, side: T.DoubleSide });   // 椰子葉是薄片，兩面都要畫
@@ -1103,17 +1223,35 @@ function applyQuality(q, save) {
   }
 }
 
+// 日夜與天氣一起決定天空、光線、霧與雲的顏色
+const GREY_DAY = col(0.62, 0.66, 0.7), GREY_NIGHT = col(0.06, 0.07, 0.09), FOG_DAY = col(0.8, 0.82, 0.84), tmpC = new T.Color();
+function applyEnv() {
+  const on = NIGHT.value > 0, C = on ? NIGHTC : DAY, W = WEATHERS[weather];
+  const grey = on ? GREY_NIGHT : (weather === 'fog' ? FOG_DAY : GREY_DAY);
+  scene.background.copy(C.sky).lerp(grey, W.g);
+  scene.fog.color.copy(scene.background);
+  sky.material.uniforms.top.value.copy(C.top).lerp(tmpC.copy(grey).multiplyScalar(on ? 0.6 : 0.82), W.g);
+  sky.material.uniforms.bottom.value.copy(scene.background);
+  hemi.intensity = (on ? 0.16 : 1.0) * W.hemi;
+  hemi.color.copy(on ? col(0.35, 0.45, 0.8) : col(0.8, 0.88, 1.0)).lerp(on ? col(0.4, 0.45, 0.6) : col(0.86, 0.88, 0.9), W.g);
+  sun.intensity = (on ? 0.35 : 4.5) * W.sun;            // 夜晚把太陽當成月光
+  sun.color.copy(on ? col(0.6, 0.72, 1.0) : col(1.0, 0.95, 0.86));
+  ENV.cover.value = W.cloud;
+  ENV.fogK = W.fog;
+  // 雲的顏色：晴天是白的，越陰越灰；夜晚只剩一點點亮度
+  ENV.cloudCol.value.copy(on ? col(0.1, 0.11, 0.15) : col(1, 1, 1)).lerp(on ? col(0.05, 0.055, 0.07) : col(0.5, 0.53, 0.57), W.g * 0.85);
+  rain.visible = W.rain > 0;
+  rain.material.uniforms.uCol.value.copy(on ? col(0.4, 0.45, 0.55) : col(0.8, 0.85, 0.92));
+}
+function setWeather(w) {
+  if (!WEATHERS[w]) return;
+  weather = w;
+  applyEnv();
+  if ($('weather')) $('weather').value = w;
+}
 function setNight(on) {
   NIGHT.value = on ? 1 : 0;
-  const C = on ? NIGHTC : DAY;
-  scene.background.copy(C.sky);
-  scene.fog.color.copy(C.sky);
-  sky.material.uniforms.top.value.copy(C.top);
-  sky.material.uniforms.bottom.value.copy(C.sky);
-  hemi.intensity = on ? 0.16 : 1.0;
-  hemi.color.copy(on ? col(0.35, 0.45, 0.8) : col(0.8, 0.88, 1.0));
-  sun.intensity = on ? 0.35 : 4.5;                      // 夜晚把太陽當成月光
-  sun.color.copy(on ? col(0.6, 0.72, 1.0) : col(1.0, 0.95, 0.86));
+  applyEnv();
   scene.traverse((o) => {
     if (o.userData.lamp) o.visible = on && (o !== farLamps);
     if (o.material && o.material.userData && o.material.userData.ground) o.material.emissive.setRGB(on ? 0.05 : 0, on ? 0.055 : 0, on ? 0.08 : 0);
@@ -1160,7 +1298,17 @@ function updateCamera(dt) {
     camera.near = near; camera.far = far;
     camera.updateProjectionMatrix();
   }
-  scene.fog.density = 0.19 / Math.max(view.dist, 100);
+  scene.fog.density = 0.19 / Math.max(view.dist, 100) * ENV.fogK;
+  // 雲層跟著視角走（雲的花紋用世界座標算，所以不會跟著滑動）；鏡頭穿過雲層時淡出
+  const cs = Math.max(3000, view.dist * 6);
+  cloudLayer.position.set(view.x, CLOUD_Y, view.z);
+  cloudLayer.scale.set(cs, cs, 1);
+  cloudLayer.material.uniforms.uFade.value = clamp((Math.abs(camera.position.y - CLOUD_Y) - 8) / 60, 0, 1);
+  if (rain.visible) {
+    const rs = clamp(view.dist * 1.1, 30, 500);
+    rain.material.uniforms.uSize.value = rs;
+    rain.material.uniforms.uCenter.value.set(view.x, view.y - rs * 0.1, view.z);
+  }
   sky.position.copy(camera.position);
   sky.scale.setScalar(camera.far * 0.9);
   if (sun.castShadow && view.dist < 800) {
@@ -1621,15 +1769,17 @@ function buildTile(key, d) {
 
   // 5. 樹：每棵依位置決定樹種、大小、方向與顏色，所以同一棵每次載入都一樣。
   // 行道樹（比較小的那些）大多跟著所在的 80 公尺方格選樹種，同一段路看起來才是同一種樹。
+  // 樹種的比重跟著緯度與海拔變：北海岸多木麻黃、黑松；南邊多檳榔、竹子；山上多柳杉、楓香、櫻花。
   const nt = d.t.length / 3;
   if (nt) {
-    const kind = new Uint8Array(nt), hash = new Uint32Array(nt), cntK = TREES.map(() => 0);
+    const kind = new Uint8Array(nt), hash = new Uint32Array(nt), cntK = TREES.map(() => 0), wl = treeWeights(oz + TS / 2);
     for (let i = 0; i < nt; i++) {
       const tx2 = d.t[i * 3], tz2 = d.t[i * 3 + 1];
       const hh = (Math.imul(tx2, 73856093) ^ Math.imul(tz2, 19349663)) >>> 0;
       const cell = (Math.imul((tx2 >> 13) + tx * 13 + 7, 83492791) ^ Math.imul((tz2 >> 13) + tz * 13 + 3, 2654435761)) >>> 0;
       hash[i] = hh;
-      kind[i] = pickTree(d.t[i * 3 + 2] < 105 && hh % 10 < 7 ? cell >>> 5 : hh >>> 3);
+      const hm = hf(tx2 * sc, tz2 * sc) * 10;
+      kind[i] = pickTree(wl, hm, ((d.t[i * 3 + 2] < 105 && hh % 10 < 7 ? cell >>> 5 : hh >>> 3) % 10007) / 10007);
       cntK[kind[i]]++;
     }
     const meshes = cntK.map((c, k) => (c ? new T.InstancedMesh(TREES[k].geo, treeMat, c) : null)), at = TREES.map(() => 0);
@@ -1648,6 +1798,7 @@ function buildTile(key, d) {
     }
     for (const m of meshes) if (m) { m.castShadow = true; m.receiveShadow = true; group.add(m); }
     group.add(trunks);
+    entry.treeKinds = cntK;
     entry.trunks = trunks;                               // 遠處看不到樹幹，離遠了就不畫
   }
 
@@ -1800,6 +1951,9 @@ function buildUi() {
   const qs = $('quality');
   for (const k in QUALITIES) { const o = document.createElement('option'); o.value = k; o.textContent = '畫質：' + QUALITIES[k].label; qs.appendChild(o); }
   qs.addEventListener('change', () => { applyQuality(qs.value, true); qs.blur(); });
+  const ws = $('weather');
+  for (const k of Object.keys(WEATHERS)) { const o = document.createElement('option'); o.value = k; o.textContent = '天氣：' + WEATHERS[k].label; ws.appendChild(o); }
+  ws.addEventListener('change', () => { setWeather(ws.value); ws.blur(); });
   $('night').addEventListener('click', () => { setNight(NIGHT.value === 0); $('night').blur(); });
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
   canvas.addEventListener('mousedown', (e) => { mouse.drag = e.button === 0 ? 1 : 2; canvas.classList.add('drag'); e.preventDefault(); if (document.activeElement) document.activeElement.blur(); });
@@ -1871,6 +2025,7 @@ function updateStat() {
 
 let tileTimer = 0, labelTimer = 0;
 function frame(dt) {
+  ENV.time.value += dt;
   updateCamera(dt);
   tileTimer -= dt;
   if (tileTimer <= 0) { tileTimer = 0.15; updateTiles(); }
@@ -1922,11 +2077,12 @@ function start() {
   buildUi();
   applyQuality(quality, false);
   if (params.get('night') === '1') setNight(true);
+  setWeather(WEATHERS[params.get('weather')] ? params.get('weather') : 'clear');
   console.log('[MAP] overview built in ' + Math.round(performance.now() - t0) + ' ms, tiles available: ' + tileSet.size + ', terrain: ' + (OV.terrain ? 'yes' : 'no') + ', landmarks: ' + (OV.sp || []).length);
   if (TEST) {
     // 自動測試：不啟動繪圖迴圈，由外部控制
     window.__map = {
-      view, tiles, labels, sprites, INDEX, OV, failed, setNight, heightAt,
+      view, tiles, labels, sprites, INDEX, OV, failed, setNight, setWeather, ENV, heightAt, TREES,
       render: () => frame(0),
       // 反覆推進直到該載入的區塊都載入並建立完成
       settle: async () => {
