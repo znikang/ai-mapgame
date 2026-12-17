@@ -1197,11 +1197,62 @@ function retexOne() {
   if (best) bakeTile(best, bres);
 }
 
-function groundMaterial(tex) {
+// 水面：地面貼圖裡的河、湖、海是烘焙進去的顏色，這裡在著色器裡認出水的顏色，
+// 加上會動的波紋（擾動法線）、低粗糙度（太陽的反光）、依視角反射天空的顏色，岸邊再加一圈浪花。
+// mode：'tex' 從貼圖顏色判斷哪裡是水；'all' 整片都是水（範圍外的大海）
+const WATER_REF = col(0.18, 0.43, 0.59);
+function withWater(sh, mode) {
+  sh.uniforms.uTime = ENV.time;
+  sh.uniforms.uWaterRef = { value: WATER_REF };
+  sh.uniforms.uSkyTop = sky.material.uniforms.top;
+  sh.uniforms.uSkyBot = sky.material.uniforms.bottom;
+  sh.vertexShader = 'varying vec3 vWaterP;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vWaterP = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+  sh.fragmentShader = 'uniform float uTime;\nuniform vec3 uWaterRef;\nuniform vec3 uSkyTop;\nuniform vec3 uSkyBot;\nvarying vec3 vWaterP;\nfloat waterMask = 0.0;\nvec3 waterN = vec3(0.0, 1.0, 0.0);\n' + NOISE_GLSL + `
+float waveH(vec2 p) {
+  return vN(p * 1.3 + vec2(uTime * 0.32, uTime * 0.18)) * 0.6 + vN(p * 3.4 - vec2(uTime * 0.45, -uTime * 0.3)) * 0.3 + vN(p * 8.0 + vec2(-uTime * 0.6, uTime * 0.7)) * 0.1;
+}
+` + sh.fragmentShader
+    .replace('#include <map_fragment>', `#include <map_fragment>
+      {
+        ${mode === 'all' ? 'waterMask = 1.0;' : 'waterMask = 1.0 - smoothstep(0.035, 0.1, distance(diffuseColor.rgb, uWaterRef));'}
+        if (waterMask > 0.01) {
+          vec2 p = vWaterP.xz;
+          // 波紋小於一個像素時淡掉，拉遠才不會閃
+          float px = length(fwidth(p));
+          float amp = clamp(1.0 - (px - 0.15) / 0.6, 0.0, 1.0);
+          float h0 = waveH(p), e = 0.12;
+          vec2 g = vec2(waveH(p + vec2(e, 0.0)) - h0, waveH(p + vec2(0.0, e)) - h0) / e;
+          waterN = normalize(vec3(-g.x * 0.22 * amp, 1.0, -g.y * 0.22 * amp));
+          // 水色有深有淺，緩慢流動
+          float big = vN(p * 0.22 + vec2(uTime * 0.03, 0.0));
+          diffuseColor.rgb *= 0.86 + 0.26 * big + (h0 - 0.5) * 0.25 * amp;
+          // 岸邊的浪花：水與陸地交界的那一圈
+          float shore = smoothstep(0.08, 0.5, waterMask) * (1.0 - smoothstep(0.6, 0.97, waterMask));
+          float foam = shore * (0.35 + 0.65 * vN(p * 5.0 + vec2(uTime * 0.5, -uTime * 0.35))) * (0.5 + 0.5 * amp);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.9, 0.93, 0.95), foam * 0.6);
+        }
+      }`)
+    .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = mix(roughnessFactor, 0.22, waterMask);')
+    .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n if (waterMask > 0.01) normal = normalize(mix(normal, normalize(mat3(viewMatrix) * waterN), waterMask));')
+    .replace('#include <opaque_fragment>', `if (waterMask > 0.01) {
+        // 視線越貼近水面，反射的天空越多（菲涅耳效應）；反射方向朝上的部分取天頂色，貼近地平線取天邊色
+        vec3 vd = normalize(vViewPosition);
+        float fres = pow(1.0 - clamp(dot(normal, vd), 0.0, 1.0), 4.0);
+        vec3 r = reflect(-vd, normal);
+        float ry = dot(vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]), r);
+        vec3 skyC = mix(uSkyBot, uSkyTop, pow(clamp(ry * 1.6, 0.0, 1.0), 0.7));
+        outgoingLight = mix(outgoingLight, skyC * 0.9, waterMask * clamp(0.06 + 0.8 * fres, 0.0, 0.85));
+      }
+      #include <opaque_fragment>`);
+}
+
+function groundMaterial(tex, masked) {
   // 夜晚用同一張貼圖當微弱的自發光，地面才不會全黑
   const m = new T.MeshStandardMaterial({ map: tex, roughness: 1, emissiveMap: tex, emissive: new T.Color(0, 0, 0) });
   if (NIGHT.value > 0) m.emissive.setRGB(0.05, 0.055, 0.08);
   m.userData.ground = true;
+  m.onBeforeCompile = (sh) => { withWater(sh, 'tex'); if (masked) withMask(sh); };
+  m.customProgramCacheKey = () => (masked ? 'ground-masked' : 'ground');
   return m;
 }
 
@@ -1392,13 +1443,14 @@ function buildOverview() {
   tg.setAttribute('uv', new T.BufferAttribute(uv, 2));
   tg.setIndex(new T.BufferAttribute(idx, 1));
   tg.computeVertexNormals();
-  ovTerrainMat = groundMaterial(ovRT.texture);
-  ovTerrainMat.onBeforeCompile = withMask;
+  ovTerrainMat = groundMaterial(ovRT.texture, true);
   const terrain = new T.Mesh(tg, ovTerrainMat);
   terrain.receiveShadow = true;
   ovGroup.add(terrain);
   // 範圍外一大片底色
-  const outer = new T.Mesh(new T.PlaneGeometry(1, 1), new T.MeshStandardMaterial({ color: bgCol, roughness: hasCoast ? 0.4 : 1 }));
+  const outerMat = new T.MeshStandardMaterial({ color: bgCol, roughness: hasCoast ? 0.4 : 1 });
+  if (hasCoast) { outerMat.onBeforeCompile = (sh) => withWater(sh, 'all'); outerMat.customProgramCacheKey = () => 'sea'; }
+  const outer = new T.Mesh(new T.PlaneGeometry(1, 1), outerMat);
   outer.rotation.x = -Math.PI / 2;
   outer.scale.set((b[2] - b[0]) * 8 + 30000, (b[3] - b[1]) * 8 + 30000, 1);
   outer.position.set((b[0] + b[2]) / 2, -0.3, (b[1] + b[3]) / 2);
