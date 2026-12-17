@@ -2312,7 +2312,7 @@ function buildTile(key, d) {
   // 平面圖層的網格留著，之後視角靠近時可以用更高的解析度重烤
   const fm = flat.mesh(bakeMat);
   if (fm) { fm.position.set(ox, 0, oz); fm.frustumCulled = false; }
-  const entry = { group, rt: null, flat: fm, groundMat: null, names: d.n, ox, oz, x: (tx + 0.5) * TS, z: (tz + 0.5) * TS };
+  const entry = { key, group, rt: null, flat: fm, groundMat: null, names: d.n, ox, oz, x: (tx + 0.5) * TS, z: (tz + 0.5) * TS };
   bakeTile(entry, wantRes(entry.x, entry.z));
   const rt = entry.rt;
 
@@ -2380,7 +2380,6 @@ function buildTile(key, d) {
   if (d.b.length) {
     entry.b = d.b; entry.hf = hf;
     entry.blk = blockIndex(d.b.map((b) => b[2].map((v) => v * sc)));
-    makeBuildings(entry, !wantFull(entry));
   }
 
   // 山林：大片的森林範圍只存在遠景資料裡，這裡在區塊內照固定的格點撒樹（位置由座標決定，每次載入都一樣）
@@ -2497,32 +2496,59 @@ function wantFull(t, slack) {
   const Q = QUALITIES[quality];
   return view.dist < 460 + (slack || 0) && Math.hypot(t.x - view.x, t.z - view.z) < Q.full + (slack || 0);
 }
-function makeBuildings(t, simple) {
-  if (t.bm) { t.group.remove(t.bm); t.bm.geometry.dispose(); t.bm = null; }
+// 建立建築網格是最花時間的工作（密集市區一個區塊要一兩百毫秒）。
+// 為了不讓畫面卡住，這些工作寫成「做一小段就交還控制權」的形式，每一幀只做幾毫秒（見 runJob）。
+let job = null;
+function runJob(budget) {
+  const t0 = performance.now();
+  while (job) {
+    if (job.next().done) { job = null; break; }
+    if (performance.now() - t0 > budget) break;
+  }
+}
+function* buildingsJob(t, simple) {
   const bg = new Geo(t.b.length * (simple ? 40 : 90), true), ctx = { self: 0, blocked: t.blk, simple };
-  t.b.forEach((b, i) => { if (isBridgeTower(t.ox + b[2][0] * 0.01, t.oz + b[2][1] * 0.01)) return; ctx.self = i; addBuilding(bg, b[0] * 0.01, b[1], b[2], 0.01, 0, 0, t.hf, ctx); });
+  for (let i = 0; i < t.b.length; i++) {
+    const b = t.b[i];
+    if (!isBridgeTower(t.ox + b[2][0] * 0.01, t.oz + b[2][1] * 0.01)) { ctx.self = i; addBuilding(bg, b[0] * 0.01, b[1], b[2], 0.01, 0, 0, t.hf, ctx); }
+    if ((i & 15) === 15) { yield; if (tiles.get(t.key) !== t) return; }   // 區塊在途中被卸載就放棄
+  }
+  // 新的網格做好才換掉舊的，中間不會有空窗
+  if (t.bm) { t.group.remove(t.bm); t.bm.geometry.dispose(); }
   const bm = bg.mesh(buildingMat);
   if (bm) { bm.castShadow = true; bm.receiveShadow = true; t.group.add(bm); }
   t.bm = bm; t.simple = simple;
   shadowState.dirty = true;
 }
-// 每一幀最多換一塊：先把靠近的升級，再把走遠的降級。回傳這一幀有沒有做事
-function lodStep() {
-  let best = null, bd = 1e9, toSimple = false;
+// 挑下一件建築的工作：還沒有建築的區塊最優先，再來是靠近的升級成完整版，最後才是走遠的降級
+function nextBuildingsJob() {
+  let best = null, bd = 1e9, mode = 0, rank = 0;
   for (const t of tiles.values()) {
     if (!t.b) continue;
     const d = Math.hypot(t.x - view.x, t.z - view.z);
-    if (t.simple && wantFull(t)) { if (d < bd) { bd = d; best = t; toSimple = false; } }
-    else if (!t.simple && !wantFull(t, 70) && bd === 1e9) { best = t; toSimple = true; }
+    let r = 0, m = false;
+    if (t.simple === undefined) { r = 3; m = !wantFull(t); }
+    else if (t.simple && wantFull(t)) { r = 2; m = false; }
+    else if (!t.simple && !wantFull(t, 70)) { r = 1; m = true; }
+    if (r > rank || (r === rank && r && d < bd)) { rank = r; bd = d; best = t; mode = m; }
   }
-  if (!best) return false;
-  makeBuildings(best, toSimple);
-  return true;
+  return best ? buildingsJob(best, mode) : null;
 }
 
-// 立體的陽台、雨遮只給離視角近的區塊：拉近時一幀補一塊，拉遠或走遠就拿掉。
-// 回傳這一幀有沒有做事（有的話就不再重烤地面貼圖，避免同一幀做兩件重的事）。
-function detailStep() {
+// 立體的陽台、雨遮只給離視角近的區塊：拉近時補上，拉遠或走遠就拿掉
+function* detailJob(t) {
+  const det = new Geo(8192, true), ctx = { self: 0, blocked: t.blk, det, OX: t.ox, OZ: t.oz };
+  for (let i = 0; i < t.b.length; i++) {
+    const b = t.b[i];
+    if (!isBridgeTower(t.ox + b[2][0] * 0.01, t.oz + b[2][1] * 0.01)) { ctx.self = i; addBuilding(null, b[0] * 0.01, b[1], b[2], 0.01, 0, 0, t.hf, ctx); }
+    if ((i & 15) === 15) { yield; if (tiles.get(t.key) !== t) return; }
+  }
+  const m = det.mesh(buildingMat);
+  if (m) { m.receiveShadow = true; t.group.add(m); }
+  t.det = m || true;
+  t.detVerts = det.n;
+}
+function nextDetailJob() {
   const Q = QUALITIES[quality], on = Q.det > 0 && view.dist < 210;
   let best = null, bd = 1e9;
   for (const t of tiles.values()) {
@@ -2533,16 +2559,9 @@ function detailStep() {
         if (t.det.isMesh) { t.group.remove(t.det); t.det.geometry.dispose(); }
         t.det = null;
       }
-    } else if (on && t.b && d < Q.det && d < bd) { bd = d; best = t; }
+    } else if (on && t.b && t.simple === false && d < Q.det && d < bd) { bd = d; best = t; }
   }
-  if (!best) return false;
-  const det = new Geo(8192, true), ctx = { self: 0, blocked: best.blk, det, OX: best.ox, OZ: best.oz };
-  best.b.forEach((b, i) => { if (isBridgeTower(best.ox + b[2][0] * 0.01, best.oz + b[2][1] * 0.01)) return; ctx.self = i; addBuilding(null, b[0] * 0.01, b[1], b[2], 0.01, 0, 0, best.hf, ctx); });
-  const m = det.mesh(buildingMat);
-  if (m) { m.receiveShadow = true; best.group.add(m); }
-  best.det = m || true;
-  best.detVerts = det.n;
-  return true;
+  return best ? detailJob(best) : null;
 }
 
 function setMask(tx, tz, v) {
@@ -2723,14 +2742,19 @@ function updateStat() {
 // ---------------------------------------------------------------- 主迴圈
 
 let tileTimer = 0, labelTimer = 0;
+function work() {
+  if (arrived.length) { const a = arrived.shift(); buildTile(a[0], a[1]); }
+  if (!job) job = nextBuildingsJob() || nextDetailJob();
+  if (job) runJob(arrived.length ? 3 : 7);
+  else if (!treeStep()) retexOne();
+}
 function frame(dt) {
   ENV.time.value += dt;
   updateCamera(dt);
   tileTimer -= dt;
   if (tileTimer <= 0) { tileTimer = 0.15; updateTiles(); }
-  // 每一幀最多建立一個區塊的網格，避免卡頓
-  if (arrived.length) { const a = arrived.shift(); buildTile(a[0], a[1]); }
-  else if (!lodStep() && !treeStep() && !detailStep()) retexOne();
+  // 每一幀最多建立一個區塊的地面（建築不在這裡做），再花幾毫秒推進建築的工作；都沒事才重烤貼圖
+  work();
   labelTimer -= dt;
   if (labelTimer <= 0) { labelTimer = 0.3; updateLabels(); }
   updateSprites();
@@ -2784,6 +2808,7 @@ function start() {
     window.__map = {
       view, tiles, labels, sprites, INDEX, OV, failed, setNight, setWeather, ENV, heightAt, TREES,
       render: () => frame(0),
+      work: () => { updateCamera(0); updateTiles(); const t0 = performance.now(); work(); return performance.now() - t0; },
       // 反覆推進直到該載入的區塊都載入並建立完成
       settle: async () => {
         for (let i = 0; i < 600; i++) {
@@ -2796,9 +2821,8 @@ function start() {
           await new Promise((r) => setTimeout(r, 15));
         }
         for (let i = 0; i < 100; i++) retexOne();
-        for (let i = 0; i < 200 && lodStep(); i++);
+        for (let i = 0; i < 400; i++) { job = job || nextBuildingsJob() || nextDetailJob(); if (!job) break; runJob(1e9); }
         for (let i = 0; i < 200 && treeStep(); i++);
-        for (let i = 0; i < 100 && detailStep(); i++);
         tileTimer = 0; labelTimer = 0;
         frame(0);
         return tiles.size;
