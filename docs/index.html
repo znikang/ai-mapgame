@@ -35,6 +35,16 @@
   #walk { right: 10px; bottom: 34px; display: flex; align-items: center; gap: 8px; font-size: 14px; }
   #toast { position: fixed; left: 50%; top: 22%; transform: translateX(-50%); background: rgba(255, 207, 51, 0.96); color: #3a2a00; font-size: 20px; font-weight: 600; padding: 12px 22px; border-radius: 14px; opacity: 0; transition: opacity 0.4s; pointer-events: none; }
   @media (max-width: 640px) { #walk { left: 10px; right: 10px; bottom: 92px; flex-wrap: wrap; } #army { left: 10px; right: 10px; bottom: 150px; flex-wrap: wrap; } }
+  #elec { display: none; left: 10px; top: 64px; width: 330px; font-size: 14px; }
+  #elec .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+  #elec .hint { color: var(--muted); font-size: 12.5px; line-height: 1.5; }
+  #elecTime { font-size: 18px; font-variant-numeric: tabular-nums; } #elecMoney { margin-left: auto; color: #ffd76a; font-variant-numeric: tabular-nums; }
+  #elecPoll { height: 24px; line-height: 24px; border-radius: 8px; text-align: center; color: #fff; font-size: 13px; background: #29333f; margin-bottom: 8px; text-shadow: 0 0 3px #000; }
+  #elecIssues label { margin-right: 6px; white-space: nowrap; } #elecIssues input { width: auto; margin-right: 2px; }
+  #elec button:disabled { opacity: 0.45; cursor: default; }
+  #elecResult { display: none; position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); background: var(--panel); border-radius: 14px; padding: 18px 24px; min-width: 300px; max-height: 70vh; overflow: auto; text-align: center; }
+  #elecResult h3 { margin: 0 0 8px; font-size: 26px; } #elecResult .rows { columns: 2; text-align: left; font-size: 13px; margin: 10px 0; color: var(--muted); } #elecResult .rows span { display: inline-block; width: 4.5em; }
+  @media (max-width: 640px) { #elec { right: 10px; width: auto; top: 110px; } }
 </style>
 </head>
 <body>
@@ -49,16 +59,26 @@
   <span id="clock">13:30</span>
   <button id="play" title="讓時間自動前進">▶</button>
   <select id="weather" title="天氣"></select>
+  <button id="elecToggle" title="在地圖上打一場十分鐘的虛構選舉">選舉模式</button>
   <span class="spacer"></span>
   <span id="stat"></span>
 </div>
 <div id="help" class="panel">左鍵拖曳：平移　右鍵拖曳：旋轉與俯仰　滾輪：縮放　WASD：平移　Q/E：旋轉　N：日夜切換</div>
-<div id="credit">v29　地圖資料 © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors　建築 © <a href="https://overturemaps.org" target="_blank" rel="noopener">Overture Maps Foundation</a></div>
+<div id="credit">v30　地圖資料 © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors　建築 © <a href="https://overturemaps.org" target="_blank" rel="noopener">Overture Maps Foundation</a></div>
 <div id="army" class="panel"><span id="armyInfo">紅 0 人 0 屋　藍 0 人 0 屋</span> <button id="dropRed" title="按下後點地圖放紅隊，再按一次取消">放紅隊</button> <button id="dropBlue" title="按下後點地圖放藍隊，再按一次取消">放藍隊</button> <button id="armyClear">清空</button></div>
 <div id="walk" class="panel"><span id="walkInfo">小人</span> <button id="walkGo" title="直接飛到他附近">偷看位置</button> <button id="walkFollow">跟著他</button></div>
+<div id="elec" class="panel">
+  <div class="row"><b id="elecTime">尚未開始</b><span id="elecMoney">經費 100</span></div>
+  <div id="elecPoll">還沒有人表態</div>
+  <div class="row">主打議題（選兩個）：<span id="elecIssues"></span></div>
+  <div class="row"><button id="elecStart" title="以畫面中央為選區，重新開始一輪">開始十分鐘選戰</button><button id="elec_walk" title="按下後點地圖放一隊助選員">助選員 30</button><button id="elec_truck" title="按下後點地圖放一輛宣傳車">宣傳車 80</button></div>
+  <div class="hint">你是橘隊。按「助選員」或「宣傳車」後點地圖放下去；沒按的時候點房子可以看那戶在意什麼。</div>
+</div>
+<div id="elecResult"></div>
 <div id="toast"></div>
 <div id="err"></div>
 <script src="three.global.js"></script>
-<script src="map.js?v=29"></script>
+<script src="map.js?v=30"></script>
+<script src="election.js?v=1"></script>
 </body>
 </html>

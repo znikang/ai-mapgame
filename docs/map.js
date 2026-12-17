@@ -2018,6 +2018,7 @@ function armyDrop(team, wx, wz) {
 function armyStep(dt) {
   const A = ARMY, U = A.units;
   if (!A.body) return;
+  if (A.external) { armyRender(); flagsUpdate(); return; }   // 選舉模式：小人由 election.js 控制，這裡只負責畫
   // 每 0.4 秒重新找一次最近的敵人（幾百個單位兩兩比對還很快）
   A.think -= dt;
   if (A.think <= 0) {
@@ -2151,6 +2152,14 @@ function armyStep(dt) {
     }
   }
   flagsUpdate();
+  const cnt = armyRender();
+  const el = $('armyInfo');
+  const hs = A.houses || [0, 0];
+  if (el) el.textContent = '紅 ' + cnt[0] + ' 人 ' + hs[0] + ' 屋　藍 ' + cnt[1] + ' 人 ' + hs[1] + ' 屋';
+  if (!A.over && A.placed[0] && A.placed[1] && ((cnt[0] === 0 && hs[0] < 4) || (cnt[1] === 0 && hs[1] < 4)) && cnt[0] + cnt[1] > 0) { A.over = true; toast(TEAM_NAME[cnt[0] ? 0 : 1] + '獲勝！還剩 ' + (cnt[0] + cnt[1]) + ' 人'); A.placed = [0, 0]; }
+}
+function armyRender() {
+  const A = ARMY, U = A.units;
   // 畫出來：拉遠時自動放大成棋子，整個戰場的分布才看得到
   const m4 = new T.Matrix4(), q4 = new T.Quaternion(), up = new T.Vector3(0, 1, 0), pos = new T.Vector3(), scl = new T.Vector3(), tc = new T.Color(), s = clamp(view.dist * 0.03, 0.42, 12);
   let n = 0;
@@ -2172,10 +2181,7 @@ function armyStep(dt) {
   A.body.count = n; A.head.count = n;
   A.body.instanceMatrix.needsUpdate = true; A.head.instanceMatrix.needsUpdate = true;
   if (A.body.instanceColor) A.body.instanceColor.needsUpdate = true;
-  const el = $('armyInfo');
-  const hs = A.houses || [0, 0];
-  if (el) el.textContent = '紅 ' + cnt[0] + ' 人 ' + hs[0] + ' 屋　藍 ' + cnt[1] + ' 人 ' + hs[1] + ' 屋';
-  if (!A.over && A.placed[0] && A.placed[1] && ((cnt[0] === 0 && hs[0] < 4) || (cnt[1] === 0 && hs[1] < 4)) && cnt[0] + cnt[1] > 0) { A.over = true; toast(TEAM_NAME[cnt[0] ? 0 : 1] + '獲勝！還剩 ' + (cnt[0] + cnt[1]) + ' 人'); A.placed = [0, 0]; }
+  return cnt;
 }
 function armySetDrop(team) {
   ARMY.drop = ARMY.drop === team ? 0 : team;
@@ -2184,6 +2190,7 @@ function armySetDrop(team) {
   canvas.style.cursor = ARMY.drop ? 'crosshair' : '';
 }
 function armyClick(cx, cy) {
+  if (window.TTMAP && window.TTMAP.onClick) { const g0 = screenToGround(cx, cy); if (g0 && window.TTMAP.onClick(g0[0], g0[1])) return; }
   if (!ARMY.drop) return;
   const g = screenToGround(cx, cy);
   if (g) armyDrop(ARMY.drop - 1, g[0], g[1]);
@@ -3541,6 +3548,7 @@ function work() {
 function frame(dt) {
   ENV.time.value += dt;
   walkerStep(dt);
+  if (window.TTMAP) for (const f of window.TTMAP.onFrame) f(dt);
   armyStep(dt);
   if (PLAY && dt > 0) setTime(HOUR + dt * 0.5);          // 自動播放：48 秒走完一天
   updateCamera(dt);
@@ -3595,6 +3603,9 @@ function start() {
   buildUi();
   applyQuality(quality, false);
   try { walkerInit(); armyInit(); } catch (e) { console.warn('[MAP] walker failed: ' + e.message); }
+  // 給其他模式（election.js）用的介面：地圖的資料與幾個工具函式
+  window.TTMAP = { T, scene, view, tiles, OV, ARMY, OWN, CAP, FLAGS, TEAM_COL, WALKER, heightAt, tileCentres, screenToGround, toast, inWater, clamp, col, setWeather, getWeather: () => weather, ts: () => TS, onFrame: [], onClick: null };
+  if (window.TT_ELECTION) window.TT_ELECTION(window.TTMAP);
   setTime(params.get('night') === '1' ? 21 : parseFloat(params.get('time')) || 13.5);
   setWeather(WEATHERS[params.get('weather')] ? params.get('weather') : 'clear');
   console.log('[MAP] overview built in ' + Math.round(performance.now() - t0) + ' ms, tiles available: ' + tileSet.size + ', terrain: ' + (OV.terrain ? 'yes' : 'no') + ', landmarks: ' + (OV.sp || []).length);
