@@ -340,11 +340,23 @@ const DECK = c8(0.7, 0.7, 0.68);
 const DJ = { ax: -1851, az: -1890, bx: -1831, bz: -1966, tower: 52.7, lift: 1.3, deckY: 2.0 };
 DJ.len = Math.hypot(DJ.bx - DJ.ax, DJ.bz - DJ.az); DJ.dx = (DJ.bx - DJ.ax) / DJ.len; DJ.dz = (DJ.bz - DJ.az) / DJ.len;
 const sstep = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
-// 世界座標 (x, z) 處橋面要多抬高多少；不在橋上就是 0
-function bridgeLift(x, z) {
-  const rx = x - DJ.ax, rz = z - DJ.az, along = rx * DJ.dx + rz * DJ.dz, side = Math.abs(rx * DJ.dz - rz * DJ.dx);
-  if (side > 6 || along < -18 || along > DJ.len + 18) return 0;
-  return DJ.lift * sstep(-16, 8, along) * (1 - sstep(DJ.len - 1.5, DJ.len + 16, along)) * (1 - sstep(4, 6, side));
+// 橋的路線（八里引道 → 彎道 → 跨河直線段 → 淡水引道）與各點的橋面高度。
+// 資料裡這一帶的車道分成好幾條、各自標了不同的層數，直接畫會一階一階地斷開；
+// 所以路線附近的橋面一律改用這條高度曲線，所有車道就會接成同一片。
+const DJ_ROUTE = [[-1940, -1800, 0.7], [-1902, -1832, 1.4], [-1874, -1854.5, 1.8], [-1866, -1861, 1.9], [-1860, -1868, 2], [-1855.5, -1875, 2], [-1852, -1882.5, 2], [-1850.5, -1889, 2], [-1831, -1966, 2], [-1828, -1976, 1.7], [-1822, -1986, 1.4]];
+// 回傳 [權重, 橋面高度]：權重 1 表示就在橋上，0 表示跟這座橋無關
+const DJ_OUT = [0, 0];
+function bridgeTarget(x, z) {
+  DJ_OUT[0] = 0;
+  if (x < -1950 || x > -1810 || z < -1996 || z > -1790) return DJ_OUT;
+  let best = 1e9, h = 0;
+  for (let i = 0; i + 1 < DJ_ROUTE.length; i++) {
+    const a = DJ_ROUTE[i], b = DJ_ROUTE[i + 1], ex = b[0] - a[0], ez = b[1] - a[1];
+    const t = clamp(((x - a[0]) * ex + (z - a[1]) * ez) / (ex * ex + ez * ez), 0, 1), d = Math.hypot(x - a[0] - ex * t, z - a[1] - ez * t);
+    if (d < best) { best = d; h = a[2] + (b[2] - a[2]) * t; }
+  }
+  DJ_OUT[0] = 1 - sstep(3.5, 5.5, best); DJ_OUT[1] = h;
+  return DJ_OUT;
 }
 // 資料裡主塔是一棟方柱狀的「建築」，改用專屬造型後要略過它
 const isBridgeTower = (x, z) => Math.hypot(x - (DJ.ax + DJ.dx * DJ.tower), z - (DJ.az + DJ.dz * DJ.tower)) < 4;
@@ -357,9 +369,9 @@ function addDanjiangBridge() {
   const cableMat = stdMat(0.93, 0.94, 0.95, { roughness: 0.5, side: T.DoubleSide }, [0.45, 0.5, 0.62]);
   // 橋面：一整片白色箱梁，上面一層深色路面。兩端跟著引道的坡度收下去
   const slab = (w, th, yOff, mat) => {
-    const N = 40, s0 = -6, s1 = DJ.len + 6, pos = [], idx = [];
+    const N = 40, s0 = -1, s1 = DJ.len + 1, pos = [], idx = [];
     for (let i = 0; i <= N; i++) {
-      const a = s0 + (s1 - s0) * i / N, c = P(a, 0, 0), y = 0.7 + bridgeLift(c.x, c.z) + yOff;
+      const a = s0 + (s1 - s0) * i / N, c = P(a, 0, 0), y = bridgeTarget(c.x, c.z)[1] + yOff;
       for (const [sd, yy] of [[-w / 2, y], [w / 2, y], [w / 2 * 0.8, y - th], [-w / 2 * 0.8, y - th]]) { const q = P(a, sd, yy); pos.push(q.x, q.y, q.z); }
       if (i) { const o = (i - 1) * 4; for (let k = 0; k < 4; k++) { const k2 = (k + 1) % 4; idx.push(o + k, o + k2, o + 4 + k2, o + k, o + 4 + k2, o + 4 + k); } }
     }
@@ -392,7 +404,7 @@ function addDanjiangBridge() {
   const fan = (n, near, far, dir) => {
     for (let i = 0; i < n; i++) {
       const t = i / (n - 1), along = DJ.tower + dir * (near + (far - near) * t), ty = 9.5 + 10.2 * Math.pow(t, 0.9);
-      for (const sd of [-1, 1]) { const c = P(along, sd * 0.45, 0); cable(new T.Vector3(c.x, 0.7 + bridgeLift(c.x, c.z), c.z), P(DJ.tower + dir * 0.1, sd * 0.08, ty), 0.07); }
+      for (const sd of [-1, 1]) { const c = P(along, sd * 0.45, 0); cable(new T.Vector3(c.x, bridgeTarget(c.x, c.z)[1], c.z), P(DJ.tower + dir * 0.1, sd * 0.08, ty), 0.07); }
     }
   };
   fan(27, 4.5, 44.5, -1);
@@ -406,14 +418,24 @@ function addDanjiangBridge() {
   addSprite('淡江大橋', tp.x, tp.z, 'place', 1);
 }
 
-function deck(geo, p, sc, w, lev, th, pillars, hf, ox, oz, topCol) {
+function deck(geo, p, sc, w, lev, th, pillars, hf, ox, oz, topCol, offA, offB) {
   const hw = w * 0.5, cnt = p.length >> 1;
   if (cnt < 2) return;
   const cum = [0];
   for (let i = 1; i < cnt; i++) cum.push(cum[i - 1] + Math.hypot((p[i * 2] - p[i * 2 - 2]) * sc, (p[i * 2 + 1] - p[i * 2 - 1]) * sc));
   const total = cum[cnt - 1] || 1;
   const hA = hf(p[0] * sc, p[1] * sc), hB = hf(p[cnt * 2 - 2] * sc, p[cnt * 2 - 1] * sc);
-  const yAt = (i) => Math.max(hf(p[i * 2] * sc, p[i * 2 + 1] * sc), hA + (hB - hA) * cum[i] / total) + lev * 0.7 + bridgeLift(DECK_OX + p[i * 2] * sc, DECK_OZ + p[i * 2 + 1] * sc);
+  // 高度 = 地面 + 離地高。離地高在兩端用接點的值（offA / offB，由 buildTile 依相接的路算出來），
+  // 中段回到這一層該有的高度，中間用緩坡過渡；所以相接的高架不會斷開，接回平面道路的地方是斜坡。
+  // 寬的橋面再略高一點點：同一層重疊的車道才不會互相閃爍。
+  const full = lev * 0.7, o0 = offA === undefined ? full : offA, o1 = offB === undefined ? full : offB, R = Math.min(12, total * 0.4);
+  const yAt = (i) => {
+    const g = hf(p[i * 2] * sc, p[i * 2 + 1] * sc), sA = cum[i], sB = total - cum[i];
+    const off = full + (o0 - full) * (1 - sstep(0, R, sA)) + (o1 - full) * (1 - sstep(0, R, sB));
+    const y = Math.max(g, hA + (hB - hA) * cum[i] / total) + off + w * 0.05;
+    const bt = bridgeTarget(DECK_OX + p[i * 2] * sc, DECK_OZ + p[i * 2 + 1] * sc);
+    return bt[0] > 0 ? y + (Math.max(g, 0) + bt[1] + w * 0.05 - y) * bt[0] : y;
+  };
   let acc = 1.5;
   for (let i = 0; i < cnt - 1; i++) {
     const ax = p[i * 2] * sc, az = p[i * 2 + 1] * sc, bx = p[i * 2 + 2] * sc, bz = p[i * 2 + 3] * sc;
@@ -432,7 +454,8 @@ function deck(geo, p, sc, w, lev, th, pillars, hf, ox, oz, topCol) {
     }
     while (acc < L) {
       const t = acc / L, px = ax + dx * t, pz = az + dz * t, top = ya + (yb - ya) * t - th, ground = hf(px, pz);
-      if (top - ground > 0.15 && !bridgeLift(DECK_OX + px, DECK_OZ + pz)) pillars.push(ox + px, ground, oz + pz, top - ground);   // 淡江大橋跨河段靠鋼索吊著，不立橋墩
+      const bt = bridgeTarget(DECK_OX + px, DECK_OZ + pz);
+      if (top - ground > 0.15 && !(bt[0] > 0.5 && bt[1] > 1.75 && ground < 0.3)) pillars.push(ox + px, ground, oz + pz, top - ground);   // 淡江大橋跨河段靠鋼索吊著，不立橋墩
       acc += 3.5;
     }
     acc -= L;
@@ -1923,7 +1946,19 @@ function buildTile(key, d) {
   // 3. 高架道路
   const dk = new Geo(256), pillars = [];
   DECK_OX = ox; DECK_OZ = oz;
-  d.r.forEach((r, i) => { if (r[2] > 0) deck(dk, lines[i], 1, r[1] * sc, r[2], 0.14, pillars, hf, 0, 0, ROAD[Math.min(r[0], 6)]); });
+  // 接點的離地高：只要有平面道路經過這個點就是 0（高架在這裡落地）；否則取相接各段層數的平均
+  const nkey = (x, z) => (x + 30000) * 100000 + (z + 30000), ground0 = new Set(), nodeLev = new Map();
+  for (const r of d.r) {
+    const q = r[3];
+    if (r[2] === 0) { for (let i = 0; i < q.length; i += 2) ground0.add(nkey(q[i], q[i + 1])); continue; }
+    for (const k of [nkey(q[0], q[1]), nkey(q[q.length - 2], q[q.length - 1])]) { const e = nodeLev.get(k) || [0, 0]; e[0] += r[2]; e[1]++; nodeLev.set(k, e); }
+  }
+  const nodeOff = (x, z) => { const k = nkey(x, z); if (ground0.has(k)) return 0; const e = nodeLev.get(k); return e[0] / e[1] * 0.7; };
+  d.r.forEach((r, i) => {
+    if (r[2] <= 0) return;
+    const q = r[3];
+    deck(dk, lines[i], 1, r[1] * sc, r[2], 0.14, pillars, hf, 0, 0, ROAD[Math.min(r[0], 6)], nodeOff(q[0], q[1]), nodeOff(q[q.length - 2], q[q.length - 1]));
+  });
   const dm = dk.mesh(deckMat);
   if (dm) { dm.castShadow = true; dm.receiveShadow = true; group.add(dm); }
   addPillars(group, pillars);
