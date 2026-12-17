@@ -107,9 +107,11 @@ const MAX_TEX = renderer.capabilities.maxTextureSize;
 const QUALITIES = {
   // tex / mid / near：地面貼圖解析度，依區塊離視角中心的遠近分三級
   // det：離視角中心多近的區塊要加上立體的陽台、雨遮（0 表示不加）；full：多近的區塊用完整版的建築網格
-  high: { label: '高', pr: 2, shadow: 4096, tiles: 80, tex: 1024, mid: 2048, near: 4096, ov: 8192, det: 190, full: 330 },
-  med: { label: '中', pr: 1.5, shadow: 2048, tiles: 60, tex: 1024, mid: 2048, near: 2048, ov: 8192, det: 130, full: 240 },
-  low: { label: '低', pr: 1, shadow: 0, tiles: 36, tex: 512, mid: 1024, near: 1024, ov: 4096, det: 0, full: 150 },
+  // post：後製（環境光遮蔽與泛光）用的多重取樣數，0 表示不開；soft：陰影邊緣的柔和程度
+  // treeNear / treeMid：樹的三級距離（近：完整造型，中：簡化成小球，更遠：不畫）
+  high: { label: '高', pr: 2, shadow: 4096, tiles: 80, tex: 1024, mid: 2048, near: 4096, ov: 8192, det: 190, full: 330, post: 4, soft: 2.8, treeNear: 260, treeMid: 520 },
+  med: { label: '中', pr: 1.5, shadow: 2048, tiles: 60, tex: 1024, mid: 2048, near: 2048, ov: 8192, det: 130, full: 240, post: 2, soft: 2.2, treeNear: 200, treeMid: 420 },
+  low: { label: '低', pr: 1, shadow: 0, tiles: 36, tex: 512, mid: 1024, near: 1024, ov: 4096, det: 0, full: 150, post: 0, soft: 1.6, treeNear: 140, treeMid: 300 },
 };
 let quality = 'med', qualityChosen = false;
 try {
@@ -1259,7 +1261,7 @@ function isForestTile(key) {
 function forestTrees(ox, oz, blk) {
   const list = FOREST.filter((f) => f.x1 >= ox && f.x0 <= ox + TS && f.z1 >= oz && f.z0 <= oz + TS), out = [];
   if (!list.length) return out;
-  const step = quality === 'high' ? 2.1 : quality === 'med' ? 2.5 : 3.4, n = Math.floor(TS / step);
+  const step = quality === 'high' ? 2.35 : quality === 'med' ? 2.8 : 3.8, n = Math.floor(TS / step);
   for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
     const hh = (Math.imul(Math.round(ox) + i * 31 + 5, 73856093) ^ Math.imul(Math.round(oz) + j * 17 + 3, 19349663)) >>> 0;
     const x = (i + 0.15 + ((hh >>> 4) % 100) / 143) * step, z = (j + 0.15 + ((hh >>> 12) % 100) / 143) * step;
@@ -1534,6 +1536,15 @@ float waveH(vec2 p) {
         float wny = dot(vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]), normalize(vNormal));
         float steep = (1.0 - smoothstep(0.8, 0.92, wny)) * smoothstep(0.3, 0.6, vWaterP.y) * waterMask;
         if (steep > 0.0) { diffuseColor.rgb = mix(diffuseColor.rgb, uHill, steep); waterMask *= 1.0 - steep; }
+        // 森林的地面：畫上一團團深淺不一的樹冠紋理，遠處不畫樹的時候山看起來仍然是樹林
+        float forest = 1.0 - smoothstep(0.02, 0.06, distance(diffuseColor.rgb, uHill));
+        if (forest > 0.0) {
+          vec2 fp = vWaterP.xz;
+          float fpx = length(fwidth(fp));
+          float clump = vN(fp * 0.55) * 0.55 + vN(fp * 1.7 + 9.0) * 0.45;
+          float fine = clamp(1.0 - (fpx - 0.25) / 1.2, 0.0, 1.0);
+          diffuseColor.rgb *= mix(1.0, 0.66 + 0.62 * mix(0.5, clump, 0.35 + 0.65 * fine), forest);
+        }
         // 夜晚的街道：路面（深灰色）被路燈照成暖色，從空中看是一張發亮的路網
         float mx = max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b)), mn = min(diffuseColor.r, min(diffuseColor.g, diffuseColor.b));
         roadGlow = (1.0 - smoothstep(0.008, 0.025, mx - mn)) * (1.0 - smoothstep(0.1, 0.14, mx)) * step(0.012, mx) * uNight;`}
@@ -1589,6 +1600,7 @@ function applyQuality(q, save) {
     sun.shadow.mapSize.set(Q.shadow, Q.shadow);
     if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
   }
+  sun.shadow.radius = Q.soft;
   shadowState.ext = -1;
   resize();
   $('quality').value = q;
@@ -1640,10 +1652,117 @@ function setNight(on) {
   $('night').classList.toggle('on', on);
 }
 
+// ---------------------------------------------------------------- 後製：環境光遮蔽與泛光
+// 場景先畫進一張高動態範圍的貼圖（連同深度），再做兩件事：
+// 1. 環境光遮蔽：從深度看出哪些地方被周圍擋住（牆角、巷弄、屋簷下），把那裡壓暗一點，立體感會強很多。
+// 2. 泛光：把很亮的地方（夜晚的窗戶、路燈、白天水面的反光、太陽）抽出來模糊後疊回去，形成光暈。
+// 最後才做色調對應輸出到畫面。「低」畫質不開，直接畫到畫面上。
+const POST = { on: false, w: 0, h: 0, rt: null, ao: null, lv: [], enabled: params.get('post') !== '0' };
+const postScene = new T.Scene(), postCam = new T.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+const postQuad = new T.Mesh(new T.PlaneGeometry(2, 2), null);
+postQuad.frustumCulled = false;
+postScene.add(postQuad);
+const POST_VS = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
+const postMat = (fs, uniforms, tone) => new T.ShaderMaterial({ vertexShader: POST_VS, fragmentShader: fs, uniforms, depthTest: false, depthWrite: false, toneMapped: !!tone, fog: false });
+const aoMat = postMat(`uniform sampler2D tDepth; uniform mat4 uProjInv; uniform float uProjY; uniform float uAspect; varying vec2 vUv;
+  vec3 viewPos(vec2 uv){ float d = texture2D(tDepth, uv).x; vec4 v = uProjInv * vec4(uv * 2.0 - 1.0, d * 2.0 - 1.0, 1.0); return v.xyz / v.w; }
+  void main(){
+    float d = texture2D(tDepth, vUv).x;
+    if (d >= 0.99995) { gl_FragColor = vec4(1.0); return; }
+    vec3 p = viewPos(vUv);
+    vec3 n = normalize(cross(dFdx(p), dFdy(p)));
+    // 取樣半徑跟著距離放大：近看是屋簷、陽台的尺度，遠看是建築之間的尺度
+    float radius = clamp(-p.z * 0.022, 0.1, 5.0);
+    float rUv = radius * uProjY / -p.z;
+    float ang = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) * 6.2831853;
+    float occ = 0.0;
+    for (int i = 0; i < 10; i++) {
+      float t = (float(i) + 0.5) / 10.0, a = ang + t * 15.1;
+      vec2 o = vec2(cos(a) / uAspect, sin(a)) * rUv * sqrt(t);
+      vec3 v = viewPos(vUv + o) - p;
+      float l = length(v) + 1e-4;
+      occ += max(dot(n, v) / l - 0.1, 0.0) * (1.0 - smoothstep(radius * 0.7, radius * 1.8, l));
+    }
+    gl_FragColor = vec4(vec3(clamp(1.0 - occ / 10.0 * 2.6, 0.0, 1.0)), 1.0);
+  }`, { tDepth: { value: null }, uProjInv: { value: new T.Matrix4() }, uProjY: { value: 1 }, uAspect: { value: 1 } });
+const brightMat = postMat(`uniform sampler2D tColor; uniform float uThr; varying vec2 vUv;
+  void main(){ vec3 c = texture2D(tColor, vUv).rgb; float l = max(c.r, max(c.g, c.b)); gl_FragColor = vec4(min(c * max(l - uThr, 0.0) / max(l, 1e-4), vec3(12.0)), 1.0); }`,
+  { tColor: { value: null }, uThr: { value: 2.6 } });
+const blurMat = postMat(`uniform sampler2D tColor; uniform vec2 uDir; varying vec2 vUv;
+  void main(){
+    vec3 c = texture2D(tColor, vUv).rgb * 0.227;
+    c += (texture2D(tColor, vUv + uDir * 1.385).rgb + texture2D(tColor, vUv - uDir * 1.385).rgb) * 0.316;
+    c += (texture2D(tColor, vUv + uDir * 3.231).rgb + texture2D(tColor, vUv - uDir * 3.231).rgb) * 0.0703;
+    gl_FragColor = vec4(c, 1.0);
+  }`, { tColor: { value: null }, uDir: { value: new T.Vector2() } });
+const finalMat = postMat(`uniform sampler2D tColor; uniform sampler2D tAo; uniform sampler2D tB1; uniform sampler2D tB2; uniform sampler2D tB3; uniform vec2 uAoPx; uniform float uAoK; uniform float uBloom; varying vec2 vUv;
+  void main(){
+    vec3 c = texture2D(tColor, vUv).rgb;
+    // 遮蔽值是半解析度算的，取周圍四點平均，把取樣的雜點抹平
+    float ao = (texture2D(tAo, vUv + uAoPx * vec2(1.0, 1.0)).r + texture2D(tAo, vUv + uAoPx * vec2(-1.0, 1.0)).r + texture2D(tAo, vUv + uAoPx * vec2(1.0, -1.0)).r + texture2D(tAo, vUv + uAoPx * vec2(-1.0, -1.0)).r) * 0.25;
+    c *= mix(1.0, ao, uAoK);
+    c += (texture2D(tB1, vUv).rgb * 0.5 + texture2D(tB2, vUv).rgb * 0.32 + texture2D(tB3, vUv).rgb * 0.28) * uBloom;
+    gl_FragColor = vec4(c, 1.0);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+  }`, { tColor: { value: null }, tAo: { value: null }, tB1: { value: null }, tB2: { value: null }, tB3: { value: null }, uAoPx: { value: new T.Vector2() }, uAoK: { value: 0.85 }, uBloom: { value: 0.4 } }, true);
+function postDispose() {
+  for (const t of [POST.rt, POST.ao, ...POST.lv]) if (t) t.dispose();
+  if (POST.rt && POST.rt.depthTexture) POST.rt.depthTexture.dispose();
+  POST.rt = null; POST.ao = null; POST.lv = [];
+}
+function postSetup() {
+  const Q = QUALITIES[quality], size = renderer.getDrawingBufferSize(new T.Vector2());
+  // 需要能畫進浮點貼圖；不支援的裝置就不開後製
+  POST.on = POST.enabled && Q.post > 0 && (renderer.extensions.has('EXT_color_buffer_float') || renderer.extensions.has('EXT_color_buffer_half_float'));
+  if (!POST.on) { postDispose(); return; }
+  if (POST.rt && POST.w === size.x && POST.h === size.y && POST.rt.samples === Q.post) return;
+  postDispose();
+  POST.w = size.x; POST.h = size.y;
+  POST.rt = new T.WebGLRenderTarget(size.x, size.y, { type: T.HalfFloatType, samples: Q.post, depthTexture: new T.DepthTexture(size.x, size.y) });
+  const small = (k, type) => new T.WebGLRenderTarget(Math.max(2, size.x >> k), Math.max(2, size.y >> k), { type, depthBuffer: false, minFilter: T.LinearFilter, magFilter: T.LinearFilter });
+  POST.ao = small(1, T.UnsignedByteType);
+  POST.lv = [1, 1, 2, 2, 3, 3].map((k) => small(k, T.HalfFloatType));
+}
+function postPass(mat, target) {
+  postQuad.material = mat;
+  renderer.setRenderTarget(target);
+  renderer.render(postScene, postCam);
+}
+function renderFrame() {
+  if (!POST.on || !POST.rt) { renderer.setRenderTarget(null); renderer.render(scene, camera); return; }
+  renderer.setRenderTarget(POST.rt);
+  renderer.render(scene, camera);
+  aoMat.uniforms.tDepth.value = POST.rt.depthTexture;
+  aoMat.uniforms.uProjInv.value.copy(camera.projectionMatrixInverse);
+  aoMat.uniforms.uProjY.value = camera.projectionMatrix.elements[5] * 0.5;
+  aoMat.uniforms.uAspect.value = camera.aspect;
+  postPass(aoMat, POST.ao);
+  // 泛光：白天只有真的很亮的東西才發光（水面反光、太陽），夜晚門檻放低，窗戶與路燈都有光暈
+  const night = NIGHT.value;
+  brightMat.uniforms.tColor.value = POST.rt.texture;
+  brightMat.uniforms.uThr.value = night ? 0.5 : 2.8;
+  postPass(brightMat, POST.lv[0]);
+  for (let k = 0; k < 3; k++) {
+    const a = POST.lv[k * 2], b = POST.lv[k * 2 + 1];
+    if (k) { blurMat.uniforms.tColor.value = POST.lv[k * 2 - 2].texture; blurMat.uniforms.uDir.value.set(0, 0); postPass(blurMat, a); }   // 先縮小一級
+    blurMat.uniforms.tColor.value = a.texture; blurMat.uniforms.uDir.value.set(1 / a.width, 0); postPass(blurMat, b);
+    blurMat.uniforms.tColor.value = b.texture; blurMat.uniforms.uDir.value.set(0, 1 / a.height); postPass(blurMat, a);
+  }
+  const u = finalMat.uniforms;
+  u.tColor.value = POST.rt.texture; u.tAo.value = POST.ao.texture;
+  u.tB1.value = POST.lv[0].texture; u.tB2.value = POST.lv[2].texture; u.tB3.value = POST.lv[4].texture;
+  u.uAoPx.value.set(1 / POST.ao.width, 1 / POST.ao.height);
+  u.uAoK.value = night ? 0.6 : 0.85;
+  u.uBloom.value = night ? 0.85 : 0.35;
+  postPass(finalMat, null);
+}
+
 function resize() {
   renderer.setSize(window.innerWidth, window.innerHeight, false);
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
+  postSetup();
 }
 
 function updateCamera(dt) {
@@ -2135,7 +2254,7 @@ function buildTile(key, d) {
   entry.groundMat = groundMaterial(rt.texture);
   const ground = new T.Mesh(tg, entry.groundMat);
   ground.receiveShadow = true;
-  ground.castShadow = true;
+  ground.castShadow = false;                            // 地形不投影子：否則載入區塊的山坡會比遠景的山暗一截，邊界很明顯
   group.add(ground);
 
   // 3. 高架道路
@@ -2167,42 +2286,9 @@ function buildTile(key, d) {
 
   // 山林：大片的森林範圍只存在遠景資料裡，這裡在區塊內照固定的格點撒樹（位置由座標決定，每次載入都一樣）
   const TL = FOREST.length ? d.t.concat(forestTrees(ox, oz, entry.blk)) : d.t;
-  // 5. 樹：每棵依位置決定樹種、大小、方向與顏色，所以同一棵每次載入都一樣。
-  // 行道樹（比較小的那些）大多跟著所在的 80 公尺方格選樹種，同一段路看起來才是同一種樹。
-  // 樹種的比重跟著緯度與海拔變：北海岸多木麻黃、黑松；南邊多檳榔、竹子；山上多柳杉、楓香、櫻花。
-  const nt = TL.length / 3;
-  if (nt) {
-    const kind = new Uint8Array(nt), hash = new Uint32Array(nt), cntK = TREES.map(() => 0), wl = treeWeights(oz + TS / 2);
-    for (let i = 0; i < nt; i++) {
-      const tx2 = TL[i * 3], tz2 = TL[i * 3 + 1];
-      const hh = (Math.imul(tx2, 73856093) ^ Math.imul(tz2, 19349663)) >>> 0;
-      const cell = (Math.imul((tx2 >> 13) + tx * 13 + 7, 83492791) ^ Math.imul((tz2 >> 13) + tz * 13 + 3, 2654435761)) >>> 0;
-      hash[i] = hh;
-      const hm = hf(tx2 * sc, tz2 * sc) * 10, wild = TL[i * 3 + 2] >= 200;   // 大小 200 以上是森林裡撒的樹
-      kind[i] = pickTree(wl, hm, ((TL[i * 3 + 2] < 105 && hh % 10 < 7 ? cell >>> 5 : hh >>> 3) % 10007) / 10007, wild);
-      cntK[kind[i]]++;
-    }
-    const meshes = cntK.map((c, k) => (c ? new T.InstancedMesh(TREES[k].geo, treeMat, c) : null)), at = TREES.map(() => 0);
-    const trunks = new T.InstancedMesh(treeTrunk, trunkMat, nt), m4 = new T.Matrix4(), rot = new T.Matrix4(), tc = new T.Color();
-    for (let i = 0; i < nt; i++) {
-      const hh = hash[i], k = kind[i], tr = TREES[k];
-      const x = TL[i * 3] * sc, z = TL[i * 3 + 1] * sc, s = TL[i * 3 + 2] * sc * (0.88 + ((hh >>> 8) % 100) / 400), y = hf(x, z);
-      m4.makeScale(s, s * (0.92 + ((hh >>> 16) % 100) / 500), s);
-      rot.makeRotationY(((hh >>> 4) % 628) / 100);
-      m4.premultiply(rot).setPosition(x, y + tr.cy * s, z);
-      meshes[k].setMatrixAt(at[k], m4);
-      // 森林裡大多數的樹用一般的綠色，只有少數保留該樹種的花色或紅葉
-      const wild = TL[i * 3 + 2] >= 200 && (hh >>> 6) % 10 < 8;
-      tc.copy(wild ? WILD[(hh >>> 20) % WILD.length] : tr.cols[(hh >>> 20) % tr.cols.length]).multiplyScalar(0.9 + ((hh >>> 24) % 100) / 500);
-      meshes[k].setColorAt(at[k]++, tc);
-      m4.makeScale(s * tr.tr, s * tr.th / 0.4, s * tr.tr).setPosition(x, y + tr.th * s / 2, z);
-      trunks.setMatrixAt(i, m4);
-    }
-    for (const m of meshes) if (m) { m.castShadow = true; m.receiveShadow = true; group.add(m); }
-    group.add(trunks);
-    entry.treeKinds = cntK;
-    entry.trunks = trunks;                               // 遠處看不到樹幹，離遠了就不畫
-  }
+  // 5. 樹：依距離分三級（見 setTreeLod）
+  entry.hf2 = hf;
+  if (TL.length) { entry.TL = TL; entry.tk = [tx, tz]; setTreeLod(entry, wantTreeLod(entry, 0)); }
 
   // 6. 路燈（夜晚才顯示）：沿一般道路以上的路每 40 公尺一顆
   const lamps = [];
@@ -2224,6 +2310,87 @@ function buildTile(key, d) {
   tiles.set(key, entry);
   setMask(tx, tz, 255);
   shadowState.dirty = true;
+}
+
+// ---- 樹的遠近分級 ----
+// 樹的數量很多（山區一個區塊就有一兩千棵），所以跟建築分開處理，分三級：
+//   0 近：每種樹各自的造型加樹幹，會投影子
+//   1 中：全部換成同一顆 12 個頂點的小球，沒有樹幹、不投影子（一個區塊只要一次繪製）
+//   2 遠：不畫。森林的範圍改由地面貼圖上的樹冠紋理表現（見 withWater 裡的 forest），所以山不會突然變禿
+const treeLow = treeGeo((g) => g.small(0, 0, 0, 0.4));
+sharedGeo.add(treeLow);
+function wantTreeLod(t, cur) {
+  const Q = QUALITIES[quality], d = Math.hypot(t.x - view.x, t.z - view.z);
+  // 已經在某一級的話，要多走一段才換級，避免在邊界來回切換
+  const near = d < Q.treeNear + (cur === 0 ? 40 : 0) && view.dist < 330 + (cur === 0 ? 40 : 0);
+  const mid = d < Q.treeMid + (cur <= 1 ? 50 : 0) && view.dist < 700 + (cur <= 1 ? 60 : 0);
+  return near ? 0 : mid ? 1 : 2;
+}
+function setTreeLod(t, lvl) {
+  for (const m of t.treeMeshes || []) { t.group.remove(m); m.dispose(); }
+  t.treeMeshes = []; t.trunks = null; t.treeLod = lvl;
+  const TL = t.TL, nt = TL.length / 3, sc = 0.01, hf = t.hf2;
+  if (lvl === 2 || !nt) return;
+  // 每棵依位置決定樹種、大小、方向與顏色，所以同一棵每次載入、每次換級都一樣。
+  // 行道樹（比較小的那些）大多跟著所在的 80 公尺方格選樹種，同一段路看起來才是同一種樹。
+  // 樹種的比重跟著緯度與海拔變：北海岸多木麻黃、黑松；南邊多檳榔、竹子；山上多柳杉、楓香、櫻花。
+  const [tx, tz] = t.tk, kind = new Uint8Array(nt), hash = new Uint32Array(nt), cntK = TREES.map(() => 0), wl = treeWeights(t.oz + TS / 2);
+  for (let i = 0; i < nt; i++) {
+    const tx2 = TL[i * 3], tz2 = TL[i * 3 + 1];
+    const hh = (Math.imul(tx2, 73856093) ^ Math.imul(tz2, 19349663)) >>> 0;
+    const cell = (Math.imul((tx2 >> 13) + tx * 13 + 7, 83492791) ^ Math.imul((tz2 >> 13) + tz * 13 + 3, 2654435761)) >>> 0;
+    hash[i] = hh;
+    const hm = hf(tx2 * sc, tz2 * sc) * 10, wild = TL[i * 3 + 2] >= 200;   // 大小 200 以上是森林裡撒的樹
+    kind[i] = pickTree(wl, hm, ((TL[i * 3 + 2] < 105 && hh % 10 < 7 ? cell >>> 5 : hh >>> 3) % 10007) / 10007, wild);
+    cntK[kind[i]]++;
+  }
+  t.treeKinds = cntK;
+  const low = lvl === 1;
+  const meshes = low ? null : cntK.map((c, k) => (c ? new T.InstancedMesh(TREES[k].geo, treeMat, c) : null)), at = TREES.map(() => 0);
+  const balls = low ? new T.InstancedMesh(treeLow, treeMat, nt) : null;
+  const trunks = low ? null : new T.InstancedMesh(treeTrunk, trunkMat, nt), m4 = new T.Matrix4(), rot = new T.Matrix4(), tc = new T.Color();
+  for (let i = 0; i < nt; i++) {
+    const hh = hash[i], k = kind[i], tr = TREES[k];
+    const x = TL[i * 3] * sc, z = TL[i * 3 + 1] * sc, s = TL[i * 3 + 2] * sc * (0.88 + ((hh >>> 8) % 100) / 400), y = hf(x, z);
+    // 森林裡大多數的樹用一般的綠色，只有少數保留該樹種的花色或紅葉
+    const wild = TL[i * 3 + 2] >= 200 && (hh >>> 6) % 10 < 8;
+    tc.copy(wild ? WILD[(hh >>> 20) % WILD.length] : tr.cols[(hh >>> 20) % tr.cols.length]).multiplyScalar(0.9 + ((hh >>> 24) % 100) / 500);
+    if (low) {
+      m4.makeScale(s, s * 1.15, s).setPosition(x, y + 0.5 * s, z);
+      balls.setMatrixAt(i, m4);
+      balls.setColorAt(i, tc);
+      continue;
+    }
+    m4.makeScale(s, s * (0.92 + ((hh >>> 16) % 100) / 500), s);
+    rot.makeRotationY(((hh >>> 4) % 628) / 100);
+    m4.premultiply(rot).setPosition(x, y + tr.cy * s, z);
+    meshes[k].setMatrixAt(at[k], m4);
+    meshes[k].setColorAt(at[k]++, tc);
+    m4.makeScale(s * tr.tr, s * tr.th / 0.4, s * tr.tr).setPosition(x, y + tr.th * s / 2, z);
+    trunks.setMatrixAt(i, m4);
+  }
+  if (low) { balls.receiveShadow = true; t.treeMeshes.push(balls); }
+  else {
+    for (const m of meshes) if (m) { m.castShadow = true; m.receiveShadow = true; t.treeMeshes.push(m); }
+    t.treeMeshes.push(trunks);
+    t.trunks = trunks;                                  // 稍遠就看不到樹幹，先不畫
+  }
+  for (const m of t.treeMeshes) t.group.add(m);
+  shadowState.dirty = true;
+}
+// 每一幀最多換一塊，離視角近的優先
+function treeStep() {
+  let best = null, bd = 1e9, bl = 0;
+  for (const t of tiles.values()) {
+    if (!t.TL) continue;
+    const want = wantTreeLod(t, t.treeLod);
+    if (want === t.treeLod) continue;
+    const d = Math.hypot(t.x - view.x, t.z - view.z);
+    if (d < bd) { bd = d; best = t; bl = want; }
+  }
+  if (!best) return false;
+  setTreeLod(best, bl);
+  return true;
 }
 
 // 建築網格的精細度：完整版的頂點數大約是簡化版的兩倍多，所以只給看得出差別的距離用
@@ -2464,7 +2631,7 @@ function frame(dt) {
   if (tileTimer <= 0) { tileTimer = 0.15; updateTiles(); }
   // 每一幀最多建立一個區塊的網格，避免卡頓
   if (arrived.length) { const a = arrived.shift(); buildTile(a[0], a[1]); }
-  else if (!lodStep() && !detailStep()) retexOne();
+  else if (!lodStep() && !treeStep() && !detailStep()) retexOne();
   labelTimer -= dt;
   if (labelTimer <= 0) { labelTimer = 0.3; updateLabels(); }
   updateSprites();
@@ -2472,7 +2639,7 @@ function frame(dt) {
     ovGroup.userData.lines.visible = view.dist > 250;
     if (farLamps) farLamps.visible = NIGHT.value > 0 && view.dist > 300;
   }
-  renderer.render(scene, camera);
+  renderFrame();
 }
 
 let lastT = 0, fpsFrames = 0, fpsTime = 0, slow = 0, warmup = 4;
@@ -2531,6 +2698,7 @@ function start() {
         }
         for (let i = 0; i < 100; i++) retexOne();
         for (let i = 0; i < 200 && lodStep(); i++);
+        for (let i = 0; i < 200 && treeStep(); i++);
         for (let i = 0; i < 100 && detailStep(); i++);
         tileTimer = 0; labelTimer = 0;
         frame(0);
