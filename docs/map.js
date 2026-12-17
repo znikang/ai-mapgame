@@ -1886,6 +1886,24 @@ function bakeAA(rt, x0, z0, x1, z1) {
   renderer.setRenderTarget(null);
 }
 
+// 近景地面：區塊的地面貼圖每個像素約 50 公分，拉近到看得見行人的距離時，路緣會又糊又有鋸齒。
+// 所以另外準備一張跟著鏡頭走的貼圖，只涵蓋畫面中央那一小塊（範圍隨縮放收放），
+// 拉到最近時每個像素約 1 公分。地面的著色器在這個範圍內改用這張圖，邊緣淡出回原本的貼圖。
+const DET = { rt: null, tex: { value: null }, o: { value: new T.Vector2() }, s: { value: 1 }, on: { value: 0 }, cx: 0, cz: 0, sz: 0, dirty: true, last: 0 };
+function detailPatch(now) {
+  if (quality === 'low' || view.dist > 130) { DET.on.value = 0; return; }
+  const size = clamp(view.dist * 3.2, 26, 300);
+  const ok = DET.on.value && !DET.dirty && Math.abs(view.x - DET.cx) < DET.sz * 0.16 && Math.abs(view.z - DET.cz) < DET.sz * 0.16 && size > DET.sz * 0.72 && size < DET.sz * 1.35;
+  if (ok || now - DET.last < 90) return;
+  if (!DET.rt) { DET.rt = makeRT(2048); DET.tex.value = DET.rt.texture; }
+  const x0 = view.x - size / 2, z0 = view.z - size / 2, added = [];
+  for (const t of tiles.values()) if (t.flat && t.ox < x0 + size && t.ox + TS > x0 && t.oz < z0 + size && t.oz + TS > z0) { bakeScene.add(t.flat); added.push(t.flat); }
+  bakeAA(DET.rt, x0, z0, x0 + size, z0 + size);
+  for (const f of added) bakeScene.remove(f);
+  DET.cx = view.x; DET.cz = view.z; DET.sz = size; DET.dirty = false; DET.last = now;
+  DET.o.value.set(x0, z0); DET.s.value = size; DET.on.value = 1;
+}
+
 // 區塊的地面貼圖該用多大：越靠近視角中心、拉得越近，解析度越高
 function wantRes(cx, cz) {
   const Q = QUALITIES[quality], d = Math.hypot(cx - view.x, cz - view.z);
@@ -1920,6 +1938,7 @@ function withWater(sh, mode) {
   sh.uniforms.uTime = ENV.time;
   sh.uniforms.uWaterRef = { value: WATER_REF };
   sh.uniforms.uSnow = ENV.snow;
+  sh.uniforms.uDetTex = DET.tex; sh.uniforms.uDetO = DET.o; sh.uniforms.uDetS = DET.s; sh.uniforms.uDetOn = DET.on;
   cloudUniforms(sh);
   sh.uniforms.uNight = NIGHT;
   sh.uniforms.uSeaRef = { value: DAY.sea };
@@ -1927,13 +1946,20 @@ function withWater(sh, mode) {
   sh.uniforms.uSkyTop = sky.material.uniforms.top;
   sh.uniforms.uSkyBot = sky.material.uniforms.bottom;
   sh.vertexShader = 'varying vec3 vWaterP;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vWaterP = (modelMatrix * vec4(transformed, 1.0)).xyz;');
-  sh.fragmentShader = 'uniform float uTime;\nuniform float uSnow;\nuniform float uNight;\nuniform vec3 uSeaRef;\nuniform vec3 uHill;\nfloat roadGlow = 0.0;\nuniform vec3 uWaterRef;\nuniform vec3 uSkyTop;\nuniform vec3 uSkyBot;\nvarying vec3 vWaterP;\nfloat waterMask = 0.0;\nvec3 waterN = vec3(0.0, 1.0, 0.0);\n' + NOISE_GLSL + CLOUD_GLSL + `
+  sh.fragmentShader = 'uniform float uTime;\nuniform sampler2D uDetTex;\nuniform vec2 uDetO;\nuniform float uDetS;\nuniform float uDetOn;\nuniform float uSnow;\nuniform float uNight;\nuniform vec3 uSeaRef;\nuniform vec3 uHill;\nfloat roadGlow = 0.0;\nuniform vec3 uWaterRef;\nuniform vec3 uSkyTop;\nuniform vec3 uSkyBot;\nvarying vec3 vWaterP;\nfloat waterMask = 0.0;\nvec3 waterN = vec3(0.0, 1.0, 0.0);\n' + NOISE_GLSL + CLOUD_GLSL + `
 float waveH(vec2 p) {
   return vN(p * 1.3 + vec2(uTime * 0.32, uTime * 0.18)) * 0.6 + vN(p * 3.4 - vec2(uTime * 0.45, -uTime * 0.3)) * 0.3 + vN(p * 8.0 + vec2(-uTime * 0.6, uTime * 0.7)) * 0.1;
 }
 ` + sh.fragmentShader
     .replace('#include <map_fragment>', `#include <map_fragment>
       {
+        ${mode === 'all' ? '' : `
+        // 近景：畫面中央改用高解析度的地面貼圖
+        if (uDetOn > 0.5) {
+          vec2 duv = (vWaterP.xz - uDetO) / uDetS;
+          float edge = min(min(duv.x, duv.y), min(1.0 - duv.x, 1.0 - duv.y));
+          if (edge > 0.0) diffuseColor.rgb = mix(diffuseColor.rgb, texture2D(uDetTex, vec2(duv.x, 1.0 - duv.y)).rgb, smoothstep(0.0, 0.07, edge));
+        }`}
         ${mode === 'all' ? 'waterMask = 1.0;' : 'waterMask = 1.0 - smoothstep(0.035, 0.1, distance(diffuseColor.rgb, uWaterRef));'}
         ${mode === 'all' ? '' : `
         // 海的底色被貼到山坡上的地方（海岸線資料缺了一塊陸地）：有高度的「海」改畫成山坡的綠色
@@ -2649,8 +2675,11 @@ function buildTile(key, d) {
       }
     }
   };
-  d.r.forEach((r, i) => { if (r[2] === 0 && r[0] <= 3) ribbon(flat, lines[i], 1, r[1] * sc + 0.5, 0, true, SIDE); });
+  d.r.forEach((r, i) => { if (r[2] === 0 && r[0] <= 3) ribbon(flat, lines[i], 1, r[1] * sc + (r[0] <= 2 ? 0.8 : 0.5), 0, true, SIDE); });
   fillets(0.25, () => SIDE);
+  // 主要幹道的路面底下先墊一層稍寬的路面色：雙向分開畫的車道之間常有一兩公尺的縫，
+  // 不墊的話會露出一條條細長的人行道色尖角，看起來像破圖。寬於三公尺半的分隔島不受影響
+  d.r.forEach((r, i) => { if (r[2] === 0 && r[0] <= 2) ribbon(flat, lines[i], 1, r[1] * sc + 0.36, 0, true, ROAD[r[0]]); });
   for (let k = 6; k >= 0; k--) {
     d.r.forEach((r, i) => { if (r[2] === 0 && r[0] === k) ribbon(flat, lines[i], 1, r[1] * sc, 0, k <= 4, ROAD[k]); });
   }
@@ -2755,6 +2784,7 @@ function buildTile(key, d) {
 
   scene.add(group);
   tiles.set(key, entry);
+  DET.dirty = true;
   setMask(tx, tz, 255);
   shadowState.dirty = true;
 }
@@ -3118,6 +3148,7 @@ function frame(dt) {
     ovGroup.userData.lines.visible = view.dist > 250;
     if (farLamps) farLamps.visible = DARK && view.dist > 300;
   }
+  detailPatch(performance.now());
   renderFrame();
 }
 
@@ -3181,6 +3212,7 @@ function start() {
         for (let i = 0; i < 400; i++) { job = job || nextBuildingsJob() || nextDetailJob(); if (!job) break; runJob(1e9); }
         for (let i = 0; i < 200 && treeStep(); i++);
         tileTimer = 0; labelTimer = 0;
+        DET.dirty = true; DET.last = 0;
         frame(0);
         return tiles.size;
       },
