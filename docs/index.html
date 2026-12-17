@@ -35,12 +35,12 @@
   #walk { right: 10px; bottom: 34px; display: flex; align-items: center; gap: 8px; font-size: 14px; }
   #toast { position: fixed; left: 50%; top: 22%; transform: translateX(-50%); background: rgba(255, 207, 51, 0.96); color: #3a2a00; font-size: 20px; font-weight: 600; padding: 12px 22px; border-radius: 14px; opacity: 0; transition: opacity 0.4s; pointer-events: none; }
   @media (max-width: 640px) { #walk { left: 10px; right: 10px; bottom: 92px; flex-wrap: wrap; } #army { left: 10px; right: 10px; bottom: 150px; flex-wrap: wrap; } }
-  #elec { display: none; left: 10px; top: 64px; width: 370px; font-size: 14px; }
+  #elec { display: none; left: 10px; top: 64px; width: 400px; font-size: 14px; }
   #elec .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
   #elec .hint { color: var(--muted); font-size: 12.5px; line-height: 1.5; }
   #elecTime { font-size: 18px; font-variant-numeric: tabular-nums; } #elecMoney { margin-left: auto; color: #ffd76a; font-variant-numeric: tabular-nums; }
   #elecPoll { height: 24px; line-height: 24px; border-radius: 8px; text-align: center; color: #fff; font-size: 13px; background: #29333f; margin-bottom: 8px; text-shadow: 0 0 3px #000; }
-  #elecIssues label { margin-right: 6px; white-space: nowrap; } #elecIssues input { width: auto; margin-right: 2px; }
+  #elecIssues label, #elecStance label { margin-right: 6px; white-space: nowrap; } #elecIssues input, #elecStance input { width: auto; margin-right: 2px; }
   #elecList { margin-bottom: 8px; font-size: 13px; } #elecList div { display: flex; gap: 8px; align-items: center; padding: 2px 0; } #elecList i { width: 10px; height: 10px; border-radius: 50%; flex: none; } #elecList b { width: 5.2em; } #elecList span { color: var(--muted); } #elecList span:nth-child(3) { width: 5.5em; }
   #elec button:disabled { opacity: 0.45; cursor: default; }
   #elecResult { display: none; position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); background: var(--panel); border-radius: 14px; padding: 18px 24px; min-width: 300px; max-height: 70vh; overflow: auto; text-align: center; }
@@ -65,7 +65,7 @@
   <span id="stat"></span>
 </div>
 <div id="help" class="panel">左鍵拖曳：平移　右鍵拖曳：旋轉與俯仰　滾輪：縮放　WASD：平移　Q/E：旋轉　N：日夜切換</div>
-<div id="credit">v33　地圖資料 © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors　建築 © <a href="https://overturemaps.org" target="_blank" rel="noopener">Overture Maps Foundation</a></div>
+<div id="credit">v34　地圖資料 © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors　建築 © <a href="https://overturemaps.org" target="_blank" rel="noopener">Overture Maps Foundation</a></div>
 <div id="army" class="panel"><span id="armyInfo">紅 0 人 0 屋　藍 0 人 0 屋</span> <button id="dropRed" title="按下後點地圖放紅隊，再按一次取消">放紅隊</button> <button id="dropBlue" title="按下後點地圖放藍隊，再按一次取消">放藍隊</button> <button id="armyClear">清空</button></div>
 <div id="walk" class="panel"><span id="walkInfo">小人</span> <button id="walkGo" title="直接飛到他附近">偷看位置</button> <button id="walkFollow">跟著他</button></div>
 <div id="elec" class="panel">
@@ -74,15 +74,17 @@
   <div id="elecList"></div>
   <div class="row"><span id="elecWhere" class="hint"></span><button id="elecBack" style="display:none">回到選區</button></div>
   <div class="row">這一批要講的議題：<span id="elecIssues"></span></div>
+  <div class="row">立場：<span id="elecStance"></span></div>
+  <div id="elecLie" class="hint" style="color:#ffb86b"></div>
   <div class="row">候選人數：<select id="elecN"><option value="2">2 位</option><option value="3" selected>3 位</option><option value="4">4 位</option></select><span class="hint">（含你自己，其餘是電腦）</span></div>
   <div class="row"><button id="elecStart" title="以畫面中央為選區，重新開始一輪">開始十分鐘選戰</button><button id="elec_walk" title="按下後點地圖放一隊助選員">助選員 30</button><button id="elec_truck" title="按下後點地圖放一輛宣傳車">宣傳車 80</button></div>
-  <div class="hint">你是橘隊。先選議題，按「助選員」或「宣傳車」，再點地圖放下去。助選員 90 秒、宣傳車 60 秒後收工離開（最後十秒會閃白）。沒按按鈕時點房子，可以聽那戶在意什麼。</div>
+  <div class="hint">你是橘隊。先選議題，按「助選員」或「宣傳車」，再點地圖放下去。助選員 90 秒、宣傳車 60 秒後收工離開（最後十秒會閃白）。沒按按鈕時點房子，可以聽那戶在意什麼、想要哪種立場。對不同的人講相反的立場算說謊：兩種說法靠口碑傳到同一處就會穿幫。</div>
 </div>
 <div id="elecResult"></div>
 <div id="toast"></div>
 <div id="err"></div>
 <script src="three.global.js"></script>
-<script src="map.js?v=33"></script>
-<script src="election.js?v=4"></script>
+<script src="map.js?v=34"></script>
+<script src="election.js?v=5"></script>
 </body>
 </html>
