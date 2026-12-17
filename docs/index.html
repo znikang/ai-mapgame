@@ -30,9 +30,11 @@
   #credit a { color: inherit; }
   #err { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; padding: 40px; font-size: 18px; color: #1a2330; text-align: center; }
   @media (max-width: 640px) { #title { display: none; } input { width: 130px; } #top { gap: 6px; } #help { right: 10px; font-size: 12px; } }
+  #army { right: 10px; bottom: 92px; display: flex; align-items: center; gap: 8px; font-size: 14px; }
+  #dropRed.on { background: #d8402e; } #dropBlue.on { background: #2f6fe0; }
   #walk { right: 10px; bottom: 34px; display: flex; align-items: center; gap: 8px; font-size: 14px; }
   #toast { position: fixed; left: 50%; top: 22%; transform: translateX(-50%); background: rgba(255, 207, 51, 0.96); color: #3a2a00; font-size: 20px; font-weight: 600; padding: 12px 22px; border-radius: 14px; opacity: 0; transition: opacity 0.4s; pointer-events: none; }
-  @media (max-width: 640px) { #walk { left: 10px; right: 10px; bottom: 92px; flex-wrap: wrap; } }
+  @media (max-width: 640px) { #walk { left: 10px; right: 10px; bottom: 92px; flex-wrap: wrap; } #army { left: 10px; right: 10px; bottom: 150px; flex-wrap: wrap; } }
 </style>
 </head>
 <body>
@@ -51,11 +53,12 @@
   <span id="stat"></span>
 </div>
 <div id="help" class="panel">左鍵拖曳：平移　右鍵拖曳：旋轉與俯仰　滾輪：縮放　WASD：平移　Q/E：旋轉　N：日夜切換</div>
-<div id="credit">v27　地圖資料 © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors　建築 © <a href="https://overturemaps.org" target="_blank" rel="noopener">Overture Maps Foundation</a></div>
+<div id="credit">v28　地圖資料 © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors　建築 © <a href="https://overturemaps.org" target="_blank" rel="noopener">Overture Maps Foundation</a></div>
+<div id="army" class="panel"><span id="armyInfo">紅 0　藍 0</span> <button id="dropRed" title="按下後點地圖放紅隊，再按一次取消">放紅隊</button> <button id="dropBlue" title="按下後點地圖放藍隊，再按一次取消">放藍隊</button> <button id="armyClear">清空</button></div>
 <div id="walk" class="panel"><span id="walkInfo">小人</span> <button id="walkGo" title="直接飛到他附近">偷看位置</button> <button id="walkFollow">跟著他</button></div>
 <div id="toast"></div>
 <div id="err"></div>
 <script src="three.global.js"></script>
-<script src="map.js?v=27"></script>
+<script src="map.js?v=28"></script>
 </body>
 </html>

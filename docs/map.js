@@ -1904,6 +1904,175 @@ function walkerStep(dt) {
     el.textContent = W.follow ? '跟著小人走' : dist < 2 ? '小人就在這附近' : '小人在' + DIRS[Math.round(((bearing / (Math.PI * 2)) + 1) * 8) % 8] + '方 ' + far;
   }
 }
+// ---------------------------------------------------------------- 小人打仗
+// 玩家只負責把小人放到地圖上（選紅隊或藍隊，點一下放一小隊），之後全部自動：
+// 每個小人沿著馬路去找最近的敵人，靠近了就打，血量歸零就倒下；一隊全滅就分出勝負。
+// 為了同時畫幾百個，小人簡化成「豆豆人」：一顆身體加一顆頭，全部合成兩次繪製。
+const ARMY = { units: [], drop: 0, max: 600, body: null, head: null, placed: [0, 0], over: false, think: 0 };
+const TEAM_COL = [col(0.9, 0.2, 0.15), col(0.15, 0.4, 0.92)], TEAM_NAME = ['紅隊', '藍隊'];
+function armyInit() {
+  if (!WALKER.nodes) return;
+  const body = new T.InstancedMesh(new T.CapsuleGeometry(0.17, 0.22, 4, 10), new T.MeshStandardMaterial({ roughness: 0.7 }), ARMY.max);
+  const head = new T.InstancedMesh(new T.SphereGeometry(0.16, 12, 8), new T.MeshStandardMaterial({ color: col(0.96, 0.78, 0.62), roughness: 0.75 }), ARMY.max);
+  for (const m of [body, head]) { m.count = 0; m.frustumCulled = false; scene.add(m); }
+  // 路上所有點的格網（每格 20 公尺），用來把離開馬路的小人接回最近的路上
+  const grid = new Map();
+  OV.r.forEach((r, ri) => { const q = r[2]; for (let i = 0; i < q.length; i += 2) { const k = Math.floor(q[i] / 2) + ',' + Math.floor(q[i + 1] / 2); let e = grid.get(k); if (!e) grid.set(k, e = []); e.push(ri, i >> 1); } });
+  ARMY.grid = grid;
+  body.setColorAt(0, TEAM_COL[0]);                       // 先建立每個實例的顏色緩衝
+  ARMY.body = body; ARMY.head = head;
+}
+// 螢幕上的一點對到地面的哪裡：沿視線找出與地面等高的位置（地面有起伏，所以多修正幾次）
+function screenToGround(cx, cy) {
+  const r = canvas.getBoundingClientRect(), ray = new T.Raycaster();
+  ray.setFromCamera(new T.Vector2((cx - r.left) / r.width * 2 - 1, -((cy - r.top) / r.height) * 2 + 1), camera);
+  const o = ray.ray.origin, d = ray.ray.direction;
+  if (d.y > -0.02) return null;
+  let h = view.y, x = 0, z = 0;
+  for (let i = 0; i < 4; i++) { const t = (h - o.y) / d.y; x = o.x + d.x * t; z = o.z + d.z * t; h = heightAt(x, z); }
+  return [x, z];
+}
+// 在點到的位置放下一小隊（就放在點的地方，之後他們自己會走上最近的馬路）
+function armyDrop(team, wx, wz) {
+  for (let k = 0; k < 6 && ARMY.units.length < ARMY.max; k++) {
+    const a = k / 6 * Math.PI * 2;
+    ARMY.units.push({ team, ri: 0, vi: 0, dir: 1, t: 0, x: wx + Math.cos(a) * 0.35, z: wz + Math.sin(a) * 0.35, y: 0, yaw: 0, hp: 3, cd: Math.random(), foe: null, side: (k - 2.5) * 0.09, hit: 0, bob: Math.random() * 6, die: 0, off: true });
+  }
+  ARMY.placed[team]++; ARMY.over = false; ARMY.think = 0;
+}
+function armyStep(dt) {
+  const A = ARMY, U = A.units;
+  if (!A.body) return;
+  // 每 0.4 秒重新找一次最近的敵人（幾百個單位兩兩比對還很快）
+  A.think -= dt;
+  if (A.think <= 0) {
+    A.think = 0.4;
+    for (const u of U) {
+      u.foe = null;
+      let bd = 1e9;
+      for (const v of U) if (v.team !== u.team && v.hp > 0) { const d = (v.x - u.x) * (v.x - u.x) + (v.z - u.z) * (v.z - u.z); if (d < bd) { bd = d; u.foe = v; } }
+    }
+  }
+  for (const u of U) {
+    if (u.hp <= 0) { u.die += dt; continue; }
+    u.hit = Math.max(0, u.hit - dt * 4);
+    const f = u.foe && u.foe.hp > 0 ? u.foe : null, fd = f ? Math.hypot(f.x - u.x, f.z - u.z) : 1e9;
+    if (f && fd < 0.75) {
+      // 開打：面向對方，每隔一小段時間出手一次，七成機率打中
+      u.yaw = Math.atan2(f.x - u.x, f.z - u.z);
+      u.cd -= dt;
+      if (u.cd <= 0) { u.cd = 0.55 + Math.random() * 0.3; u.bob += 2; if (Math.random() < 0.7) { f.hp--; f.hit = 1; } }
+      continue;
+    }
+    // 敵人已經不遠（300 公尺內），或沿著路繞了半天都沒有更接近：離開馬路直接走過去
+    if (f) {
+      // 「有沒有更接近」看的是離最近敵人的距離，不管最近的是不是同一個人
+      if (u.bestD === undefined) { u.bestD = fd; u.stuck = 0; }
+      u.stuck += dt;
+      if (fd < u.bestD - 1) { u.bestD = fd; u.stuck = 0; }
+      if (fd < 30 || u.stuck > 5) {
+        const a = u.side * 9, tx = f.x + Math.cos(a) * 0.3, tz = f.z + Math.sin(a) * 0.3, dd = Math.hypot(tx - u.x, tz - u.z) || 1e-6, st = Math.min(0.9 * dt, dd);
+        u.x += (tx - u.x) / dd * st; u.z += (tz - u.z) / dd * st;
+        u.yaw = Math.atan2(tx - u.x, tz - u.z);
+        u.off = true; u.join = null; u.bob += dt * 10;
+        continue;
+      }
+    }
+    if (u.off) {
+      // 回到路上：找附近最近的一個路上的點，用走的走過去（不能直接跳過去），到了才開始沿路走
+      if (!u.join) {
+        let bd = 1e9, bi = -1, bv = 0;
+        const gx = Math.floor(u.x / 2), gz = Math.floor(u.z / 2);
+        for (let R = 1; R <= 13 && bi < 0; R += 3) for (let i = -R; i <= R; i++) for (let j = -R; j <= R; j++) {
+          const e = A.grid.get((gx + i) + ',' + (gz + j));
+          if (e) for (let k = 0; k < e.length; k += 2) { const q = OV.r[e[k]][2], d = Math.abs(q[e[k + 1] * 2] - u.x) + Math.abs(q[e[k + 1] * 2 + 1] - u.z); if (d < bd) { bd = d; bi = e[k]; bv = e[k + 1]; } }
+        }
+        if (bi < 0) { u.bob += dt * 3; continue; }           // 附近完全沒有路：原地等
+        const q = OV.r[bi][2], n = q.length >> 1;
+        u.join = [bi, Math.min(bv, n - 2), q[bv * 2], q[bv * 2 + 1], bv >= n - 1 ? -1 : 1];
+      }
+      const dd = Math.hypot(u.join[2] - u.x, u.join[3] - u.z);
+      if (dd > 0.25) {
+        const st = Math.min(0.9 * dt, dd);
+        u.yaw = Math.atan2(u.join[2] - u.x, u.join[3] - u.z);
+        u.x += (u.join[2] - u.x) / dd * st; u.z += (u.join[3] - u.z) / dd * st;
+        u.bob += dt * 10;
+        continue;
+      }
+      u.ri = u.join[0]; u.vi = u.join[4] < 0 ? u.join[1] + 1 : u.join[1]; u.dir = u.join[4]; u.t = 0;
+      u.off = false; u.join = null;
+    }
+    // 沿著路走。走到每個點都重新選方向：有敵人就選離敵人最近的那條，沒有就隨便走
+    let move = 0.9 * dt;
+    for (let guard = 0; guard < 6 && move > 0; guard++) {
+      const q = OV.r[u.ri][2], n = q.length >> 1, b = u.vi + u.dir;
+      if (b < 0 || b >= n) { u.dir = -u.dir; u.t = 0; continue; }
+      const ax = q[u.vi * 2], az = q[u.vi * 2 + 1], bx = q[b * 2], bz = q[b * 2 + 1], L = Math.hypot(bx - ax, bz - az) || 1e-6;
+      u.t += move / L;
+      if (u.t < 1) {
+        const ux = (bx - ax) / L, uz = (bz - az) / L, sd = u.side;
+        u.x = ax + (bx - ax) * u.t - uz * sd; u.z = az + (bz - az) * u.t + ux * sd;
+        u.yaw = Math.atan2(ux, uz);
+        move = 0;
+        break;
+      }
+      move = (u.t - 1) * L; u.t = 0; u.vi = b;
+      const opts = WALKER.nodes.get(q[b * 2] + ',' + q[b * 2 + 1]) || [];
+      let best = null, bs = 1e18;
+      for (let k = 0; k < opts.length; k += 2) {
+        const ri = opts[k], vi = opts[k + 1], q2 = OV.r[ri][2], n2 = q2.length >> 1;
+        for (const dir of [-1, 1]) {
+          const c = vi + dir;
+          if (c < 0 || c >= n2) continue;
+          const back = ri === u.ri && dir === -u.dir;
+          let sc2 = f ? Math.hypot(q2[c * 2] - f.x, q2[c * 2 + 1] - f.z) : Math.random() * 100;
+          sc2 += Math.random() * (f ? 6 : 0) + (back ? 40 : 0);                          // 一點隨機，免得卡在死巷；盡量不要原路折返
+          if (sc2 < bs) { bs = sc2; best = [ri, vi, dir]; }
+        }
+      }
+      if (best) { u.ri = best[0]; u.vi = best[1]; u.dir = best[2]; }
+    }
+    u.bob += dt * 10;
+  }
+  // 倒下一秒後移除
+  for (let i = U.length - 1; i >= 0; i--) if (U[i].hp <= 0 && U[i].die > 1) U.splice(i, 1);
+  // 畫出來：拉遠時自動放大成棋子，整個戰場的分布才看得到
+  const m4 = new T.Matrix4(), q4 = new T.Quaternion(), up = new T.Vector3(0, 1, 0), pos = new T.Vector3(), scl = new T.Vector3(), tc = new T.Color(), s = clamp(view.dist * 0.03, 0.42, 12);
+  let n = 0;
+  const cnt = [0, 0];
+  for (const u of U) {
+    if (u.hp > 0) cnt[u.team]++;
+    u.y = heightAt(u.x, u.z) + (inWater(u.x, u.z) ? 1.42 : 0);                             // 在水面上表示正在過橋，抬到橋面的高度
+    const fall = u.hp <= 0 ? Math.min(1, u.die * 2.5) : 0, hop = u.hp > 0 ? Math.abs(Math.sin(u.bob)) * 0.05 * s : 0;
+    q4.setFromAxisAngle(up, u.yaw);
+    if (fall) q4.multiply(new T.Quaternion().setFromAxisAngle(new T.Vector3(1, 0, 0), -fall * 1.5));
+    const k = s * (1 - Math.max(0, u.die - 0.6) * 2.4);
+    m4.compose(pos.set(u.x, u.y + (0.3 * (1 - fall) + 0.08) * s + hop, u.z), q4, scl.set(k, k, k));
+    A.body.setMatrixAt(n, m4);
+    A.body.setColorAt(n, tc.copy(TEAM_COL[u.team]).lerp(tc.clone().set(1, 1, 1), u.hit * 0.8));
+    m4.compose(pos.set(u.x, u.y + (0.62 * (1 - fall) + 0.1) * s + hop, u.z - fall * 0.3 * s * Math.cos(u.yaw)), q4, scl);
+    A.head.setMatrixAt(n, m4);
+    n++;
+  }
+  A.body.count = n; A.head.count = n;
+  A.body.instanceMatrix.needsUpdate = true; A.head.instanceMatrix.needsUpdate = true;
+  if (A.body.instanceColor) A.body.instanceColor.needsUpdate = true;
+  const el = $('armyInfo');
+  if (el) el.textContent = '紅 ' + cnt[0] + '　藍 ' + cnt[1];
+  if (!A.over && A.placed[0] && A.placed[1] && (cnt[0] === 0 || cnt[1] === 0) && cnt[0] + cnt[1] > 0) { A.over = true; toast(TEAM_NAME[cnt[0] ? 0 : 1] + '獲勝！還剩 ' + (cnt[0] + cnt[1]) + ' 人'); A.placed = [0, 0]; }
+}
+function armySetDrop(team) {
+  ARMY.drop = ARMY.drop === team ? 0 : team;
+  $('dropRed').classList.toggle('on', ARMY.drop === 1);
+  $('dropBlue').classList.toggle('on', ARMY.drop === 2);
+  canvas.style.cursor = ARMY.drop ? 'crosshair' : '';
+}
+function armyClick(cx, cy) {
+  if (!ARMY.drop) return;
+  const g = screenToGround(cx, cy);
+  if (g) armyDrop(ARMY.drop - 1, g[0], g[1]);
+}
+
 let toastTimer = 0;
 function toast(msg) {
   const el = $('toast');
@@ -3163,6 +3332,9 @@ function buildUi() {
   const qs = $('quality');
   for (const k in QUALITIES) { const o = document.createElement('option'); o.value = k; o.textContent = '畫質：' + QUALITIES[k].label; qs.appendChild(o); }
   qs.addEventListener('change', () => { applyQuality(qs.value, true); qs.blur(); });
+  $('dropRed').addEventListener('click', () => { armySetDrop(1); $('dropRed').blur(); });
+  $('dropBlue').addEventListener('click', () => { armySetDrop(2); $('dropBlue').blur(); });
+  $('armyClear').addEventListener('click', () => { ARMY.units.length = 0; ARMY.placed = [0, 0]; ARMY.over = false; $('armyClear').blur(); });
   $('walkGo').addEventListener('click', () => { if (WALKER.on) { view.x = WALKER.x + 6; view.z = WALKER.z + 4; view.dist = Math.min(view.dist, 90); } $('walkGo').blur(); });
   $('walkFollow').addEventListener('click', () => { WALKER.follow = !WALKER.follow; $('walkFollow').classList.toggle('on', WALKER.follow); $('walkFollow').textContent = WALKER.follow ? '停止跟隨' : '跟著他'; if (WALKER.follow) view.dist = Math.min(view.dist, 40); $('walkFollow').blur(); });
   $('time').addEventListener('input', () => setTime(parseFloat($('time').value)));
@@ -3173,8 +3345,9 @@ function buildUi() {
   ws.addEventListener('change', () => { setWeather(ws.value); ws.blur(); });
   $('night').addEventListener('click', () => { setNight(!DARK); $('night').blur(); });
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
-  canvas.addEventListener('mousedown', (e) => { mouse.drag = e.button === 0 ? 1 : 2; canvas.classList.add('drag'); e.preventDefault(); if (document.activeElement) document.activeElement.blur(); });
-  window.addEventListener('mouseup', () => { mouse.drag = 0; canvas.classList.remove('drag'); });
+  canvas.addEventListener('mousedown', (e) => { mouse.downX = e.clientX; mouse.downY = e.clientY; mouse.drag = e.button === 0 ? 1 : 2; canvas.classList.add('drag'); e.preventDefault(); if (document.activeElement) document.activeElement.blur(); });
+  // 沒有拖動就放開算是「點一下」：放兵模式下在那個位置放下一小隊
+  window.addEventListener('mouseup', (e) => { if (mouse.drag === 1 && Math.abs(e.clientX - mouse.downX) + Math.abs(e.clientY - mouse.downY) < 6) armyClick(e.clientX, e.clientY); mouse.drag = 0; canvas.classList.remove('drag'); });
   window.addEventListener('mousemove', (e) => {
     if (mouse.drag === 2) {
       view.yaw -= e.movementX * 0.006;
@@ -3202,7 +3375,7 @@ function buildUi() {
     view.x -= (c * mx + s * my) * k;
     view.z -= (-s * mx + c * my) * k;
   };
-  canvas.addEventListener('touchstart', (e) => { e.preventDefault(); if (document.activeElement) document.activeElement.blur(); readTouch(e); }, { passive: false });
+  canvas.addEventListener('touchstart', (e) => { e.preventDefault(); if (document.activeElement) document.activeElement.blur(); readTouch(e); if (e.touches.length === 1) { touch.sx = touch.x; touch.sy = touch.y; touch.tap = true; } else touch.tap = false; }, { passive: false });
   canvas.addEventListener('touchmove', (e) => {
     e.preventDefault();
     const px = touch.x, py = touch.y, pd = touch.d, pa = touch.a, pn = touch.n;
@@ -3217,7 +3390,7 @@ function buildUi() {
       view.pitch = clamp(view.pitch + (touch.y - py) * 0.005, 0.12, 1.5);
     }
   }, { passive: false });
-  const endTouch = (e) => { e.preventDefault(); readTouch(e); };
+  const endTouch = (e) => { e.preventDefault(); if (touch.tap && e.touches.length === 0 && Math.abs(touch.x - touch.sx) + Math.abs(touch.y - touch.sy) < 12) armyClick(touch.x, touch.y); touch.tap = false; readTouch(e); };
   canvas.addEventListener('touchend', endTouch, { passive: false });
   canvas.addEventListener('touchcancel', endTouch, { passive: false });
   if (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) $('help').textContent = '單指拖曳：平移　雙指捏合：縮放　雙指扭轉：旋轉　雙指上下滑：俯仰';
@@ -3250,6 +3423,7 @@ function work() {
 function frame(dt) {
   ENV.time.value += dt;
   walkerStep(dt);
+  armyStep(dt);
   if (PLAY && dt > 0) setTime(HOUR + dt * 0.5);          // 自動播放：48 秒走完一天
   updateCamera(dt);
   tileTimer -= dt;
@@ -3302,14 +3476,14 @@ function start() {
   view.y = heightAt(view.x, view.z);
   buildUi();
   applyQuality(quality, false);
-  try { walkerInit(); } catch (e) { console.warn('[MAP] walker failed: ' + e.message); }
+  try { walkerInit(); armyInit(); } catch (e) { console.warn('[MAP] walker failed: ' + e.message); }
   setTime(params.get('night') === '1' ? 21 : parseFloat(params.get('time')) || 13.5);
   setWeather(WEATHERS[params.get('weather')] ? params.get('weather') : 'clear');
   console.log('[MAP] overview built in ' + Math.round(performance.now() - t0) + ' ms, tiles available: ' + tileSet.size + ', terrain: ' + (OV.terrain ? 'yes' : 'no') + ', landmarks: ' + (OV.sp || []).length);
   if (TEST) {
     // 自動測試：不啟動繪圖迴圈，由外部控制
     window.__map = {
-      view, tiles, labels, sprites, INDEX, OV, failed, WALKER, walkerStep, setNight, setTime, setWeather, ENV, heightAt, TREES,
+      view, tiles, labels, sprites, INDEX, OV, failed, WALKER, walkerStep, ARMY, armyDrop, armyStep, setNight, setTime, setWeather, ENV, heightAt, TREES,
       render: () => frame(0),
       work: () => { updateCamera(0); updateTiles(); const t0 = performance.now(); work(); return performance.now() - t0; },
       // 反覆推進直到該載入的區塊都載入並建立完成
