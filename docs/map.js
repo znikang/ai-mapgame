@@ -453,11 +453,14 @@ const PALACES = [
 ];
 // 自由廣場牌樓：在紀念堂中軸線的西端（位置取自資料裡牌樓的輪廓），寬約 80 公尺、高約 30 公尺
 const GATE = { x: -830.1, z: -405.3, angle: 1.078, first: [-831.55, -402.14] };
-// 台北府城的城門（位置取自資料裡的輪廓）。北門保留清代原貌：封閉的紅色城樓、灰瓦歇山頂；
-// 景福門（東門）是後來改建的宮殿式：城台上一圈紅柱、重簷屋頂
+// 台北府城的城門（位置取自資料裡的輪廓）。北門保留清代原貌：封閉的紅色城樓、紅瓦歇山頂；
+// 東門、南門、小南門是 1966 年改建的北方宮殿式：城台上一圈紅柱、重簷屋頂（西門已在日治時期拆除）
 const CITY_GATES = [
   { name: '北門（承恩門）', x: -895.67, z: -527.76, hu: 0.76, hv: 0.57, angle: 1.302 + Math.PI / 2, first: [-896.25, -528.5], palace: false },
   { name: '景福門（東門）', x: -830.56, z: -431.5, hu: 0.88, hv: 0.68, angle: -0.258 + Math.PI / 2, first: [-831.29, -431.16], palace: true },
+  // 南門是五座城門裡最大的。位置先用查到的經緯度換算（北緯 25.035119、東經 121.514989），再對到資料裡同一位置的輪廓
+  { name: '南門（麗正門）', x: -857.35, z: -388.41, hu: 1.08, hv: 0.62, angle: -0.136, first: [-858.89, -389.6], palace: true, sc: 1.25 },
+  { name: '小南門（重熙門）', x: -927.33, z: -408.12, hu: 0.75, hv: 0.62, angle: 2.714, first: [-926.45, -408.41], palace: true, sc: 0.9 },
 ];
 // 有專屬造型、要略過原本方塊的建築（用輪廓的第一個點判斷）
 const isBridgeTower = (x, z) => {
@@ -502,11 +505,12 @@ function addCityGates() {
     const g = new T.Group(), box = (sx, sy, sz) => new T.BoxGeometry(sx, sy, sz), hu = G.hu, hv = G.hv, V = (x, y, z) => new T.Vector3(x, y, z);
     g.position.set(G.x, coarseH(G.x, G.z) - 0.02, G.z);
     g.rotation.y = G.angle;
+    g.scale.setScalar(G.sc || 1);
     const dark = stdMat(0.05, 0.04, 0.04, { roughness: 0.9 });
     if (!G.palace) {
       // 北門：下層是厚實的城台與門洞，上層是幾乎不開窗的封閉城樓（防禦用），屋頂是單簷歇山
       const brick = stdMat(0.56, 0.2, 0.14, { roughness: 0.85 }, [0.5, 0.2, 0.1]), stone = stdMat(0.6, 0.57, 0.52, { roughness: 0.9 }, [0.25, 0.22, 0.18]);
-      const tile = stdMat(0.34, 0.27, 0.24, { roughness: 0.7 }, [0.1, 0.07, 0.05]);
+      const tile = stdMat(0.6, 0.27, 0.17, { roughness: 0.7 }, [0.2, 0.08, 0.04]);   // 紅瓦
       part(g, box(hu * 2, 0.16, hv * 2), stone, 0, 0.08, 0);
       part(g, box(hu * 1.9, 0.5, hv * 1.9), brick, 0, 0.41, 0);
       part(g, box(0.36, 0.42, hv * 1.92), dark, 0, 0.21, 0);                       // 門洞（前後貫通）
