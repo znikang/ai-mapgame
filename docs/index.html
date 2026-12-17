@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>北北基實景地圖</title>
+<meta name="description" content="台北、新北、基隆的 3D 實景地圖，以開放資料生成">
+<style>
+  :root { --panel: rgba(15, 23, 33, 0.84); --btn: #29333f; --text: #e1e8f2; --muted: #bfccdb; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #c2d6e8; }
+  body { font-family: "Microsoft JhengHei UI", "Microsoft JhengHei", "PingFang TC", "Noto Sans TC", "Noto Sans CJK TC", sans-serif; color: var(--text); font-size: 15px; user-select: none; }
+  canvas#view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; cursor: grab; }
+  canvas#view.drag { cursor: grabbing; }
+  .panel { position: fixed; background: var(--panel); border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; padding: 10px; }
+  #top { top: 8px; left: 10px; right: 10px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  #title { font-size: 18px; font-weight: 600; margin-right: 6px; }
+  .spacer { flex: 1; }
+  input, select { font: inherit; color: var(--text); background: var(--btn); border: 0; border-radius: 8px; padding: 7px 10px; }
+  input { width: 220px; }
+  button { font: inherit; color: var(--text); background: var(--btn); border: 0; border-radius: 8px; padding: 7px 13px; cursor: pointer; }
+  button:hover { background: #3a4a5e; }
+  button.on { background: #2180db; color: #fff; }
+  input::placeholder { color: #8f9db0; }
+  input:focus-visible, select:focus-visible { outline: 2px solid #8fc4ff; outline-offset: 1px; }
+  #stat { color: var(--muted); font-variant-numeric: tabular-nums; }
+  #help { left: 10px; bottom: 34px; font-size: 13.5px; color: var(--muted); line-height: 1.5; }
+  #credit { position: fixed; left: 12px; bottom: 8px; font-size: 13px; color: #fff; text-shadow: 0 0 3px #0d141f, 0 0 3px #0d141f; }
+  #credit a { color: inherit; }
+  #err { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; padding: 40px; font-size: 18px; color: #1a2330; text-align: center; }
+</style>
+</head>
+<body>
+<canvas id="view"></canvas>
+<div id="top" class="panel">
+  <span id="title">北北基實景地圖</span>
+  <input id="search" list="places" placeholder="搜尋車站或地名，按 Enter 前往" autocomplete="off">
+  <datalist id="places"></datalist>
+  <select id="quality" title="畫質"></select>
+  <button id="night" title="快速鍵 N">切換為夜景</button>
+  <span class="spacer"></span>
+  <span id="stat"></span>
+</div>
+<div id="help" class="panel">左鍵拖曳：平移　右鍵拖曳：旋轉與俯仰　滾輪：縮放　WASD：平移　Q/E：旋轉　N：日夜切換</div>
+<div id="credit">地圖資料 © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors　建築 © <a href="https://overturemaps.org" target="_blank" rel="noopener">Overture Maps Foundation</a></div>
+<div id="err"></div>
+<script src="three.global.js"></script>
+<script src="map.js"></script>
+</body>
+</html>

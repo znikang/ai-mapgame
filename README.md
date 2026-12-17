@@ -1,0 +1,89 @@
+# 北北基實景地圖
+
+用瀏覽器看的 3D 地圖，涵蓋台北市、新北市、基隆市（約 74 × 70 公里）。
+道路、建築、河流、海岸、地形都由開放資料生成，以 three.js 繪製，不需要安裝任何東西。
+
+## 怎麼看
+
+- **線上**：到倉庫的 Settings → Pages，來源選 `main` 分支的 `/docs` 資料夾，之後網址是
+  `https://znikang.github.io/ai-mapgame/`
+- **本機**：直接用瀏覽器開啟 `docs/index.html`（離線也能看）
+
+> 筆電有獨立顯示卡的話，請確認瀏覽器有開硬體加速並使用獨顯，否則會很慢。
+> 在 Chrome 網址列輸入 `chrome://gpu`，`GL_RENDERER` 那行不應該是 `Microsoft Basic Render Driver`。
+
+## 操作
+
+| 動作 | 方式 |
+|---|---|
+| 平移 | 左鍵拖曳，或 W A S D |
+| 旋轉與俯仰 | 右鍵拖曳，或 Q / E |
+| 縮放 | 滾輪 |
+| 日夜切換 | 上方按鈕，或 N |
+| 跳到某地 | 上方搜尋框輸入車站或地名後按 Enter |
+| 畫質 | 上方選單（高／中／低），會記住 |
+
+## 內容
+
+- 地形起伏（最高約 2,280 公尺），道路與綠地貼著地形
+- 約 34 萬棟建築，依用途有不同立面；轉角修圓、高樓上段內縮
+- 八個地標有專屬造型：台北 101、新光摩天大樓、中正紀念堂、圓山大飯店、台北車站、大巨蛋、國父紀念館、美麗華摩天輪
+- 夜景：窗戶亮燈、招牌、路燈
+- 遠近分級：拉遠只畫海岸、河流、山林、主要道路與高樓；拉近才載入鏡頭附近的區塊
+
+## 檔案
+
+```
+docs/            網頁（GitHub Pages 的根目錄）
+  index.html     頁面
+  map.js         檢視器
+  three.global.js  three.js r187（MIT），打包成單一檔案以便從本機直接開啟
+  north/         地圖資料：index.js、overview.js、t/<x>_<z>.js（3,683 個一公里見方的區塊）
+tools/
+  build_tiles.py 由原始資料產生 docs/north
+```
+
+## 重新產生地圖資料
+
+原始資料沒有放進倉庫（共約 550 MB），要重做的話先下載到 `info/`：
+
+1. **OpenStreetMap**：從 <https://download.geofabrik.de/asia/taiwan.html> 下載 `taiwan-latest.osm.pbf`
+2. **建築（Overture Maps）**：
+   ```
+   uvx overturemaps download --bbox=121.28,24.67,122.01,25.30 -f geojson --type=building -o info/overture_north.geojson
+   ```
+3. **地形（Terrain Tiles，terrarium 格式）**：
+   ```
+   mkdir -p info/dem
+   for x in $(seq 3427 3436); do for y in $(seq 1750 1758); do
+     curl -s -o info/dem/12_${x}_${y}.png https://s3.amazonaws.com/elevation-tiles-prod/terrarium/12/$x/$y.png
+   done; done
+   ```
+
+然後：
+
+```
+pip install osmium pillow numpy
+python3 tools/build_tiles.py docs/north 24.67 121.28 25.30 122.01
+```
+
+換成別的地區只要改下載範圍和最後那四個數字（南、西、北、東）。
+地標是依名稱與座標寫在 `build_tiles.py` 的 `SPECIAL` 裡，造型在 `map.js` 的 `addSpecial`。
+
+## 已知的不足
+
+- 約 88% 的建築高度是推估的（原始資料沒有樓層數）
+- 建築是程式生成的造型，不是實景貼圖
+- 地形解析度約 35 公尺；橋與高架的高度是估的
+- 部分地區建築偏少，那是兩份資料都沒有收錄
+
+## 資料來源與授權
+
+- 地圖資料 © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors，ODbL
+- 建築 © [Overture Maps Foundation](https://overturemaps.org)；其中取自 OpenStreetMap 的部分為 ODbL，
+  機器辨識的部分來自東亞建築資料集（doi:10.5281/zenodo.8174931，CC BY 4.0）
+- 地形：[Terrain Tiles](https://registry.opendata.aws/terrain-tiles)（Mapzen／AWS Open Data），
+  各來源的標示見 <https://github.com/tilezen/joerd/blob/master/docs/attribution.md>
+- [three.js](https://threejs.org)，MIT
+
+`docs/north` 裡的資料是由上述來源衍生的，再散布時請保留這些標示。

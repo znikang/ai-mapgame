@@ -1,0 +1,1604 @@
+// 北北基實景地圖 - 分塊載入的 three.js 檢視器
+// 資料由 tools/build_tiles.py 產生：<資料夾>/index.js、overview.js、t/<x>_<z>.js
+// 座標：x 向東、z 向南、y 向上，1 單位 = 10 公尺，區塊邊長 100 單位（1 公里）。
+//
+// 地面的做法：道路、綠地、水域這些「平的東西」不直接畫在場景裡，而是先烘焙成一張貼圖，
+// 再貼到有高度起伏的地形網格上。這樣它們會完全服貼地形，也不會有圖層互相閃爍的問題。
+// 遠景用一張涵蓋全區的貼圖加粗網格；鏡頭附近每個區塊各有一張細貼圖加細網格。
+(function () {
+'use strict';
+
+const $ = (id) => document.getElementById(id);
+const T = window.THREE;
+const params = new URLSearchParams(location.search);
+const TEST = params.get('test') === '1';
+const DATA = params.get('data') || 'north';
+const FONT = '"Microsoft JhengHei UI","Microsoft JhengHei","PingFang TC","Noto Sans TC","Noto Sans CJK TC",sans-serif';
+function fail(msg) { const e = $('err'); e.style.display = 'flex'; e.textContent = msg; }
+if (!T) { fail('載入失敗：找不到 three.global.js。'); return; }
+
+let INDEX = null, OV = null;
+const arrived = [];                // 已下載、等待建立網格的區塊資料
+window.TT_INDEX = (d) => { INDEX = d; };
+window.TT_OVERVIEW = (d) => { OV = d; };
+window.TT_TILE = (key, d) => { arrived.push([key, d]); };
+function loadScript(src, done) {
+  const s = document.createElement('script');
+  s.src = src;
+  s.onload = () => { s.remove(); done(true); };
+  s.onerror = () => { s.remove(); done(false); };
+  document.head.appendChild(s);
+}
+
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const col = (r, g, b) => new T.Color().setRGB(r, g, b, T.SRGBColorSpace);
+// 頂點色以 0-255 的線性值儲存
+const c8 = (r, g, b) => { const c = col(r, g, b); return [Math.round(c.r * 255), Math.round(c.g * 255), Math.round(c.b * 255)]; };
+
+// ---------------------------------------------------------------- 繪圖基礎
+
+const canvas = $('view');
+const renderer = new T.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: TEST, powerPreference: 'high-performance' });
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = T.PCFShadowMap;
+renderer.toneMapping = T.ACESFilmicToneMapping;
+const MAX_TEX = renderer.capabilities.maxTextureSize;
+const QUALITIES = {
+  // tex / mid / near：地面貼圖解析度，依區塊離視角中心的遠近分三級
+  high: { label: '高', pr: 2, shadow: 4096, tiles: 80, tex: 1024, mid: 2048, near: 4096, ov: 8192 },
+  med: { label: '中', pr: 1.5, shadow: 2048, tiles: 60, tex: 1024, mid: 2048, near: 2048, ov: 8192 },
+  low: { label: '低', pr: 1, shadow: 0, tiles: 36, tex: 512, mid: 1024, near: 1024, ov: 4096 },
+};
+let quality = 'med', qualityChosen = false;
+try {
+  const q = localStorage.getItem('tt_quality');
+  if (q && QUALITIES[q]) { quality = q; qualityChosen = true; }
+} catch (e) { /* 無法使用儲存空間時用預設值 */ }
+
+const scene = new T.Scene();
+const DAY = { sky: col(0.76, 0.85, 0.93), top: col(0.2, 0.43, 0.8), sea: col(0.2, 0.44, 0.6) };
+const NIGHTC = { sky: col(0.05, 0.07, 0.13), top: col(0.005, 0.01, 0.03) };
+scene.background = DAY.sky.clone();
+scene.fog = new T.FogExp2(DAY.sky.clone(), 0.0015);
+const camera = new T.PerspectiveCamera(36, 1, 2, 4000);
+const sky = new T.Mesh(
+  new T.SphereGeometry(1, 24, 12),
+  new T.ShaderMaterial({
+    side: T.BackSide, depthWrite: false, depthTest: false, fog: false,
+    uniforms: { top: { value: DAY.top.clone() }, bottom: { value: DAY.sky.clone() } },
+    vertexShader: 'varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: 'uniform vec3 top; uniform vec3 bottom; varying vec3 vP; void main(){ float h = clamp(normalize(vP).y * 1.6, 0.0, 1.0); gl_FragColor = vec4(mix(bottom, top, pow(h, 0.7)), 1.0); }',
+  }));
+sky.renderOrder = -10;
+sky.frustumCulled = false;
+scene.add(sky);
+const hemi = new T.HemisphereLight(col(0.8, 0.88, 1.0), col(0.55, 0.52, 0.48), 1.0);
+scene.add(hemi);
+const sun = new T.DirectionalLight(col(1.0, 0.95, 0.86), 4.5);
+const SUN_DIR = new T.Vector3(0.5, 0.72, 0.62).normalize();
+sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.bias = -0.0004;
+sun.shadow.camera.near = 10;
+sun.shadow.camera.far = 1400;
+sun.shadow.radius = 1.6;
+sun.shadow.autoUpdate = false;
+scene.add(sun, sun.target);
+const shadowState = { x: NaN, z: NaN, ext: -1, dirty: false, last: 0 };
+const NIGHT = { value: 0 };        // 0 白天、1 夜晚；所有建築著色器共用這個數值
+
+// 會自動長大的頂點緩衝：位置用 Float32，法線用 Int8，顏色用 Uint8，省記憶體
+class Geo {
+  constructor(cap, withInfo) {
+    this.n = 0; this.ni = 0;
+    this.pos = new Float32Array(cap * 3); this.nor = new Int8Array(cap * 3); this.col = new Uint8Array(cap * 3);
+    this.idx = new Uint32Array(cap * 2);
+    // 建築用：每個頂點帶著該棟的亂數種子、立面樣式與牆頂高度，給著色器畫窗戶
+    this.info = withInfo ? new Uint8Array(cap * 2) : null;
+    this.hgt = withInfo ? new Float32Array(cap * 2) : null;
+    this.seed = 0; this.style = 0; this.base = 0; this.top = 0;
+  }
+  v(x, y, z, nx, ny, nz, c) {
+    if (this.n * 3 >= this.pos.length) {
+      const grow = (a, C) => { const b = new C(a.length * 2); b.set(a); return b; };
+      this.pos = grow(this.pos, Float32Array); this.nor = grow(this.nor, Int8Array); this.col = grow(this.col, Uint8Array);
+      if (this.info) { this.info = grow(this.info, Uint8Array); this.hgt = grow(this.hgt, Float32Array); }
+    }
+    if (this.info) { this.info[this.n * 2] = this.seed; this.info[this.n * 2 + 1] = this.style; this.hgt[this.n * 2] = this.base; this.hgt[this.n * 2 + 1] = this.top; }
+    const o = this.n * 3;
+    this.pos[o] = x; this.pos[o + 1] = y; this.pos[o + 2] = z;
+    this.nor[o] = nx * 127; this.nor[o + 1] = ny * 127; this.nor[o + 2] = nz * 127;
+    this.col[o] = c[0]; this.col[o + 1] = c[1]; this.col[o + 2] = c[2];
+    return this.n++;
+  }
+  tri(a, b, c) {
+    if (this.ni + 3 > this.idx.length) { const b2 = new Uint32Array(this.idx.length * 2); b2.set(this.idx); this.idx = b2; }
+    this.idx[this.ni++] = a; this.idx[this.ni++] = b; this.idx[this.ni++] = c;
+  }
+  // 朝上的三角形：three.js 以逆時針為正面，從上方看必須是逆時針
+  up(a, b, c) {
+    const p = this.pos;
+    const ny = (p[b * 3 + 2] - p[a * 3 + 2]) * (p[c * 3] - p[a * 3]) - (p[b * 3] - p[a * 3]) * (p[c * 3 + 2] - p[a * 3 + 2]);
+    if (ny < 0) this.tri(a, c, b); else this.tri(a, b, c);
+  }
+  mesh(material) {
+    if (!this.ni) return null;
+    const g = new T.BufferGeometry();
+    g.setAttribute('position', new T.BufferAttribute(this.pos.slice(0, this.n * 3), 3));
+    g.setAttribute('normal', new T.BufferAttribute(this.nor.slice(0, this.n * 3), 3, true));
+    g.setAttribute('color', new T.BufferAttribute(this.col.slice(0, this.n * 3), 3, true));
+    if (this.info) {
+      g.setAttribute('aInfo', new T.BufferAttribute(this.info.slice(0, this.n * 2), 2, false));
+      g.setAttribute('aH', new T.BufferAttribute(this.hgt.slice(0, this.n * 2), 2));
+    }
+    g.setIndex(new T.BufferAttribute(this.n > 65535 ? this.idx.slice(0, this.ni) : new Uint16Array(this.idx.subarray(0, this.ni)), 1));
+    return new T.Mesh(g, material);
+  }
+}
+
+// 把折線的轉折修成圓弧：每個轉折點前後各退一段，中間用曲線接起來。
+// R 是轉彎半徑的上限；線段太短時會自動縮小，所以不會把路拉離原本的位置太多。
+// 道路是烘焙進地面貼圖的，多出來的頂點只在烘焙時用到，不影響執行時的效能。
+function smoothLine(p, sc, R) {
+  const n = p.length >> 1, out = [p[0] * sc, p[1] * sc];
+  for (let i = 1; i < n - 1; i++) {
+    const ax = p[i * 2 - 2] * sc, az = p[i * 2 - 1] * sc, bx = p[i * 2] * sc, bz = p[i * 2 + 1] * sc, cx = p[i * 2 + 2] * sc, cz = p[i * 2 + 3] * sc;
+    const l1 = Math.hypot(ax - bx, az - bz), l2 = Math.hypot(cx - bx, cz - bz);
+    if (l1 < 1e-4 || l2 < 1e-4) { out.push(bx, bz); continue; }
+    const d1x = (ax - bx) / l1, d1z = (az - bz) / l1, d2x = (cx - bx) / l2, d2z = (cz - bz) / l2;
+    const theta = Math.acos(Math.max(-1, Math.min(1, -(d1x * d2x + d1z * d2z))));   // 轉了多少角度
+    const t = theta < 0.1 ? 0 : Math.min(R * Math.tan(Math.min(theta, 2.6) / 2), 0.45 * Math.min(l1, l2));
+    if (t < 0.03) { out.push(bx, bz); continue; }
+    const p1x = bx + d1x * t, p1z = bz + d1z * t, p2x = bx + d2x * t, p2z = bz + d2z * t, k = theta > 0.9 ? 6 : theta > 0.35 ? 4 : 2;
+    for (let j = 0; j <= k; j++) {
+      const u = j / k, w0 = (1 - u) * (1 - u), w1 = 2 * u * (1 - u), w2 = u * u;
+      out.push(w0 * p1x + w1 * bx + w2 * p2x, w0 * p1z + w1 * bz + w2 * p2z);
+    }
+  }
+  if (n > 1) out.push(p[n * 2 - 2] * sc, p[n * 2 - 1] * sc);
+  return out;
+}
+const ROAD_R = [3.0, 2.6, 2.0, 1.3, 0.8, 0.8, 0.5];     // 各級道路的轉彎半徑上限
+
+function discFill(geo, cx, cz, r, y, c) {
+  const o = geo.v(cx, y, cz, 0, 1, 0, c);
+  let prev = geo.v(cx + r, y, cz, 0, 1, 0, c);
+  for (let s = 1; s <= 16; s++) {
+    const a = s * Math.PI / 8, cur = geo.v(cx + Math.cos(a) * r, y, cz + Math.sin(a) * r, 0, 1, 0, c);
+    geo.up(o, prev, cur);
+    prev = cur;
+  }
+}
+
+function ribbon(geo, p, sc, w, y, discs, c) {
+  const hw = w * 0.5, cnt = p.length >> 1;
+  for (let i = 0; i < cnt - 1; i++) {
+    const ax = p[i * 2] * sc, az = p[i * 2 + 1] * sc, bx = p[i * 2 + 2] * sc, bz = p[i * 2 + 3] * sc;
+    const dx = bx - ax, dz = bz - az, L = Math.hypot(dx, dz);
+    if (L < 0.001) continue;
+    const nx = -dz / L * hw, nz = dx / L * hw;
+    const a = geo.v(ax - nx, y, az - nz, 0, 1, 0, c), b = geo.v(ax + nx, y, az + nz, 0, 1, 0, c);
+    const d = geo.v(bx + nx, y, bz + nz, 0, 1, 0, c), e = geo.v(bx - nx, y, bz - nz, 0, 1, 0, c);
+    geo.up(a, b, d); geo.up(a, d, e);
+  }
+  if (discs) {
+    for (let i = 0; i < cnt; i++) {
+      const cx = p[i * 2] * sc, cz = p[i * 2 + 1] * sc;
+      const o = geo.v(cx, y, cz, 0, 1, 0, c);
+      let prev = geo.v(cx + hw, y, cz, 0, 1, 0, c);
+      for (let s = 1; s <= 10; s++) {
+        const a = s * Math.PI / 5, cur = geo.v(cx + Math.cos(a) * hw, y, cz + Math.sin(a) * hw, 0, 1, 0, c);
+        geo.up(o, prev, cur);
+        prev = cur;
+      }
+    }
+  }
+}
+
+function polyFill(geo, p, sc, y, c) {
+  const pts = [];
+  for (let i = 0; i < p.length; i += 2) pts.push(new T.Vector2(p[i] * sc, p[i + 1] * sc));
+  let faces = [];
+  try { faces = T.ShapeUtils.triangulateShape(pts, []); } catch (e) { faces = []; }
+  const base = geo.n;
+  for (const q of pts) geo.v(q.x, y, q.y, 0, 1, 0, c);
+  for (const f of faces) geo.up(base + f[0], base + f[1], base + f[2]);
+}
+
+function polyFill(geo, p, sc, y, c) {
+  const pts = [];
+  for (let i = 0; i < p.length; i += 2) pts.push(new T.Vector2(p[i] * sc, p[i + 1] * sc));
+  let faces = [];
+  try { faces = T.ShapeUtils.triangulateShape(pts, []); } catch (e) { faces = []; }
+  const base = geo.n;
+  for (const q of pts) geo.v(q.x, y, q.y, 0, 1, 0, c);
+  for (const f of faces) geo.up(base + f[0], base + f[1], base + f[2]);
+}
+
+// 高架橋面：兩端貼著地面高度，中間取「地面」與「兩端連線」較高者再加上層高，
+// 這樣跨河、跨谷的橋不會跟著地形掉下去。topCol 是橋面顏色。
+const DECK = c8(0.7, 0.7, 0.68);
+function deck(geo, p, sc, w, lev, th, pillars, hf, ox, oz, topCol) {
+  const hw = w * 0.5, cnt = p.length >> 1;
+  if (cnt < 2) return;
+  const cum = [0];
+  for (let i = 1; i < cnt; i++) cum.push(cum[i - 1] + Math.hypot((p[i * 2] - p[i * 2 - 2]) * sc, (p[i * 2 + 1] - p[i * 2 - 1]) * sc));
+  const total = cum[cnt - 1] || 1;
+  const hA = hf(p[0] * sc, p[1] * sc), hB = hf(p[cnt * 2 - 2] * sc, p[cnt * 2 - 1] * sc);
+  const yAt = (i) => Math.max(hf(p[i * 2] * sc, p[i * 2 + 1] * sc), hA + (hB - hA) * cum[i] / total) + lev * 0.7;
+  let acc = 1.5;
+  for (let i = 0; i < cnt - 1; i++) {
+    const ax = p[i * 2] * sc, az = p[i * 2 + 1] * sc, bx = p[i * 2 + 2] * sc, bz = p[i * 2 + 3] * sc;
+    const dx = bx - ax, dz = bz - az, L = Math.hypot(dx, dz);
+    if (L < 0.001) continue;
+    const ya = yAt(i), yb = yAt(i + 1);
+    const ux = -dz / L, uz = dx / L, nx = ux * hw, nz = uz * hw;
+    let a = geo.v(ax - nx, ya, az - nz, 0, 1, 0, topCol), b = geo.v(ax + nx, ya, az + nz, 0, 1, 0, topCol);
+    let d = geo.v(bx + nx, yb, bz + nz, 0, 1, 0, topCol), e = geo.v(bx - nx, yb, bz - nz, 0, 1, 0, topCol);
+    geo.up(a, b, d); geo.up(a, d, e);
+    for (const s of [-1, 1]) {
+      const sx = nx * s, sz = nz * s;
+      a = geo.v(ax + sx, ya + 0.04, az + sz, ux * s, 0, uz * s, DECK); b = geo.v(bx + sx, yb + 0.04, bz + sz, ux * s, 0, uz * s, DECK);
+      d = geo.v(bx + sx, yb - th, bz + sz, ux * s, 0, uz * s, DECK); e = geo.v(ax + sx, ya - th, az + sz, ux * s, 0, uz * s, DECK);
+      if (s > 0) { geo.tri(a, d, b); geo.tri(a, e, d); } else { geo.tri(a, b, d); geo.tri(a, d, e); }
+    }
+    while (acc < L) {
+      const t = acc / L, px = ax + dx * t, pz = az + dz * t, top = ya + (yb - ya) * t - th, ground = hf(px, pz);
+      if (top - ground > 0.15) pillars.push(ox + px, ground, oz + pz, top - ground);
+      acc += 3.5;
+    }
+    acc -= L;
+  }
+}
+
+// ---------------------------------------------------------------- 材質與調色
+
+const deckMat = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: T.DoubleSide });
+// 烘焙地面貼圖用：不打光、不寫深度，依頂點順序一層層疊上去
+const bakeMat = new T.MeshBasicMaterial({ vertexColors: true, depthTest: false, depthWrite: false, side: T.DoubleSide, toneMapped: false, fog: false });
+
+// 遠景網格在「已有細節區塊」的位置要挖掉，否則兩層地形會互相穿插。
+// 用一張小貼圖記錄哪些區塊已載入，在片段著色器裡丟棄對應的像素。
+const MASK = { tex: null, data: null, cols: 1, rows: 1, tx0: 0, tz0: 0, origin: new T.Vector2(), size: new T.Vector2(1, 1) };
+function withMask(sh) {
+  sh.uniforms.uMask = { value: MASK.tex };
+  sh.uniforms.uMaskO = { value: MASK.origin };
+  sh.uniforms.uMaskS = { value: MASK.size };
+  sh.vertexShader = 'varying vec3 vMaskP;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vMaskP = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+  sh.fragmentShader = 'uniform sampler2D uMask;\nuniform vec2 uMaskO;\nuniform vec2 uMaskS;\nvarying vec3 vMaskP;\n' + sh.fragmentShader.replace('#include <clipping_planes_fragment>',
+    '#include <clipping_planes_fragment>\n if (texture2D(uMask, (vMaskP.xz - uMaskO) / uMaskS).r > 0.5) discard;');
+}
+
+// 立面全部在著色器裡畫：依每棟的樣式畫出騎樓與招牌、窗框、陽台、帷幕牆、廟宇的紅柱等等。
+// 不用貼圖，所以不佔記憶體；距離遠時淡出成平均色，避免小於一個像素的窗格變成雜訊。
+// 夜晚時同一套窗格決定哪些窗戶亮燈。
+function makeBuildingMaterial(masked) {
+  const m = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.92 });
+  m.onBeforeCompile = (sh) => {
+    sh.uniforms.uNight = NIGHT;
+    sh.vertexShader = 'attribute vec2 aInfo;\nattribute vec2 aH;\nvarying vec3 vWp;\nvarying vec3 vWn;\nvarying vec2 vInfo;\nvarying vec2 vH;\n' + sh.vertexShader.replace('#include <begin_vertex>',
+      '#include <begin_vertex>\n vWp = (modelMatrix * vec4(transformed, 1.0)).xyz;\n vWn = normal;\n vInfo = aInfo;\n vH = aH;');
+    sh.fragmentShader = `uniform float uNight;
+varying vec3 vWp;
+varying vec3 vWn;
+varying vec2 vInfo;
+varying vec2 vH;
+float h1(float n) { return fract(sin(n * 12.9898) * 43758.5453); }
+float h2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float band(float x, float a, float b) { return step(a, x) * step(x, b); }
+` + sh.fragmentShader
+      .replace('#include <color_fragment>', `#include <color_fragment>
+      float winMask = 0.0;
+      vec3 nightGlow = vec3(0.0);
+      {
+        float seed = vInfo.x;
+        float style = floor(vInfo.y + 0.5);
+        vec3 base = diffuseColor.rgb;
+        float fade = clamp(1.0 - (length(vWp - cameraPosition) - 220.0) / 260.0, 0.0, 1.0);
+        vec3 warm = vec3(1.0, 0.72, 0.38);
+        vec3 cool = vec3(0.7, 0.85, 1.0);
+        if (abs(vWn.y) < 0.5) {
+          vec3 tang = normalize(cross(vec3(0.0, 1.0, 0.0), vWn));
+          float u = dot(vWp, tang) + seed * 0.37;
+          float v = vWp.y - vH.x;                              // 相對於該棟地面的高度
+          // 依「一個螢幕像素涵蓋多少立面」淡出細節：窗格接近像素大小時改用平均色，消除閃爍與鋸齒
+          float pxw = max(fwidth(u), fwidth(vWp.y));
+          fade = min(fade, clamp(1.0 - (pxw - 0.06) / 0.11, 0.0, 1.0));
+          float fl = floor(v / 0.32);
+          float fy = fract(v / 0.32);
+          vec3 glass = vec3(0.03, 0.05, 0.08);
+          vec3 c = base;
+          float win = 0.0;
+          vec3 glow = vec3(0.0);                               // 夜晚近看的亮燈
+          vec3 avgGlow = vec3(0.0);                            // 夜晚遠看的平均亮度
+          if (style > 6.5) {
+            c = base;
+          } else if (v < 0.0) {
+            c = base * 0.6;                                    // 坡地上露出來的基座
+          } else if (vWp.y > vH.y - 0.1) {
+            c = base * 1.12;                                   // 女兒牆收邊
+          } else if (style > 3.5 && style < 4.5) {
+            float colm = step(fract(u / 0.36), 0.2);           // 廟宇：紅柱、米牆、金色橫樑
+            c = mix(vec3(0.72, 0.66, 0.52), vec3(0.42, 0.04, 0.03), colm);
+            float beam = step(0.84, fy);
+            c = mix(c, vec3(0.6, 0.38, 0.05), beam);
+            glow = vec3(1.0, 0.25, 0.08) * (beam * 0.9 + 0.12);
+            avgGlow = vec3(1.0, 0.3, 0.1) * 0.25;
+          } else if (fl < 0.5 && style < 2.5) {
+            float bi = floor(u / 0.42);                        // 一樓：騎樓柱、店面、招牌
+            float bx = fract(u / 0.42);
+            float pillar = step(bx, 0.16);
+            float sign = step(0.76, fy) * (1.0 - pillar);
+            float r = h1(bi + seed);
+            vec3 signCol = 0.5 + 0.5 * cos(6.2831 * (r + vec3(0.0, 0.33, 0.67)));
+            float colored = step(0.3, h1(bi * 1.7 + seed));
+            signCol = mix(vec3(0.75), signCol * signCol, 0.8 * colored);
+            float open = step(0.45, h1(bi * 3.1 + seed));
+            vec3 shop = mix(vec3(0.015, 0.014, 0.012), vec3(0.22, 0.15, 0.06), open * 0.7);
+            c = mix(shop, base * 0.85, pillar);
+            c = mix(c, signCol, sign);
+            win = (1.0 - pillar) * (1.0 - sign) * 0.4;
+            glow = (1.0 - pillar) * mix(warm * (0.25 + open * 1.1), signCol * 1.6 + 0.1, sign);
+            avgGlow = warm * 0.55;
+          } else if (style < 1.5) {
+            float bi = floor(u / 0.3);                         // 公寓：窗框、窗簾、部分開間有陽台
+            float bx = fract(u / 0.3);
+            float r = h2(vec2(bi, fl) + seed);
+            float w = band(bx, 0.16, 0.84) * band(fy, 0.32, 0.76);
+            float inner = band(bx, 0.2, 0.8) * band(fy, 0.37, 0.71) * step(0.02, abs(bx - 0.5));
+            vec3 g = mix(glass, vec3(0.3, 0.26, 0.2), step(0.72, r) * 0.7);
+            g = mix(g, vec3(0.06, 0.12, 0.2), step(r, 0.25));
+            c = mix(c, base * 1.25 + 0.02, w);
+            c = mix(c, g, inner);
+            float balcony = step(h1(bi + seed * 2.0), 0.45) * step(fy, 0.3) * band(bx, 0.05, 0.95);
+            c = mix(c, base * 0.68, balcony);
+            c = mix(c, base * 0.82, step(fy, 0.045) * 0.7);
+            win = inner * (1.0 - balcony);
+            float r2 = h2(vec2(bi, fl) * 1.7 + seed + 3.0);
+            float lit = step(0.58, r2);
+            glow = win * lit * mix(warm, cool, step(0.9, r2)) * (0.7 + r * 0.6);
+            avgGlow = warm * 0.07;
+          } else if (style < 2.5) {
+            float bi = floor(u / 0.16);                        // 商辦：玻璃帷幕
+            float bx = fract(u / 0.16);
+            float mull = max(step(bx, 0.09), step(fy, 0.13));
+            float r = h2(vec2(bi, fl) + seed);
+            vec3 g = mix(vec3(0.02, 0.05, 0.09), vec3(0.08, 0.17, 0.28), r * 0.7);
+            c = mix(g, base * 0.75, mull);
+            win = 1.0 - mull;
+            // 辦公室常常整層或整區亮著，所以用較大的區塊決定
+            float lit = step(0.62, h2(vec2(floor(bi / 3.0), fl) + seed + 5.0));
+            glow = win * lit * mix(cool, warm, step(0.8, r)) * 0.75;
+            avgGlow = cool * 0.2;
+          } else if (style < 3.5) {
+            float rib = step(fract(u / 0.12), 0.12);           // 廠房：浪板與高處的帶狀窗
+            c = base * (1.0 - rib * 0.14);
+            float strip = band(fract(v / 0.64), 0.62, 0.82) * step(0.08, fract(u / 0.9));
+            c = mix(c, glass * 2.0, strip * 0.85);
+            win = strip;
+            glow = strip * step(0.7, h1(floor(u / 0.9) + seed)) * cool * 0.6;
+            avgGlow = cool * 0.03;
+          } else {
+            float bi = floor(u / 0.36);                        // 學校與公共建築：大窗與水平飾帶
+            float bx = fract(u / 0.36);
+            float w = band(bx, 0.1, 0.9) * band(fy, 0.3, 0.8) * step(0.02, abs(bx - 0.5));
+            c = mix(c, glass * 1.6, w);
+            c = mix(c, base * 1.15, step(fy, 0.14));
+            win = w;
+            glow = w * step(0.85, h2(vec2(bi, fl) + seed + 9.0)) * cool * 0.7;
+            avgGlow = cool * 0.04;
+          }
+          c *= mix(0.7, 1.0, smoothstep(0.0, 0.45, max(v, 0.0)));   // 靠近地面略暗，讓建築站得住
+          diffuseColor.rgb = mix(base * 0.8, c, fade);
+          winMask = win * fade;
+          nightGlow = mix(avgGlow, glow, fade) * uNight;
+        } else {
+          float n = h2(floor(vWp.xz * 6.0));                   // 屋頂：一點細碎的明暗
+          float pxr = fwidth(vWp.x) + fwidth(vWp.z);
+          fade = min(fade, clamp(1.0 - (pxr - 0.06) / 0.12, 0.0, 1.0));
+          diffuseColor.rgb = base * mix(1.0, 0.9 + n * 0.2, fade);
+        }
+      }`)
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = mix(roughnessFactor, 0.18, winMask);')
+      .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += nightGlow;');
+    if (masked) withMask(sh);
+  };
+  // three.js 以 onBeforeCompile 的原始碼當快取鍵；有無遮罩的兩種版本原始碼相同，必須另外給不同的鍵
+  m.customProgramCacheKey = () => (masked ? 'building-masked' : 'building');
+  return m;
+}
+const buildingMat = makeBuildingMaterial(false);
+let landmarkMat = null;            // 遠景地標用，需要遮罩，等遮罩貼圖建立後才產生
+
+const GREEN = [c8(0.4, 0.62, 0.3), c8(0.5, 0.68, 0.33), c8(0.3, 0.52, 0.26), c8(0.35, 0.6, 0.42)];
+const WATER = c8(0.16, 0.42, 0.58);
+const SIDE = c8(0.48, 0.48, 0.46);
+const ROAD = [c8(0.15, 0.15, 0.16), c8(0.17, 0.17, 0.18), c8(0.2, 0.2, 0.21), c8(0.25, 0.25, 0.26), c8(0.33, 0.33, 0.33), c8(0.62, 0.57, 0.48), c8(0.68, 0.63, 0.52)];
+const RAIL = c8(0.3, 0.26, 0.24);
+const WALL_SRC = [[0.8, 0.76, 0.68], [0.7, 0.7, 0.68], [0.84, 0.74, 0.6], [0.62, 0.68, 0.74], [0.76, 0.6, 0.5], [0.86, 0.85, 0.8], [0.6, 0.56, 0.5], [0.72, 0.5, 0.42], [0.66, 0.72, 0.64]];
+const WALLS = [];
+for (let s = 0; s < 5; s++) for (const w of WALL_SRC) { const k = 1 - s * 0.04; WALLS.push(c8(w[0] * k, w[1] * k, w[2] * k)); }
+const TOWER = c8(0.45, 0.58, 0.72);
+const ROOFS = [c8(0.5, 0.5, 0.5), c8(0.58, 0.57, 0.55), c8(0.44, 0.45, 0.47), c8(0.56, 0.32, 0.27), c8(0.3, 0.48, 0.4)];
+
+// ---- 建築 ----
+// 資料裡每棟有一個編號 c：低 6 位是亂數種子（決定顏色與細節，所以同一棟每次載入都一樣），
+// 高位是用途分類：0 不明、1 住宅、2 商辦、3 工業、4 宗教、5 學校、6 公共、7 棚架。
+const METAL = [c8(0.55, 0.17, 0.15), c8(0.17, 0.4, 0.31), c8(0.22, 0.36, 0.55), c8(0.7, 0.71, 0.73), c8(0.6, 0.2, 0.17)];
+const TILE_ROOF = [c8(0.58, 0.25, 0.18), c8(0.28, 0.29, 0.32), c8(0.5, 0.3, 0.2)];
+const TEMPLE_ROOF = c8(0.82, 0.4, 0.1), TEMPLE_WALL = c8(0.8, 0.74, 0.6);
+const INDUSTRIAL = [c8(0.72, 0.74, 0.75), c8(0.55, 0.62, 0.68), c8(0.78, 0.75, 0.68)];
+const OFFICE = [c8(0.45, 0.58, 0.72), c8(0.3, 0.38, 0.46), c8(0.62, 0.66, 0.68), c8(0.5, 0.56, 0.52)];
+const CIVIC = [c8(0.82, 0.78, 0.7), c8(0.74, 0.62, 0.52), c8(0.86, 0.85, 0.82)];
+const CONCRETE = c8(0.55, 0.55, 0.54), TANK = c8(0.8, 0.82, 0.85), CROWN = c8(0.3, 0.32, 0.36), SHED = c8(0.45, 0.47, 0.5);
+
+function inPoly(x, z, q) {
+  let c = false;
+  for (let i = 0, n = q.length >> 1, j = n - 1; i < n; j = i++) {
+    const xi = q[i * 2], zi = q[i * 2 + 1], xj = q[j * 2], zj = q[j * 2 + 1];
+    if ((zi > z) !== (zj > z) && x < (xj - xi) * (z - zi) / (zj - zi) + xi) c = !c;
+  }
+  return c;
+}
+
+// 一圈外牆：q 是 [x,z,...]，s 是繞向（+1 表示外法線在邊的右手邊）
+function walls(geo, q, s, y0, y1, colr) {
+  const cnt = q.length >> 1;
+  for (let i = 0; i < cnt; i++) {
+    const j = (i + 1) % cnt, ax = q[i * 2], az = q[i * 2 + 1], bx = q[j * 2], bz = q[j * 2 + 1];
+    const ex = bx - ax, ez = bz - az, L = Math.hypot(ex, ez);
+    if (L < 0.001) continue;
+    const nx = ez / L * s, nz = -ex / L * s;
+    const a = geo.v(ax, y0, az, nx, 0, nz, colr), b = geo.v(bx, y0, bz, nx, 0, nz, colr);
+    const d = geo.v(bx, y1, bz, nx, 0, nz, colr), e = geo.v(ax, y1, az, nx, 0, nz, colr);
+    if (ex * nz - ez * nx > 0) { geo.tri(a, b, d); geo.tri(a, d, e); } else { geo.tri(a, d, b); geo.tri(a, e, d); }
+  }
+}
+
+// 把輪廓的轉角修圓：每個夠明顯的轉角用一小段曲線取代尖角，法線沿曲線平滑過渡，
+// 所以打光時看起來是圓的，輪廓線也真的是圓的。R 是圓角大小的上限（場景單位）。
+// 回傳 { q: 新輪廓 [x,z,...], ni / no: 每個點「進來那段」與「出去那段」用的法線 }
+function roundOutline(q, s, R) {
+  const n = q.length >> 1, out = [], ni = [], no = [];
+  const enx = new Array(n), enz = new Array(n), len = new Array(n);
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n, ex = q[j * 2] - q[i * 2], ez = q[j * 2 + 1] - q[i * 2 + 1], L = Math.hypot(ex, ez) || 1e-9;
+    len[i] = L; enx[i] = ez / L * s; enz[i] = -ex / L * s;
+  }
+  for (let i = 0; i < n; i++) {
+    const p = (i + n - 1) % n, bx = q[i * 2], bz = q[i * 2 + 1];
+    // 兩條邊的方向可由法線轉回來；夾角用法線的內積算
+    const dot = Math.max(-1, Math.min(1, enx[p] * enx[i] + enz[p] * enz[i])), theta = Math.acos(dot);
+    let t = 0;
+    if (R > 0 && theta > 0.35 && theta < 2.6) t = Math.min(R * Math.tan(theta / 2), 0.45 * Math.min(len[p], len[i]));
+    if (t < 0.025) {
+      out.push(bx, bz); ni.push(enx[p], enz[p]); no.push(enx[i], enz[i]);
+      continue;
+    }
+    const ax = q[p * 2], az = q[p * 2 + 1], c = (i + 1) % n, cx = q[c * 2], cz = q[c * 2 + 1];
+    const p1x = bx + (ax - bx) / len[p] * t, p1z = bz + (az - bz) / len[p] * t, p2x = bx + (cx - bx) / len[i] * t, p2z = bz + (cz - bz) / len[i] * t;
+    const k = t < 0.1 ? 2 : t < 0.3 ? 3 : 5;
+    for (let j = 0; j <= k; j++) {
+      const u = j / k, w0 = (1 - u) * (1 - u), w1 = 2 * u * (1 - u), w2 = u * u;
+      let nx = enx[p] * (1 - u) + enx[i] * u, nz = enz[p] * (1 - u) + enz[i] * u;
+      const L = Math.hypot(nx, nz) || 1;
+      nx /= L; nz /= L;
+      out.push(w0 * p1x + w1 * bx + w2 * p2x, w0 * p1z + w1 * bz + w2 * p2z);
+      ni.push(nx, nz); no.push(nx, nz);
+    }
+  }
+  return { q: out, ni, no };
+}
+
+// 用 roundOutline 的結果蓋一圈牆
+function wallsN(geo, o, s, y0, y1, colr) {
+  const q = o.q, cnt = q.length >> 1;
+  for (let i = 0; i < cnt; i++) {
+    const j = (i + 1) % cnt, ax = q[i * 2], az = q[i * 2 + 1], bx = q[j * 2], bz = q[j * 2 + 1];
+    if (Math.abs(bx - ax) + Math.abs(bz - az) < 0.0005) continue;
+    const a = geo.v(ax, y0, az, o.no[i * 2], 0, o.no[i * 2 + 1], colr), b = geo.v(bx, y0, bz, o.ni[j * 2], 0, o.ni[j * 2 + 1], colr);
+    const d = geo.v(bx, y1, bz, o.ni[j * 2], 0, o.ni[j * 2 + 1], colr), e = geo.v(ax, y1, az, o.no[i * 2], 0, o.no[i * 2 + 1], colr);
+    if (s < 0) { geo.tri(a, b, d); geo.tri(a, d, e); } else { geo.tri(a, d, b); geo.tri(a, e, d); }
+  }
+}
+
+function flatRoof(geo, q, y, colr) {
+  const pts = [];
+  for (let i = 0; i < q.length; i += 2) pts.push(new T.Vector2(q[i], q[i + 1]));
+  let faces = [];
+  try { faces = T.ShapeUtils.triangulateShape(pts, []); } catch (e) { faces = []; }
+  const base = geo.n;
+  for (const p of pts) geo.v(p.x, y, p.y, 0, 1, 0, colr);
+  for (const f of faces) geo.up(base + f[0], base + f[1], base + f[2]);
+}
+
+// 任意三角形：法線由頂點算出並翻到朝上（或朝向 hint 指定的方向）
+function triN(geo, a, b, c, colr, hx, hz) {
+  let nx = (b[1] - a[1]) * (c[2] - a[2]) - (b[2] - a[2]) * (c[1] - a[1]);
+  let ny = (b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2]);
+  let nz = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+  const L = Math.hypot(nx, ny, nz);
+  if (L < 1e-9) return;
+  nx /= L; ny /= L; nz /= L;
+  const flip = hx === undefined ? ny < 0 : nx * hx + nz * hz < 0;
+  if (flip) { nx = -nx; ny = -ny; nz = -nz; const t = b; b = c; c = t; }
+  geo.tri(geo.v(a[0], a[1], a[2], nx, ny, nz, colr), geo.v(b[0], b[1], b[2], nx, ny, nz, colr), geo.v(c[0], c[1], c[2], nx, ny, nz, colr));
+}
+
+// 四邊形基地的雙斜屋頂：屋脊沿長邊方向
+function gable(geo, q, y, rise, colr, wallCol) {
+  const P = [0, 1, 2, 3].map((i) => [q[i * 2], y, q[i * 2 + 1]]);
+  const l0 = Math.hypot(P[1][0] - P[0][0], P[1][2] - P[0][2]), l1 = Math.hypot(P[2][0] - P[1][0], P[2][2] - P[1][2]);
+  const o = l0 >= l1 ? 0 : 1, A = P[o], B = P[(o + 1) % 4], C = P[(o + 2) % 4], D = P[(o + 3) % 4];
+  const m1 = [(B[0] + C[0]) / 2, y + rise, (B[2] + C[2]) / 2], m2 = [(D[0] + A[0]) / 2, y + rise, (D[2] + A[2]) / 2];
+  triN(geo, A, B, m1, colr); triN(geo, A, m1, m2, colr);
+  triN(geo, C, D, m2, colr); triN(geo, C, m2, m1, colr);
+  const cx = (A[0] + B[0] + C[0] + D[0]) / 4, cz = (A[2] + B[2] + C[2] + D[2]) / 4;
+  triN(geo, B, C, m1, wallCol, m1[0] - cx, m1[2] - cz);
+  triN(geo, D, A, m2, wallCol, m2[0] - cx, m2[2] - cz);
+}
+
+function boxAt(geo, cx, cz, y0, sx, sy, sz, colr) {
+  const q = [cx - sx / 2, cz - sz / 2, cx + sx / 2, cz - sz / 2, cx + sx / 2, cz + sz / 2, cx - sx / 2, cz + sz / 2];
+  walls(geo, q, 1, y0, y0 + sy, colr);
+  const b = geo.n;
+  for (let i = 0; i < 4; i++) geo.v(q[i * 2], y0 + sy, q[i * 2 + 1], 0, 1, 0, colr);
+  geo.up(b, b + 1, b + 2); geo.up(b, b + 2, b + 3);
+}
+
+function scaled(q, cx, cz, k) {
+  const out = new Array(q.length);
+  for (let i = 0; i < q.length; i += 2) { out[i] = cx + (q[i] - cx) * k; out[i + 1] = cz + (q[i + 1] - cz) * k; }
+  return out;
+}
+
+// hf(x, z) 回傳地面高度：牆從最低點蓋起，樓層以平均地面高度為準
+function addBuilding(geo, h, c, p, sc, ox, oz, hf) {
+  const cnt = p.length >> 1;
+  let q = new Array(cnt * 2);
+  let sa = 0, cx = 0, cz = 0;
+  for (let i = 0; i < cnt; i++) { q[i * 2] = p[i * 2] * sc + ox; q[i * 2 + 1] = p[i * 2 + 1] * sc + oz; cx += q[i * 2]; cz += q[i * 2 + 1]; }
+  cx /= cnt; cz /= cnt;
+  let gmin = 1e9, g0 = 0;
+  for (let i = 0; i < cnt; i++) { const gh = hf ? hf(q[i * 2], q[i * 2 + 1]) : 0; g0 += gh; if (gh < gmin) gmin = gh; }
+  g0 /= cnt;
+  const Y = g0 + h;                                    // 屋頂面的高度
+  for (let i = 0; i < cnt; i++) { const j = (i + 1) % cnt; sa += q[i * 2] * q[j * 2 + 1] - q[j * 2] * q[i * 2 + 1]; }
+  const s = sa < 0 ? -1 : 1, area = Math.abs(sa) * 50, seed = c & 63, cls = c >> 6;   // area 單位：平方公尺
+  const rnd = (k) => ((seed * 37 + k * 101) % 64) / 64;
+  // 立面樣式：有用途分類就照分類，沒有就從高度與面積猜
+  let style = 0, wall, roofCol = ROOFS[seed % 3];
+  if (cls === 7 || (h < 0.5 && area < 30)) { style = 7; wall = SHED; }
+  else if (cls === 4) { style = 4; wall = TEMPLE_WALL; }
+  else if (cls === 3 || (cls === 0 && area >= 2500 && h <= 1.6)) { style = 3; wall = INDUSTRIAL[seed % 3]; roofCol = METAL[3]; }
+  else if (cls === 2 || (cls === 0 && h > 4.5 && (seed & 1))) { style = 2; wall = OFFICE[seed % 4]; }
+  else if (cls === 5 || cls === 6) { style = 5; wall = CIVIC[seed % 3]; }
+  else { style = cls === 1 ? 1 : 0; wall = WALLS[seed % 9 + ((seed >> 2) % 5) * 9]; }
+  const parapet = (style <= 2 || style === 5) && h > 0.5 ? 0.1 : 0;
+  const templeRoof = style === 4 && cnt === 4 && area < 3000;
+  const houseRoof = cnt === 4 && h <= 1.0 && area < 260 && style <= 1 && rnd(1) < 0.75;
+  // 圓角大小：商辦大樓最明顯，其中一部分接近圓潤的方柱；公寓只是把尖角收掉
+  let R = 0;
+  if (!templeRoof && !houseRoof && style !== 7 && style !== 4) {
+    R = style === 2 ? ((seed % 3 === 0 && cnt === 4) ? 9 : 0.3 + rnd(7) * 0.3) : style === 5 ? 0.22 : style === 3 ? 0.1 : 0.14;
+  }
+  let qT = q, top = roundOutline(q, s, R);
+  geo.seed = seed; geo.style = style; geo.base = g0;
+  // 高樓上段內縮一圈，天際線才不會是一根根直筒
+  let stepped = false;
+  if (h >= 4.5 && area >= 600 && cnt <= 8 && style <= 2) {
+    const q2 = scaled(q, cx, cz, 0.8);
+    stepped = true;
+    for (let i = 0; i < q2.length; i += 2) if (!inPoly(q2[i], q2[i + 1], q)) { stepped = false; break; }
+    if (stepped) {
+      const Y1 = g0 + h * (0.6 + rnd(8) * 0.15);
+      geo.top = 1e6;
+      wallsN(geo, top, s, gmin - 0.1, Y1, wall);
+      geo.style = 7;
+      flatRoof(geo, top.q, Y1, style === 2 ? CROWN : roofCol);
+      geo.style = style;
+      qT = q2;
+      top = roundOutline(q2, s, R * 0.8);
+      geo.top = Y + parapet;
+      wallsN(geo, top, s, Y1, Y + parapet, wall);
+    }
+  }
+  if (!stepped) { geo.top = Y + parapet; wallsN(geo, top, s, gmin - 0.1, Y + parapet, wall); }
+  // 屋頂以上的東西一律不畫窗
+  geo.style = 7;
+  if (templeRoof) {
+    gable(geo, scaled(q, cx, cz, 1.12), Y, 0.2 + Math.sqrt(area) * 0.012, TEMPLE_ROOF, TEMPLE_WALL);   // 廟：出簷的橘色大屋頂
+  } else if (houseRoof) {
+    gable(geo, q, Y, 0.16 + rnd(2) * 0.12, TILE_ROOF[seed % 3], wall);                                // 透天與老房子：斜屋頂
+  } else {
+    flatRoof(geo, top.q, Y, style === 2 ? CROWN : roofCol);
+    q = qT;                                              // 屋頂上的東西以最上層的輪廓為準
+    if (area >= 70 && cnt <= 14 && inPoly(cx, cz, q)) {
+      if (style <= 1 && h >= 0.9 && h <= 2.4 && rnd(3) < 0.42) {
+        // 頂樓加蓋的鐵皮屋：台灣公寓屋頂最常見的東西
+        const r2 = scaled(q, cx, cz, 0.8);
+        let ok = true;
+        for (let i = 0; i < r2.length; i += 2) if (!inPoly(r2[i], r2[i + 1], q)) { ok = false; break; }
+        if (ok) {
+          const mc = METAL[seed % 5];
+          walls(geo, r2, s, Y, Y + 0.2, c8(0.8, 0.79, 0.74));
+          if (cnt === 4) gable(geo, r2, Y + 0.2, 0.09, mc, mc); else flatRoof(geo, r2, Y + 0.2, mc);
+        }
+      } else if (style <= 2 || style === 5) {
+        // 樓梯間與水塔
+        const bx = cx + (rnd(4) - 0.5) * 0.3, bz = cz + (rnd(5) - 0.5) * 0.3;
+        if (inPoly(bx - 0.2, bz - 0.2, q) && inPoly(bx + 0.2, bz + 0.2, q) && inPoly(bx - 0.2, bz + 0.2, q) && inPoly(bx + 0.2, bz - 0.2, q)) {
+          boxAt(geo, bx, bz, Y, 0.34, 0.3, 0.3, CONCRETE);
+          if (style <= 1) boxAt(geo, bx, bz, Y + 0.3, 0.13, 0.14, 0.13, TANK);
+        }
+      }
+      if (h >= 3.8 && area >= 350) {
+        // 高樓：屋頂機房，更高的再加一根天線
+        const r3 = scaled(q, cx, cz, 0.5);
+        let ok = true;
+        for (let i = 0; i < r3.length; i += 2) if (!inPoly(r3[i], r3[i + 1], q)) { ok = false; break; }
+        if (ok) {
+          walls(geo, r3, s, Y, Y + 0.45, CROWN);
+          flatRoof(geo, r3, Y + 0.45, CROWN);
+          if (h >= 8) boxAt(geo, cx, cz, Y + 0.45, 0.05, 0.9 + rnd(6), 0.05, TANK);
+        }
+      }
+    }
+  }
+}
+
+const treeBall = new T.SphereGeometry(0.36, 6, 4);
+const treeTrunk = new T.CylinderGeometry(0.04, 0.06, 0.4, 5);
+const treeMat = new T.MeshStandardMaterial({ roughness: 0.95 });
+const trunkMat = new T.MeshStandardMaterial({ color: col(0.36, 0.26, 0.17), roughness: 0.9 });
+const TREE_COLS = [col(0.2, 0.45, 0.18), col(0.26, 0.52, 0.2), col(0.17, 0.4, 0.2), col(0.34, 0.55, 0.2)];
+const pillarGeo = new T.BoxGeometry(0.22, 1, 0.22);
+const pillarMat = new T.MeshStandardMaterial({ color: col(0.66, 0.66, 0.64), roughness: 0.9 });
+
+// 路燈光點（夜晚才顯示）
+function glowTexture() {
+  const cv = document.createElement('canvas');
+  cv.width = cv.height = 64;
+  const g = cv.getContext('2d'), gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  gr.addColorStop(0, 'rgba(255,255,255,1)');
+  gr.addColorStop(0.25, 'rgba(255,255,255,0.55)');
+  gr.addColorStop(1, 'rgba(255,255,255,0)');
+  g.fillStyle = gr;
+  g.fillRect(0, 0, 64, 64);
+  return new T.CanvasTexture(cv);
+}
+const lampMat = new T.PointsMaterial({ map: glowTexture(), color: col(1.0, 0.74, 0.4), size: 1.5, sizeAttenuation: true, transparent: true, opacity: 0.95, depthWrite: false, blending: T.AdditiveBlending, fog: false });
+const lampFarMat = new T.PointsMaterial({ map: lampMat.map, color: col(1.0, 0.72, 0.38), size: 3, sizeAttenuation: false, transparent: true, opacity: 0.75, depthWrite: false, blending: T.AdditiveBlending, fog: false });
+function lampPoints(pos, material) {
+  const g = new T.BufferGeometry();
+  g.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
+  const pts = new T.Points(g, material);
+  pts.visible = NIGHT.value > 0;
+  pts.userData.lamp = true;
+  return pts;
+}
+
+function textCanvas(text, size, fill) {
+  const cv = document.createElement('canvas'), ctx = cv.getContext('2d'), font = '600 ' + size + 'px ' + FONT;
+  ctx.font = font;
+  const pad = Math.ceil(size * 0.3);
+  cv.width = Math.ceil(ctx.measureText(text).width) + pad * 2;
+  cv.height = Math.ceil(size * 1.25) + pad;
+  ctx.font = font;
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.lineJoin = 'round';
+  ctx.lineWidth = size * 0.22;
+  ctx.strokeStyle = 'rgba(13,20,31,0.88)';
+  ctx.fillStyle = fill;
+  ctx.strokeText(text, cv.width / 2, cv.height / 2);
+  ctx.fillText(text, cv.width / 2, cv.height / 2);
+  const tex = new T.CanvasTexture(cv);
+  tex.colorSpace = T.SRGBColorSpace;
+  return { tex, aspect: cv.width / cv.height };
+}
+
+// ---------------------------------------------------------------- 地形高度
+
+let TERR = null;                   // 全區粗網格 { x0, z0, step, cols, rows, h }
+const tileH = new Map();           // 已載入區塊的細網格：key -> Float32Array(NH*NH)
+const NH = 21;
+let TS = 100;
+function coarseH(x, z) {
+  if (!TERR) return 0;
+  const fx = clamp((x - TERR.x0) / TERR.step, 0, TERR.cols - 1.001), fz = clamp((z - TERR.z0) / TERR.step, 0, TERR.rows - 1.001);
+  const ix = Math.floor(fx), iz = Math.floor(fz), tx = fx - ix, tz = fz - iz, h = TERR.h, o = iz * TERR.cols + ix;
+  return (h[o] * (1 - tx) + h[o + 1] * tx) * (1 - tz) + (h[o + TERR.cols] * (1 - tx) + h[o + TERR.cols + 1] * tx) * tz;
+}
+// 區塊內的雙線性取樣；lx、lz 是區塊內座標（0 到 TS），超出範圍會夾住
+function sampleTile(h, lx, lz) {
+  const fx = clamp(lx / TS * (NH - 1), 0, NH - 1.001), fz = clamp(lz / TS * (NH - 1), 0, NH - 1.001);
+  const ix = Math.floor(fx), iz = Math.floor(fz), tx = fx - ix, tz = fz - iz, o = iz * NH + ix;
+  return (h[o] * (1 - tx) + h[o + 1] * tx) * (1 - tz) + (h[o + NH] * (1 - tx) + h[o + NH + 1] * tx) * tz;
+}
+function heightAt(x, z) {
+  const tx = Math.floor(x / TS), tz = Math.floor(z / TS), h = tileH.get(tx + '_' + tz);
+  return h ? sampleTile(h, x - tx * TS, z - tz * TS) : coarseH(x, z);
+}
+
+// ---------------------------------------------------------------- 視角與狀態
+
+const view = { x: 0, z: 0, yaw: 0.5, pitch: 0.8, dist: 140, y: 0 };
+const mouse = { drag: 0 };
+const keys = new Set();
+let MAX_DIST = 2000;
+const tiles = new Map();           // key -> { group, rt, names, x, z }
+const loading = new Set();
+const failed = new Set();          // 載入失敗的區塊不再重試
+let tileSet = new Set();
+const labels = new Map();          // 路名：key -> [mesh]
+const sprites = [];                // 地名與車站
+const nightMats = [];              // 夜晚要發光的材質：[material, 發光顏色]
+let ovGroup = null, ovFlatMesh = null, ovTerrainMat = null, farLamps = null;
+const bakeScene = new T.Scene();
+const bakeCam = new T.OrthographicCamera(-1, 1, 1, -1, 1, 1000);
+bakeCam.up.set(0, 0, -1);
+
+function bake(rt, x0, z0, x1, z1) {
+  // 從正上方把 bakeScene 畫進貼圖：畫面上方是北（-z）、右邊是東（+x）
+  bakeCam.left = -(x1 - x0) / 2; bakeCam.right = (x1 - x0) / 2; bakeCam.top = (z1 - z0) / 2; bakeCam.bottom = -(z1 - z0) / 2;
+  bakeCam.position.set((x0 + x1) / 2, 500, (z0 + z1) / 2);
+  bakeCam.lookAt((x0 + x1) / 2, 0, (z0 + z1) / 2);
+  bakeCam.updateProjectionMatrix();
+  const prev = renderer.getClearColor(new T.Color()), prevA = renderer.getClearAlpha();
+  renderer.setRenderTarget(rt);
+  renderer.setClearColor(bakeScene.userData.clear, 1);
+  renderer.clear();
+  renderer.render(bakeScene, bakeCam);
+  renderer.setRenderTarget(null);
+  renderer.setClearColor(prev, prevA);
+}
+
+function makeRT(size) {
+  const rt = new T.WebGLRenderTarget(size, size, { depthBuffer: false, generateMipmaps: true, minFilter: T.LinearMipmapLinearFilter, magFilter: T.LinearFilter });
+  rt.texture.anisotropy = Math.min(16, renderer.capabilities.getMaxAnisotropy());
+  return rt;
+}
+
+// 反鋸齒烘焙：先畫進一張共用的多重取樣緩衝，再複製到區塊自己的貼圖。
+// 多重取樣緩衝很吃記憶體，所以每種尺寸只留一張共用；4096 的就直接畫（那時貼圖已比螢幕細）。
+const msaaRTs = new Map();
+const blitScene = new T.Scene(), blitCam = new T.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+blitCam.position.z = 0.5;
+const blitMat = new T.MeshBasicMaterial({ toneMapped: false, depthTest: false, depthWrite: false, fog: false });
+blitScene.add(new T.Mesh(new T.PlaneGeometry(2, 2), blitMat));
+function bakeAA(rt, x0, z0, x1, z1) {
+  const size = rt.width;
+  if (size > 2048) { bake(rt, x0, z0, x1, z1); return; }
+  let m = msaaRTs.get(size);
+  if (!m) { m = new T.WebGLRenderTarget(size, size, { depthBuffer: false, samples: 4 }); msaaRTs.set(size, m); }
+  bake(m, x0, z0, x1, z1);
+  blitMat.map = m.texture;
+  blitMat.needsUpdate = true;
+  renderer.setRenderTarget(rt);
+  renderer.render(blitScene, blitCam);
+  renderer.setRenderTarget(null);
+}
+
+// 區塊的地面貼圖該用多大：越靠近視角中心、拉得越近，解析度越高
+function wantRes(cx, cz) {
+  const Q = QUALITIES[quality], d = Math.hypot(cx - view.x, cz - view.z);
+  const r = view.dist < 130 && d < TS * 0.8 ? Q.near : view.dist < 330 && d < TS * 1.7 ? Q.mid : Q.tex;
+  return Math.min(r, MAX_TEX);
+}
+function bakeTile(t, res) {
+  if (t.rt) t.rt.dispose();
+  t.rt = makeRT(res);
+  if (t.flat) bakeScene.add(t.flat);
+  bakeAA(t.rt, t.ox, t.oz, t.ox + TS, t.oz + TS);
+  if (t.flat) bakeScene.remove(t.flat);
+  if (t.groundMat) { t.groundMat.map = t.rt.texture; t.groundMat.emissiveMap = t.rt.texture; }
+}
+// 每一幀最多重烤一塊：視角移動後，把離得最近、解析度不對的區塊換成該有的解析度
+function retexOne() {
+  let best = null, bd = 1e9, bres = 0;
+  for (const t of tiles.values()) {
+    const res = wantRes(t.x, t.z);
+    if (res === t.rt.width) continue;
+    const d = Math.hypot(t.x - view.x, t.z - view.z);
+    if (d < bd) { bd = d; best = t; bres = res; }
+  }
+  if (best) bakeTile(best, bres);
+}
+
+function groundMaterial(tex) {
+  // 夜晚用同一張貼圖當微弱的自發光，地面才不會全黑
+  const m = new T.MeshStandardMaterial({ map: tex, roughness: 1, emissiveMap: tex, emissive: new T.Color(0, 0, 0) });
+  if (NIGHT.value > 0) m.emissive.setRGB(0.05, 0.055, 0.08);
+  m.userData.ground = true;
+  return m;
+}
+
+function applyQuality(q, save) {
+  quality = q;
+  const Q = QUALITIES[q];
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, Q.pr));
+  sun.castShadow = Q.shadow > 0;
+  if (Q.shadow > 0 && sun.shadow.mapSize.x !== Q.shadow) {
+    sun.shadow.mapSize.set(Q.shadow, Q.shadow);
+    if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
+  }
+  shadowState.ext = -1;
+  resize();
+  $('quality').value = q;
+  if (save) {
+    qualityChosen = true;
+    try { localStorage.setItem('tt_quality', q); } catch (e) { /* 忽略 */ }
+  }
+}
+
+function setNight(on) {
+  NIGHT.value = on ? 1 : 0;
+  const C = on ? NIGHTC : DAY;
+  scene.background.copy(C.sky);
+  scene.fog.color.copy(C.sky);
+  sky.material.uniforms.top.value.copy(C.top);
+  sky.material.uniforms.bottom.value.copy(C.sky);
+  hemi.intensity = on ? 0.16 : 1.0;
+  hemi.color.copy(on ? col(0.35, 0.45, 0.8) : col(0.8, 0.88, 1.0));
+  sun.intensity = on ? 0.35 : 4.5;                      // 夜晚把太陽當成月光
+  sun.color.copy(on ? col(0.6, 0.72, 1.0) : col(1.0, 0.95, 0.86));
+  scene.traverse((o) => {
+    if (o.userData.lamp) o.visible = on && (o !== farLamps);
+    if (o.material && o.material.userData && o.material.userData.ground) o.material.emissive.setRGB(on ? 0.05 : 0, on ? 0.055 : 0, on ? 0.08 : 0);
+  });
+  for (const [m, c] of nightMats) m.emissive.copy(on ? c : new T.Color(0, 0, 0));
+  $('night').textContent = on ? '切換為白天' : '切換為夜景';
+  $('night').classList.toggle('on', on);
+}
+
+function resize() {
+  renderer.setSize(window.innerWidth, window.innerHeight, false);
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+}
+
+function updateCamera(dt) {
+  let mx = 0, mz = 0;
+  if (keys.has('KeyW') || keys.has('ArrowUp')) mz -= 1;
+  if (keys.has('KeyS') || keys.has('ArrowDown')) mz += 1;
+  if (keys.has('KeyA') || keys.has('ArrowLeft')) mx -= 1;
+  if (keys.has('KeyD') || keys.has('ArrowRight')) mx += 1;
+  if (keys.has('KeyQ')) view.yaw += dt * 1.5;
+  if (keys.has('KeyE')) view.yaw -= dt * 1.5;
+  const c = Math.cos(view.yaw), s = Math.sin(view.yaw);
+  if (mx || mz) {
+    const k = view.dist * dt / Math.hypot(mx, mz);
+    view.x += (c * mx + s * mz) * k;
+    view.z += (-s * mx + c * mz) * k;
+  }
+  const b = INDEX.bounds;
+  view.x = clamp(view.x, b[0], b[2]);
+  view.z = clamp(view.z, b[1], b[3]);
+  // 視角中心跟著地面高度走（稍微平滑，翻過山頭時不會跳）
+  const gy = heightAt(view.x, view.z);
+  view.y = dt > 0 ? view.y + (gy - view.y) * Math.min(1, dt * 8) : gy;
+  const cp = Math.cos(view.pitch) * view.dist;
+  camera.position.set(view.x + s * cp, view.y + Math.sin(view.pitch) * view.dist, view.z + c * cp);
+  const floorY = heightAt(camera.position.x, camera.position.z) + 1.5;   // 鏡頭不鑽進山裡
+  if (camera.position.y < floorY) camera.position.y = floorY;
+  camera.lookAt(view.x, view.y, view.z);
+  // 近遠裁切面與霧跟著縮放調整，才能從一條巷子拉到整個北北基
+  const near = clamp(view.dist / 120, 1, 80), far = view.dist * 9 + 3000;
+  if (Math.abs(camera.near - near) > near * 0.1 || Math.abs(camera.far - far) > far * 0.1) {
+    camera.near = near; camera.far = far;
+    camera.updateProjectionMatrix();
+  }
+  scene.fog.density = 0.19 / Math.max(view.dist, 100);
+  sky.position.copy(camera.position);
+  sky.scale.setScalar(camera.far * 0.9);
+  if (sun.castShadow && view.dist < 800) {
+    // 陰影涵蓋範圍跟著縮放收放：拉近時範圍小，同一張陰影貼圖就更細、邊緣更平滑
+    let ext = 22.5;
+    while (ext < view.dist * 1.35 && ext < 460) ext *= 1.5;
+    const step = ext / 4, tx = Math.round(view.x / step) * step, tz = Math.round(view.z / step) * step, ty = Math.round(view.y / 20) * 20;
+    const now = performance.now();
+    if (tx !== shadowState.x || tz !== shadowState.z || ty !== shadowState.y || ext !== shadowState.ext || (shadowState.dirty && now - shadowState.last > 250)) {
+      shadowState.x = tx; shadowState.z = tz; shadowState.y = ty; shadowState.ext = ext; shadowState.dirty = false; shadowState.last = now;
+      sun.target.position.set(tx, ty, tz);
+      sun.position.set(tx + SUN_DIR.x * 600, ty + SUN_DIR.y * 600, tz + SUN_DIR.z * 600);
+      const sc = sun.shadow.camera;
+      sc.left = -ext; sc.right = ext; sc.top = ext; sc.bottom = -ext;
+      sc.updateProjectionMatrix();
+      sun.shadow.needsUpdate = true;
+    }
+  }
+}
+
+// ---------------------------------------------------------------- 總覽層（永遠顯示）
+
+function buildOverview() {
+  ovGroup = new T.Group();
+  scene.add(ovGroup);
+  const b = INDEX.bounds;
+  const hasCoast = OV.land && OV.land.length > 0;
+  const SEA = c8(0.2, 0.44, 0.6), LAND = c8(0.62, 0.61, 0.56);
+  const bgCol = hasCoast ? DAY.sea : col(0.56, 0.58, 0.55);
+  bakeScene.userData.clear = bgCol;
+
+  // 地形粗網格；沒有高度資料時就是一片平地
+  if (OV.terrain) {
+    const t = OV.terrain;
+    TERR = { x0: t.x0, z0: t.z0, step: t.step, cols: t.cols, rows: t.rows, h: Float32Array.from(t.h, (v) => v / 10) };
+  } else {
+    TERR = { x0: b[0], z0: b[1], step: Math.max(b[2] - b[0], b[3] - b[1]), cols: 2, rows: 2, h: new Float32Array(4) };
+  }
+  const X0 = TERR.x0, Z0 = TERR.z0, X1 = X0 + (TERR.cols - 1) * TERR.step, Z1 = Z0 + (TERR.rows - 1) * TERR.step;
+
+  // 遮罩貼圖：每個區塊一個像素
+  MASK.tx0 = Math.floor(b[0] / TS) - 1; MASK.tz0 = Math.floor(b[1] / TS) - 1;
+  MASK.cols = Math.ceil(b[2] / TS) + 1 - MASK.tx0; MASK.rows = Math.ceil(b[3] / TS) + 1 - MASK.tz0;
+  MASK.data = new Uint8Array(MASK.cols * MASK.rows);
+  MASK.tex = new T.DataTexture(MASK.data, MASK.cols, MASK.rows, T.RedFormat, T.UnsignedByteType);
+  MASK.tex.magFilter = MASK.tex.minFilter = T.NearestFilter;
+  MASK.tex.needsUpdate = true;
+  MASK.origin.set(MASK.tx0 * TS, MASK.tz0 * TS);
+  MASK.size.set(MASK.cols * TS, MASK.rows * TS);
+  landmarkMat = makeBuildingMaterial(true);
+
+  // 全區的平面圖層：陸地、山林、水域、河流、鐵路、主要道路
+  const flat = new Geo(4096);
+  if (hasCoast) for (const l of OV.land) polyFill(flat, l, 1, 0, LAND);
+  else for (const [x0, z0, x1, z1] of INDEX.rects) polyFill(flat, [x0, z0, x1, z0, x1, z1, x0, z1], 1, 0, LAND);
+  for (const g of OV.g) polyFill(flat, g[1], 1, 0, GREEN[g[0]]);
+  for (const w of OV.w) polyFill(flat, w, 1, 0, WATER);
+  for (const rv of OV.rv) ribbon(flat, smoothLine(rv[1], 1, 6), 1, rv[0], 0, true, WATER);
+  for (const rl of OV.rl) if (rl[0] === 0) ribbon(flat, smoothLine(rl[1], 1, 5), 1, 0.5, 0, false, RAIL);
+  for (const r of OV.r) ribbon(flat, smoothLine(r[2], 1, ROAD_R[r[0]]), 1, r[1], 0, true, ROAD[r[0]]);
+  ovFlatMesh = flat.mesh(bakeMat);
+  if (ovFlatMesh) { ovFlatMesh.frustumCulled = false; bakeScene.add(ovFlatMesh); }
+
+  // 烘焙成一張全區貼圖，貼到粗網格上
+  const ovSize = Math.min(Number(params.get('ovtex')) || QUALITIES[quality].ov, MAX_TEX);
+  const ovRT = makeRT(ovSize);
+  bake(ovRT, X0, Z0, X1, Z1);
+  const cols = TERR.cols, rows = TERR.rows, pos = new Float32Array(cols * rows * 3), uv = new Float32Array(cols * rows * 2), idx = new Uint32Array((cols - 1) * (rows - 1) * 6);
+  for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
+    const o = j * cols + i;
+    pos[o * 3] = X0 + i * TERR.step; pos[o * 3 + 1] = TERR.h[o]; pos[o * 3 + 2] = Z0 + j * TERR.step;
+    uv[o * 2] = i / (cols - 1); uv[o * 2 + 1] = 1 - j / (rows - 1);
+  }
+  let k = 0;
+  for (let j = 0; j < rows - 1; j++) for (let i = 0; i < cols - 1; i++) {
+    const a = j * cols + i, c2 = a + cols;
+    idx[k++] = a; idx[k++] = c2; idx[k++] = a + 1; idx[k++] = a + 1; idx[k++] = c2; idx[k++] = c2 + 1;
+  }
+  const tg = new T.BufferGeometry();
+  tg.setAttribute('position', new T.BufferAttribute(pos, 3));
+  tg.setAttribute('uv', new T.BufferAttribute(uv, 2));
+  tg.setIndex(new T.BufferAttribute(idx, 1));
+  tg.computeVertexNormals();
+  ovTerrainMat = groundMaterial(ovRT.texture);
+  ovTerrainMat.onBeforeCompile = withMask;
+  const terrain = new T.Mesh(tg, ovTerrainMat);
+  terrain.receiveShadow = true;
+  ovGroup.add(terrain);
+  // 範圍外一大片底色
+  const outer = new T.Mesh(new T.PlaneGeometry(1, 1), new T.MeshStandardMaterial({ color: bgCol, roughness: hasCoast ? 0.4 : 1 }));
+  outer.rotation.x = -Math.PI / 2;
+  outer.scale.set((b[2] - b[0]) * 8 + 30000, (b[3] - b[1]) * 8 + 30000, 1);
+  outer.position.set((b[0] + b[2]) / 2, -0.3, (b[1] + b[3]) / 2);
+  ovGroup.add(outer);
+
+  // 主要道路與鐵路另外畫一層一像素寬的線：拉到很遠、路面小於一個像素時仍看得到路網
+  const linePos = [], lineCol = [], lampPos = [];
+  const addLine = (p, c) => {
+    for (let i = 0; i + 3 < p.length; i += 2) {
+      linePos.push(p[i], coarseH(p[i], p[i + 1]) + 0.5, p[i + 1], p[i + 2], coarseH(p[i + 2], p[i + 3]) + 0.5, p[i + 3]);
+      lineCol.push(c.r, c.g, c.b, c.r, c.g, c.b);
+    }
+  };
+  const RAIL_LINE = col(0.45, 0.2, 0.2), ROAD_LINE = [col(0.2, 0.2, 0.22), col(0.32, 0.32, 0.34)];
+  const dk = new Geo(1024), pillars = [];
+  for (const rl of OV.rl) {
+    if (rl[0] > 0) deck(dk, smoothLine(rl[1], 1, 5), 1, 0.9, rl[0], 0.16, pillars, coarseH, 0, 0, RAIL);
+    addLine(rl[1], RAIL_LINE);
+  }
+  for (const r of OV.r) {
+    addLine(r[2], ROAD_LINE[r[0]]);
+    // 遠景的路燈：沿主要道路每 80 公尺一顆
+    let acc = 0;
+    const p = r[2];
+    for (let i = 0; i + 3 < p.length; i += 2) {
+      const dx = p[i + 2] - p[i], dz = p[i + 3] - p[i + 1], L = Math.hypot(dx, dz);
+      while (acc < L) { const x = p[i] + dx * acc / L, z = p[i + 1] + dz * acc / L; lampPos.push(x, coarseH(x, z) + 0.8, z); acc += 8; }
+      acc -= L;
+    }
+  }
+  const lg = new T.BufferGeometry();
+  lg.setAttribute('position', new T.Float32BufferAttribute(linePos, 3));
+  lg.setAttribute('color', new T.Float32BufferAttribute(lineCol, 3));
+  const lines = new T.LineSegments(lg, new T.LineBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.8 }));
+  lines.frustumCulled = false;
+  ovGroup.add(lines);
+  ovGroup.userData.lines = lines;
+  farLamps = lampPoints(lampPos, lampFarMat);
+  farLamps.frustumCulled = false;
+  farLamps.visible = false;
+  ovGroup.add(farLamps);
+  const dm = dk.mesh(deckMat);
+  if (dm) { dm.castShadow = true; dm.receiveShadow = true; ovGroup.add(dm); }
+  addPillars(ovGroup, pillars);
+  // 地標（高樓與大型建築）永遠顯示，遠看才有天際線；已載入細節的區塊由遮罩挖掉避免重複
+  const lm = new Geo(4096, true);
+  for (const m of OV.lm) addBuilding(lm, m[0], m[1], m[2], 1, 0, 0, coarseH);
+  const lmesh = lm.mesh(landmarkMat);
+  if (lmesh) { lmesh.castShadow = true; lmesh.receiveShadow = true; ovGroup.add(lmesh); }
+  for (const sp of OV.sp || []) { try { addSpecial(sp[0], sp[1], sp[2]); } catch (e) { console.warn('[MAP] landmark ' + sp[0] + ' failed: ' + e.message); } }
+  for (const p of OV.pl) addSprite(p[0], p[1], p[2], 'place', p[3]);
+  for (const s of OV.st) addSprite(s[0], s[1], s[2], s[3] ? 'subway' : 'rail', 0);
+}
+
+function addPillars(group, pillars) {
+  const n = pillars.length / 4;
+  if (!n) return;
+  const im = new T.InstancedMesh(pillarGeo, pillarMat, n), m4 = new T.Matrix4();
+  for (let i = 0; i < n; i++) {
+    const h = pillars[i * 4 + 3];
+    m4.makeScale(1, h, 1).setPosition(pillars[i * 4], pillars[i * 4 + 1] + h * 0.5, pillars[i * 4 + 2]);
+    im.setMatrixAt(i, m4);
+  }
+  im.castShadow = true;
+  group.add(im);
+}
+
+function addSprite(name, x, z, kind, rank) {
+  const fill = kind === 'place' ? '#ffffff' : kind === 'subway' ? '#bfe2ff' : '#ffe9a8';
+  const { tex, aspect } = textCanvas(name, 44, fill);
+  const sp = new T.Sprite(new T.SpriteMaterial({ map: tex, depthTest: false, fog: false, transparent: true }));
+  sp.position.set(x, 0, z);
+  sp.renderOrder = 30;
+  sp.userData = { kind, rank, aspect, ground: coarseH(x, z) };
+  scene.add(sp);
+  sprites.push(sp);
+}
+
+function updateSprites() {
+  const d = view.dist;
+  for (const sp of sprites) {
+    const u = sp.userData;
+    let vis, h;
+    if (u.kind === 'place') {
+      // 層級越低的地名，要拉越近才出現
+      vis = u.rank === 0 || (u.rank === 1 && d < 5000 && d > 120) || (u.rank === 2 && d < 1500) || (u.rank === 3 && d < 500);
+      h = d * (u.rank <= 1 ? 0.034 : 0.026);
+    } else {
+      vis = d < 1300;
+      h = d * 0.024;
+    }
+    sp.visible = vis;
+    if (vis) { sp.scale.set(h * u.aspect, h, 1); sp.position.y = u.ground + h * 0.9; }
+  }
+}
+
+// ---------------------------------------------------------------- 地標專屬造型
+
+// 由建築輪廓求出方位與長寬：以最長邊的方向為長軸
+function footprintBox(p) {
+  const n = p.length >> 1;
+  let cx = 0, cz = 0, best = 0, ax = 1, az = 0;
+  for (let i = 0; i < n; i++) {
+    cx += p[i * 2]; cz += p[i * 2 + 1];
+    const j = (i + 1) % n, dx = p[j * 2] - p[i * 2], dz = p[j * 2 + 1] - p[i * 2 + 1], L = Math.hypot(dx, dz);
+    if (L > best) { best = L; ax = dx / L; az = dz / L; }
+  }
+  cx /= n; cz /= n;
+  let u0 = 1e9, u1 = -1e9, v0 = 1e9, v1 = -1e9;
+  for (let i = 0; i < n; i++) {
+    const dx = p[i * 2] - cx, dz = p[i * 2 + 1] - cz, u = dx * ax + dz * az, v = -dx * az + dz * ax;
+    u0 = Math.min(u0, u); u1 = Math.max(u1, u); v0 = Math.min(v0, v); v1 = Math.max(v1, v);
+  }
+  const mu = (u0 + u1) / 2, mv = (v0 + v1) / 2;
+  return { x: cx + ax * mu - az * mv, z: cz + az * mu + ax * mv, hu: (u1 - u0) / 2, hv: (v1 - v0) / 2, angle: Math.atan2(-az, ax) };
+}
+
+function stdMat(r, g, b, opt, glow) {
+  const m = new T.MeshStandardMaterial(Object.assign({ color: col(r, g, b), roughness: 0.7 }, opt || {}));
+  if (glow) { nightMats.push([m, col(glow[0], glow[1], glow[2])]); if (NIGHT.value > 0) m.emissive.copy(col(glow[0], glow[1], glow[2])); }
+  return m;
+}
+function part(group, geom, material, x, y, z) {
+  const m = new T.Mesh(geom, material);
+  m.position.set(x, y, z);
+  m.castShadow = true;
+  m.receiveShadow = true;
+  group.add(m);
+  return m;
+}
+// 方錐台：上下兩個正方形（半寬 top、bottom），高 h，底面在 y
+function frustum(group, material, bottom, top, h, y, sx, sz) {
+  const g = new T.CylinderGeometry(top * Math.SQRT2, bottom * Math.SQRT2, h, 4, 1);
+  g.rotateY(Math.PI / 4);
+  const m = part(group, g, material, 0, y + h / 2, 0);
+  m.scale.set(sx || 1, 1, sz || 1);
+  return m;
+}
+
+function addSpecial(key, h, p) {
+  const fb = footprintBox(p), g = new T.Group();
+  g.position.set(fb.x, coarseH(fb.x, fb.z) - 0.05, fb.z);
+  g.rotation.y = fb.angle;
+  const hu = fb.hu, hv = fb.hv, box = (sx, sy, sz) => new T.BoxGeometry(sx, sy, sz);
+  if (key === 't101') {
+    // 台北 101：裙樓、漸縮的基座、八節倒梯形的塔身、塔頂與塔尖，總高 508 公尺
+    const glass = stdMat(0.3, 0.52, 0.48, { roughness: 0.25, metalness: 0.35 }, [0.1, 0.28, 0.22]);
+    const trim = stdMat(0.72, 0.7, 0.55, { roughness: 0.5 }, [0.5, 0.42, 0.2]);
+    const podium = stdMat(0.62, 0.66, 0.64, { roughness: 0.6 }, [0.25, 0.2, 0.12]);
+    part(g, box(hu * 2, 2.6, hv * 2), podium, 0, 1.3, 0);
+    frustum(g, glass, 3.1, 2.5, 9, 0);
+    let y = 9;
+    for (let i = 0; i < 8; i++) {
+      frustum(g, glass, 2.25, 2.72, 3.55, y);
+      part(g, box(5.6, 0.15, 5.6), trim, 0, y + 3.62, 0);
+      y += 3.7;
+    }
+    frustum(g, glass, 2.1, 1.9, 2.2, y); y += 2.2;
+    frustum(g, glass, 1.5, 1.3, 1.6, y); y += 1.6;
+    frustum(g, trim, 0.95, 0.7, 1.4, y); y += 1.4;
+    part(g, new T.CylinderGeometry(0.07, 0.28, 50.8 - y, 8), trim, 0, y + (50.8 - y) / 2, 0);
+  } else if (key === 'shinkong') {
+    // 新光摩天大樓：粉褐色、逐層內縮的塔樓，約 245 公尺
+    const wall = stdMat(0.7, 0.52, 0.48, { roughness: 0.6 }, [0.3, 0.2, 0.12]);
+    const s = Math.min(hu, hv) * 0.8;
+    part(g, box(hu * 2, 2.4, hv * 2), wall, 0, 1.2, 0);
+    part(g, box(s * 2, 17.6, s * 2), wall, 0, 2.4 + 8.8, 0);
+    part(g, box(s * 1.5, 2.5, s * 1.5), wall, 0, 20 + 1.25, 0);
+    part(g, box(s * 0.9, 2.0, s * 0.9), wall, 0, 22.5 + 1.0, 0);
+    part(g, new T.CylinderGeometry(0.05, 0.1, 2.5, 6), stdMat(0.8, 0.8, 0.82), 0, 24.5 + 1.25, 0);
+  } else if (key === 'cks') {
+    // 中正紀念堂：白色台基與堂體、藍色八角攢尖頂，約 76 公尺
+    const white = stdMat(0.93, 0.93, 0.9, { roughness: 0.6 }, [0.35, 0.33, 0.28]);
+    const blue = stdMat(0.08, 0.17, 0.5, { roughness: 0.45 }, [0.03, 0.06, 0.2]);
+    const s = Math.min(hu, hv);
+    part(g, box(s * 2, 0.5, s * 2), white, 0, 0.25, 0);
+    part(g, box(s * 1.5, 0.5, s * 1.5), white, 0, 0.75, 0);
+    part(g, box(s * 0.86, 3.6, s * 0.86), white, 0, 1.0 + 1.8, 0);
+    part(g, new T.CylinderGeometry(s * 0.4, s * 0.62, 1.0, 8), blue, 0, 4.6 + 0.5, 0).rotation.y = Math.PI / 8;
+    part(g, new T.CylinderGeometry(0.05, s * 0.44, 2.0, 8), blue, 0, 5.6 + 1.0, 0).rotation.y = Math.PI / 8;
+  } else if (key === 'grand') {
+    // 圓山大飯店：紅色樓身、金黃色歇山頂，約 87 公尺
+    const red = stdMat(0.6, 0.1, 0.08, { roughness: 0.65 }, [0.45, 0.12, 0.05]);
+    const gold = stdMat(0.85, 0.6, 0.12, { roughness: 0.45 }, [0.35, 0.22, 0.03]);
+    part(g, box(hu * 2, 6.6, hv * 2), red, 0, 3.3, 0);
+    for (let i = 1; i < 6; i++) part(g, box(hu * 2.04, 0.1, hv * 2.04), gold, 0, i * 1.1, 0);
+    frustum(g, gold, 1.12, 0.9, 0.7, 6.6, hu, hv);
+    frustum(g, gold, 0.92, 0.25, 1.3, 7.3, hu, hv);
+  } else if (key === 'station') {
+    // 台北車站：方正的米色站體、橘色大屋頂
+    const wall = stdMat(0.76, 0.7, 0.6, { roughness: 0.7 }, [0.3, 0.24, 0.14]);
+    const roof = stdMat(0.78, 0.4, 0.14, { roughness: 0.5 }, [0.2, 0.08, 0.02]);
+    part(g, box(hu * 2, 3.2, hv * 2), wall, 0, 1.6, 0);
+    part(g, box(hu * 2.02, 0.5, hv * 2.02), stdMat(0.12, 0.16, 0.22, { roughness: 0.3 }, [0.5, 0.42, 0.25]), 0, 1.2, 0);
+    frustum(g, roof, 1.06, 0.72, 1.3, 3.2, hu, hv);
+    frustum(g, roof, 0.6, 0.3, 1.0, 4.5, hu, hv);
+  } else if (key === 'dome') {
+    // 台北大巨蛋：銀色橢圓穹頂
+    const shell = stdMat(0.74, 0.76, 0.8, { roughness: 0.35, metalness: 0.55 }, [0.1, 0.12, 0.16]);
+    const s = Math.min(hu, hv);
+    part(g, new T.CylinderGeometry(1, 1, 1.4, 40), stdMat(0.6, 0.62, 0.65), 0, 0.7, 0).scale.set(hu * 0.92, 1, hv * 0.92);
+    part(g, new T.SphereGeometry(1, 40, 14, 0, Math.PI * 2, 0, Math.PI / 2), shell, 0, 1.4, 0).scale.set(hu * 0.95, s * 0.5, hv * 0.95);
+  } else if (key === 'sys') {
+    // 國父紀念館：方形館體、起翹的黃色大屋頂
+    const wall = stdMat(0.72, 0.62, 0.48, { roughness: 0.7 }, [0.3, 0.22, 0.1]);
+    const roof = stdMat(0.86, 0.62, 0.18, { roughness: 0.45 }, [0.3, 0.18, 0.03]);
+    part(g, box(hu * 1.6, 1.8, hv * 1.6), wall, 0, 0.9, 0);
+    frustum(g, roof, 1.08, 0.8, 0.7, 1.8, hu, hv);
+    frustum(g, roof, 0.8, 0.1, 1.9, 2.5, hu, hv);
+  } else if (key === 'wheel') {
+    // 美麗華摩天輪：架在商場屋頂上，直徑約 70 公尺
+    const steel = stdMat(0.92, 0.92, 0.95, { roughness: 0.4 }, [0.9, 0.35, 0.6]);
+    const R = 3.5, base = Math.max(h, 3.0), cy = base + R + 0.5;
+    const ring = part(g, new T.TorusGeometry(R, 0.1, 8, 56), steel, 0, cy, 0);
+    ring.rotation.y = Math.PI / 2;
+    for (let i = 0; i < 12; i++) {
+      const a = i * Math.PI / 6, sp = part(g, box(0.05, R * 2, 0.05), steel, 0, cy, 0);
+      sp.rotation.x = a;
+      if (i >= 6) sp.visible = false;                        // 六根貫穿的輻條就夠了
+      const cab = part(g, box(0.3, 0.3, 0.3), stdMat(0.9, 0.3, 0.3, {}, [0.6, 0.15, 0.15]), 0, cy + Math.cos(a) * R, Math.sin(a) * R);
+      cab.castShadow = false;
+    }
+    for (const s of [-1, 1]) { const leg = part(g, box(0.16, R + 0.9, 0.16), steel, s * 0.5, base + (R + 0.9) / 2 - 0.2, 0); leg.rotation.z = -s * 0.12; }
+  } else return;
+  ovGroup.add(g);
+}
+
+// ---------------------------------------------------------------- 區塊
+
+function buildTile(key, d) {
+  loading.delete(key);
+  if (tiles.has(key) || !wanted.has(key)) return;
+  const [tx, tz] = key.split('_').map(Number), sc = 0.01, ox = tx * TS, oz = tz * TS;
+  // 高度：資料是整數公尺，轉成場景單位；沒有高度資料就用粗網格取樣
+  const h = new Float32Array(NH * NH);
+  if (d.h) for (let i = 0; i < h.length; i++) h[i] = d.h[i] / 10;
+  else if (TERR) for (let j = 0; j < NH; j++) for (let i = 0; i < NH; i++) h[j * NH + i] = coarseH(ox + i * TS / (NH - 1), oz + j * TS / (NH - 1));
+  tileH.set(key, h);
+  const hf = (lx, lz) => sampleTile(h, lx, lz);
+  const group = new T.Group();
+  group.position.set(ox, 0, oz);
+
+  // 1. 平面圖層烘焙成貼圖
+  const flat = new Geo(4096);
+  for (const g of d.g) polyFill(flat, g[1], sc, 0, GREEN[g[0]]);
+  for (const w of d.w) polyFill(flat, w, sc, 0, WATER);
+  for (const rv of d.rv) ribbon(flat, smoothLine(rv[1], sc, 1.5), 1, rv[0] * sc, 0, rv[0] * sc >= 0.3, WATER);
+  const lines = d.r.map((r) => smoothLine(r[3], sc, ROAD_R[Math.min(r[0], 6)]));   // 每條路修圓後的中心線
+  // 路口：找出三個以上方向交會的點，在相鄰兩條路之間的夾角補上一小塊弧形路面，
+  // 讓路口的轉角是圓的而不是直角（就像實際路口的人行道圓角）。
+  const nodes = new Map();
+  d.r.forEach((r) => {
+    if (r[2] !== 0 || r[0] > 4) return;
+    const p = r[3], n = p.length >> 1;
+    for (let i = 0; i < n; i++) {
+      const key = p[i * 2] + '|' + p[i * 2 + 1];
+      let e = nodes.get(key);
+      if (!e) { e = { x: p[i * 2] * sc, z: p[i * 2 + 1] * sc, arms: [] }; nodes.set(key, e); }
+      for (const j of [i - 1, i + 1]) {
+        if (j < 0 || j >= n) continue;
+        const dx = (p[j * 2] - p[i * 2]) * sc, dz = (p[j * 2 + 1] - p[i * 2 + 1]) * sc, L = Math.hypot(dx, dz);
+        if (L > 0.01) e.arms.push({ dx: dx / L, dz: dz / L, hw: r[1] * sc * 0.5, k: r[0], ang: Math.atan2(dz, dx), len: L });
+      }
+    }
+  });
+  const corners = [];
+  for (const e of nodes.values()) {
+    if (e.arms.length < 3) continue;
+    e.arms.sort((u, v) => u.ang - v.ang);
+    for (let i = 0; i < e.arms.length; i++) {
+      const A = e.arms[i], B = e.arms[(i + 1) % e.arms.length];
+      let phi = B.ang - A.ang;
+      if (phi < 0) phi += Math.PI * 2;
+      if (phi > 0.5 && phi < 2.6) corners.push([e, A, B, phi]);
+    }
+  }
+  const fillets = (extra, pickCol) => {
+    for (const [e, A, B, phi] of corners) {
+      const ha = A.hw + extra, hb = B.hw + extra, cosP = Math.cos(phi), sinP = Math.sin(phi);
+      const sA = (hb + ha * cosP) / sinP, sB = (ha + hb * cosP) / sinP;      // 兩條路的邊線交點，沿各自方向的距離
+      if (sA < 0 || sB < 0) continue;
+      const f = Math.min(clamp(Math.min(A.hw, B.hw) * 1.3, 0.25, 0.8), A.len - sA, B.len - sB);
+      if (f < 0.1) continue;
+      let nx = B.dx - cosP * A.dx, nz = B.dz - cosP * A.dz;
+      const L = Math.hypot(nx, nz) || 1;
+      const X = e.x + A.dx * sA + nx / L * ha, Z = e.z + A.dz * sA + nz / L * ha;   // 夾角的尖點
+      const p1x = X + A.dx * f, p1z = Z + A.dz * f, p2x = X + B.dx * f, p2z = Z + B.dz * f, c = pickCol(A, B);
+      const o = flat.v(X, 0, Z, 0, 1, 0, c);
+      let prev = flat.v(p1x, 0, p1z, 0, 1, 0, c);
+      for (let j = 1; j <= 6; j++) {
+        const u = j / 6, w0 = (1 - u) * (1 - u), w1 = 2 * u * (1 - u), w2 = u * u;
+        const cur = flat.v(w0 * p1x + w1 * X + w2 * p2x, 0, w0 * p1z + w1 * Z + w2 * p2z, 0, 1, 0, c);
+        flat.up(o, prev, cur);
+        prev = cur;
+      }
+    }
+  };
+  d.r.forEach((r, i) => { if (r[2] === 0 && r[0] <= 3) ribbon(flat, lines[i], 1, r[1] * sc + 0.5, 0, true, SIDE); });
+  fillets(0.25, () => SIDE);
+  for (let k = 6; k >= 0; k--) {
+    d.r.forEach((r, i) => { if (r[2] === 0 && r[0] === k) ribbon(flat, lines[i], 1, r[1] * sc, 0, k <= 4, ROAD[k]); });
+  }
+  fillets(0, (A, B) => ROAD[Math.min(A.k, B.k)]);
+  // 平面圖層的網格留著，之後視角靠近時可以用更高的解析度重烤
+  const fm = flat.mesh(bakeMat);
+  if (fm) { fm.position.set(ox, 0, oz); fm.frustumCulled = false; }
+  const entry = { group, rt: null, flat: fm, groundMat: null, names: d.n, ox, oz, x: (tx + 0.5) * TS, z: (tz + 0.5) * TS };
+  bakeTile(entry, wantRes(entry.x, entry.z));
+  const rt = entry.rt;
+
+  // 2. 地形網格：NH x NH 個頂點，四邊各垂下一圈裙邊蓋住與鄰塊之間的縫
+  const N = NH, vcount = N * N + N * 4, pos = new Float32Array(vcount * 3), nor = new Float32Array(vcount * 3), uv = new Float32Array(vcount * 2);
+  const step = TS / (N - 1), idx = [];
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+    const o = j * N + i;
+    pos[o * 3] = i * step; pos[o * 3 + 1] = h[o]; pos[o * 3 + 2] = j * step;
+    uv[o * 2] = i / (N - 1); uv[o * 2 + 1] = 1 - j / (N - 1);
+    const hx = h[j * N + Math.min(i + 1, N - 1)] - h[j * N + Math.max(i - 1, 0)], hz = h[Math.min(j + 1, N - 1) * N + i] - h[Math.max(j - 1, 0) * N + i];
+    const nx = -hx / ((Math.min(i + 1, N - 1) - Math.max(i - 1, 0)) * step), nz = -hz / ((Math.min(j + 1, N - 1) - Math.max(j - 1, 0)) * step), L = Math.hypot(nx, 1, nz);
+    nor[o * 3] = nx / L; nor[o * 3 + 1] = 1 / L; nor[o * 3 + 2] = nz / L;
+  }
+  for (let j = 0; j < N - 1; j++) for (let i = 0; i < N - 1; i++) {
+    const a = j * N + i, c2 = a + N;
+    idx.push(a, c2, a + 1, a + 1, c2, c2 + 1);
+  }
+  let sv = N * N;
+  const skirt = (get) => {
+    const first = sv;
+    for (let k = 0; k < N; k++) {
+      const o = get(k);
+      pos[sv * 3] = pos[o * 3]; pos[sv * 3 + 1] = pos[o * 3 + 1] - 4; pos[sv * 3 + 2] = pos[o * 3 + 2];
+      nor[sv * 3] = nor[o * 3]; nor[sv * 3 + 1] = nor[o * 3 + 1]; nor[sv * 3 + 2] = nor[o * 3 + 2];
+      uv[sv * 2] = uv[o * 2]; uv[sv * 2 + 1] = uv[o * 2 + 1];
+      if (k > 0) { const a = get(k - 1), b = o, c2 = sv - 1, e = sv; idx.push(a, b, c2, b, e, c2, a, c2, b, b, c2, e); }
+      sv++;
+    }
+    return first;
+  };
+  skirt((k) => k); skirt((k) => (N - 1) * N + k); skirt((k) => k * N); skirt((k) => k * N + N - 1);
+  const tg = new T.BufferGeometry();
+  tg.setAttribute('position', new T.BufferAttribute(pos, 3));
+  tg.setAttribute('normal', new T.BufferAttribute(nor, 3));
+  tg.setAttribute('uv', new T.BufferAttribute(uv, 2));
+  tg.setIndex(idx);
+  entry.groundMat = groundMaterial(rt.texture);
+  const ground = new T.Mesh(tg, entry.groundMat);
+  ground.receiveShadow = true;
+  ground.castShadow = true;
+  group.add(ground);
+
+  // 3. 高架道路
+  const dk = new Geo(256), pillars = [];
+  d.r.forEach((r, i) => { if (r[2] > 0) deck(dk, lines[i], 1, r[1] * sc, r[2], 0.14, pillars, hf, 0, 0, ROAD[Math.min(r[0], 6)]); });
+  const dm = dk.mesh(deckMat);
+  if (dm) { dm.castShadow = true; dm.receiveShadow = true; group.add(dm); }
+  addPillars(group, pillars);
+
+  // 4. 建築
+  if (d.b.length) {
+    const bg = new Geo(d.b.length * 60, true);
+    for (const b of d.b) addBuilding(bg, b[0] * sc, b[1], b[2], sc, 0, 0, hf);
+    const bm = bg.mesh(buildingMat);
+    if (bm) { bm.castShadow = true; bm.receiveShadow = true; group.add(bm); }
+  }
+
+  // 5. 樹
+  const nt = d.t.length / 3;
+  if (nt) {
+    const balls = new T.InstancedMesh(treeBall, treeMat, nt), trunks = new T.InstancedMesh(treeTrunk, trunkMat, nt), m4 = new T.Matrix4();
+    for (let i = 0; i < nt; i++) {
+      const x = d.t[i * 3] * sc, z = d.t[i * 3 + 1] * sc, s = d.t[i * 3 + 2] * sc, y = hf(x, z);
+      m4.makeScale(s, s * (0.8 + (i % 5) * 0.06), s).setPosition(x, y + 0.55 * s, z);
+      balls.setMatrixAt(i, m4);
+      balls.setColorAt(i, TREE_COLS[i % 4]);
+      m4.makeScale(s, s, s).setPosition(x, y + 0.2 * s, z);
+      trunks.setMatrixAt(i, m4);
+    }
+    balls.castShadow = true;
+    balls.receiveShadow = true;
+    group.add(balls, trunks);
+  }
+
+  // 6. 路燈（夜晚才顯示）：沿一般道路以上的路每 40 公尺一顆
+  const lamps = [];
+  for (const r of d.r) {
+    if (r[2] !== 0 || r[0] > 3) continue;
+    const p = r[3];
+    let acc = 2;
+    for (let i = 0; i + 3 < p.length; i += 2) {
+      const ax = p[i] * sc, az = p[i + 1] * sc, dx = p[i + 2] * sc - ax, dz = p[i + 3] * sc - az, L = Math.hypot(dx, dz);
+      while (acc < L) { const x = ax + dx * acc / L, z = az + dz * acc / L; lamps.push(x, hf(x, z) + 0.7, z); acc += 4; }
+      acc -= L;
+    }
+  }
+  if (lamps.length) group.add(lampPoints(lamps, lampMat));
+
+  scene.add(group);
+  tiles.set(key, entry);
+  setMask(tx, tz, 255);
+  shadowState.dirty = true;
+}
+
+function setMask(tx, tz, v) {
+  const i = tx - MASK.tx0, j = tz - MASK.tz0;
+  if (i < 0 || j < 0 || i >= MASK.cols || j >= MASK.rows) return;
+  MASK.data[j * MASK.cols + i] = v;
+  MASK.tex.needsUpdate = true;
+}
+
+function dropTile(key) {
+  const t = tiles.get(key);
+  if (!t) return;
+  t.group.traverse((o) => {
+    if (o.geometry && o.geometry !== treeBall && o.geometry !== treeTrunk && o.geometry !== pillarGeo) o.geometry.dispose();
+    if (o.isInstancedMesh) o.dispose();
+    if (o.material && o.material.userData && o.material.userData.ground) o.material.dispose();
+  });
+  t.rt.dispose();
+  if (t.flat) t.flat.geometry.dispose();
+  scene.remove(t.group);
+  tiles.delete(key);
+  tileH.delete(key);
+  const [tx, tz] = key.split('_').map(Number);
+  setMask(tx, tz, 0);
+  shadowState.dirty = true;
+}
+
+let wanted = new Set();
+function updateTiles() {
+  const maxTiles = QUALITIES[quality].tiles;
+  wanted = new Set();
+  if (view.dist < 900) {
+    // 細節半徑跟著縮放走；超出上限時取離視角中心最近的那些
+    const R = clamp(view.dist * 1.3, 130, 520), cx = Math.floor(view.x / TS), cz = Math.floor(view.z / TS), n = Math.ceil(R / TS) + 1;
+    const cand = [];
+    for (let i = -n; i <= n; i++) for (let j = -n; j <= n; j++) {
+      const key = (cx + i) + '_' + (cz + j);
+      if (!tileSet.has(key)) continue;
+      const d = Math.hypot((cx + i + 0.5) * TS - view.x, (cz + j + 0.5) * TS - view.z);
+      if (d < R + TS * 0.7) cand.push([d, key]);
+    }
+    cand.sort((a, b) => a[0] - b[0]);
+    for (const c of cand.slice(0, maxTiles)) wanted.add(c[1]);
+  }
+  for (const key of [...tiles.keys()]) if (!wanted.has(key)) dropTile(key);
+  let slots = 4 - loading.size;
+  for (const key of wanted) {
+    if (slots <= 0) break;
+    if (tiles.has(key) || loading.has(key) || failed.has(key)) continue;
+    loading.add(key);
+    slots--;
+    loadScript(DATA + '/t/' + key + '.js', (ok) => { if (!ok) { loading.delete(key); failed.add(key); } });
+  }
+}
+
+function updateLabels() {
+  const want = new Set();
+  if (view.dist < 320) {
+    const cx = Math.floor(view.x / TS), cz = Math.floor(view.z / TS);
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) { const k = (cx + i) + '_' + (cz + j); if (tiles.has(k)) want.add(k); }
+  }
+  for (const [k, arr] of labels) {
+    if (want.has(k)) continue;
+    for (const m of arr) { m.material.map.dispose(); m.material.dispose(); m.geometry.dispose(); scene.remove(m); }
+    labels.delete(k);
+  }
+  for (const k of want) {
+    if (labels.has(k)) continue;
+    const t = tiles.get(k), [tx, tz] = k.split('_').map(Number), arr = [];
+    for (const n of t.names) {
+      const ax = n[1] * 0.01 + tx * TS, az = n[2] * 0.01 + tz * TS, bx = n[3] * 0.01 + tx * TS, bz = n[4] * 0.01 + tz * TS;
+      let dx = bx - ax, dz = bz - az;
+      if (dx < 0) { dx = -dx; dz = -dz; }
+      const { tex, aspect } = textCanvas(n[0], 56, '#ffffff');
+      tex.anisotropy = 8;
+      const m = new T.Mesh(new T.PlaneGeometry(1.5 * aspect, 1.5), new T.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, depthTest: false }));
+      m.rotation.set(-Math.PI / 2, 0, Math.atan2(-dz, dx));
+      m.position.set((ax + bx) / 2, heightAt((ax + bx) / 2, (az + bz) / 2) + 0.3, (az + bz) / 2);
+      m.renderOrder = 1;
+      scene.add(m);
+      arr.push(m);
+    }
+    labels.set(k, arr);
+  }
+}
+
+// ---------------------------------------------------------------- 介面與輸入
+
+function jumpTo(name) {
+  const q = name.trim();
+  if (!q) return;
+  const all = OV.st.concat(OV.pl);
+  const hit = all.find((s) => s[0] === q) || all.find((s) => s[0].includes(q));
+  if (!hit) { $('search').style.outline = '2px solid #ff8d8d'; setTimeout(() => { $('search').style.outline = ''; }, 900); return; }
+  view.x = hit[1]; view.z = hit[2]; view.dist = 150;
+  view.y = heightAt(view.x, view.z);
+}
+
+function buildUi() {
+  const dl = $('places');
+  for (const s of OV.st.concat(OV.pl)) { const o = document.createElement('option'); o.value = s[0]; dl.appendChild(o); }
+  $('search').addEventListener('change', (e) => { jumpTo(e.target.value); e.target.blur(); });
+  $('search').addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') { jumpTo(e.target.value); e.target.blur(); } });
+  const qs = $('quality');
+  for (const k in QUALITIES) { const o = document.createElement('option'); o.value = k; o.textContent = '畫質：' + QUALITIES[k].label; qs.appendChild(o); }
+  qs.addEventListener('change', () => { applyQuality(qs.value, true); qs.blur(); });
+  $('night').addEventListener('click', () => { setNight(NIGHT.value === 0); $('night').blur(); });
+  canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+  canvas.addEventListener('mousedown', (e) => { mouse.drag = e.button === 0 ? 1 : 2; canvas.classList.add('drag'); e.preventDefault(); if (document.activeElement) document.activeElement.blur(); });
+  window.addEventListener('mouseup', () => { mouse.drag = 0; canvas.classList.remove('drag'); });
+  window.addEventListener('mousemove', (e) => {
+    if (mouse.drag === 2) {
+      view.yaw -= e.movementX * 0.006;
+      view.pitch = clamp(view.pitch + e.movementY * 0.004, 0.12, 1.5);
+    } else if (mouse.drag === 1) {
+      const k = view.dist * 0.0017, c = Math.cos(view.yaw), s = Math.sin(view.yaw);
+      view.x -= (c * e.movementX + s * e.movementY) * k;
+      view.z -= (-s * e.movementX + c * e.movementY) * k;
+    }
+  });
+  canvas.addEventListener('wheel', (e) => { e.preventDefault(); view.dist = clamp(view.dist * (e.deltaY > 0 ? 1.12 : 0.89), 15, MAX_DIST); }, { passive: false });
+  window.addEventListener('keydown', (e) => {
+    if (e.target === $('search')) return;
+    keys.add(e.code);
+    if (e.code === 'KeyN' && !e.repeat) setNight(NIGHT.value === 0);
+  });
+  window.addEventListener('keyup', (e) => keys.delete(e.code));
+  window.addEventListener('blur', () => { keys.clear(); mouse.drag = 0; });
+  window.addEventListener('resize', resize);
+}
+
+let fpsNow = 0;
+function updateStat() {
+  const lat = INDEX.lat0 - view.z / INDEX.kz, lon = INDEX.lon0 + view.x / INDEX.kx;
+  $('stat').textContent = `FPS ${fpsNow}　區塊 ${tiles.size}　海拔 ${Math.round(view.y * 10)} 公尺　${lat.toFixed(4)}, ${lon.toFixed(4)}`;
+}
+
+// ---------------------------------------------------------------- 主迴圈
+
+let tileTimer = 0, labelTimer = 0;
+function frame(dt) {
+  updateCamera(dt);
+  tileTimer -= dt;
+  if (tileTimer <= 0) { tileTimer = 0.15; updateTiles(); }
+  // 每一幀最多建立一個區塊的網格，避免卡頓
+  if (arrived.length) { const a = arrived.shift(); buildTile(a[0], a[1]); }
+  else retexOne();
+  labelTimer -= dt;
+  if (labelTimer <= 0) { labelTimer = 0.3; updateLabels(); }
+  updateSprites();
+  if (ovGroup) {
+    ovGroup.userData.lines.visible = view.dist > 250;
+    if (farLamps) farLamps.visible = NIGHT.value > 0 && view.dist > 300;
+  }
+  renderer.render(scene, camera);
+}
+
+let lastT = 0, fpsFrames = 0, fpsTime = 0, slow = 0, warmup = 4;
+function loop(now) {
+  const raw = (now - lastT) / 1000, dt = Math.min(raw, 0.25);
+  lastT = now;
+  frame(dt);
+  fpsFrames++;
+  fpsTime += raw;
+  if (fpsTime >= 1) {
+    const fps = fpsFrames / fpsTime;
+    fpsNow = Math.round(fps);
+    fpsFrames = 0;
+    fpsTime = 0;
+    updateStat();
+    if (warmup > 0) warmup--;
+    else if (!qualityChosen && !document.hidden && fps < 30 && quality !== 'low' && !loading.size && !arrived.length) {
+      if (++slow >= 3) { slow = 0; warmup = 4; applyQuality(quality === 'high' ? 'med' : 'low', false); }
+    } else slow = 0;
+  }
+  requestAnimationFrame(loop);
+}
+
+function start() {
+  if (!INDEX || !OV) { fail('載入失敗：找不到 ' + DATA + ' 資料夾裡的 index.js 或 overview.js。請先執行 tools/build_tiles.py。'); return; }
+  TS = INDEX.ts;
+  tileSet = new Set(INDEX.tiles);
+  const b = INDEX.bounds;
+  MAX_DIST = Math.max(600, Math.max(b[2] - b[0], b[3] - b[1]) * 1.6);
+  view.x = INDEX.start[0];
+  view.z = INDEX.start[1];
+  const t0 = performance.now();
+  buildOverview();
+  view.y = heightAt(view.x, view.z);
+  buildUi();
+  applyQuality(quality, false);
+  if (params.get('night') === '1') setNight(true);
+  console.log('[MAP] overview built in ' + Math.round(performance.now() - t0) + ' ms, tiles available: ' + tileSet.size + ', terrain: ' + (OV.terrain ? 'yes' : 'no') + ', landmarks: ' + (OV.sp || []).length);
+  if (TEST) {
+    // 自動測試：不啟動繪圖迴圈，由外部控制
+    window.__map = {
+      view, tiles, labels, sprites, INDEX, OV, failed, setNight, heightAt,
+      render: () => frame(0),
+      // 反覆推進直到該載入的區塊都載入並建立完成
+      settle: async () => {
+        for (let i = 0; i < 600; i++) {
+          updateCamera(0);
+          updateTiles();
+          while (arrived.length) { const a = arrived.shift(); buildTile(a[0], a[1]); }
+          let missing = 0;
+          for (const k of wanted) if (!tiles.has(k) && !failed.has(k)) missing++;
+          if (!missing && !loading.size) break;
+          await new Promise((r) => setTimeout(r, 15));
+        }
+        for (let i = 0; i < 100; i++) retexOne();
+        tileTimer = 0; labelTimer = 0;
+        frame(0);
+        return tiles.size;
+      },
+    };
+  } else {
+    requestAnimationFrame((now) => { lastT = now; requestAnimationFrame(loop); });
+  }
+}
+
+loadScript(DATA + '/index.js', () => loadScript(DATA + '/overview.js', start));
+})();

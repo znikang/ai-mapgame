@@ -1,0 +1,8 @@
+# 原始資料很大，不放進版本庫；下載方式見 README
+info/
+*.osm.pbf
+*.osm
+*.geojson
+*.geojson.state
+__pycache__/
+.DS_Store
