@@ -45,15 +45,18 @@ renderer.toneMapping = T.ACESFilmicToneMapping;
 const MAX_TEX = renderer.capabilities.maxTextureSize;
 const QUALITIES = {
   // tex / mid / near：地面貼圖解析度，依區塊離視角中心的遠近分三級
-  high: { label: '高', pr: 2, shadow: 4096, tiles: 80, tex: 1024, mid: 2048, near: 4096, ov: 8192 },
-  med: { label: '中', pr: 1.5, shadow: 2048, tiles: 60, tex: 1024, mid: 2048, near: 2048, ov: 8192 },
-  low: { label: '低', pr: 1, shadow: 0, tiles: 36, tex: 512, mid: 1024, near: 1024, ov: 4096 },
+  // det：離視角中心多近的區塊要加上立體的陽台、雨遮（0 表示不加）
+  high: { label: '高', pr: 2, shadow: 4096, tiles: 80, tex: 1024, mid: 2048, near: 4096, ov: 8192, det: 190 },
+  med: { label: '中', pr: 1.5, shadow: 2048, tiles: 60, tex: 1024, mid: 2048, near: 2048, ov: 8192, det: 130 },
+  low: { label: '低', pr: 1, shadow: 0, tiles: 36, tex: 512, mid: 1024, near: 1024, ov: 4096, det: 0 },
 };
 let quality = 'med', qualityChosen = false;
 try {
   const q = localStorage.getItem('tt_quality');
   if (q && QUALITIES[q]) { quality = q; qualityChosen = true; }
 } catch (e) { /* 無法使用儲存空間時用預設值 */ }
+// 手機、平板沒選過畫質時先用「低」，跑得動再自己往上調
+if (!qualityChosen && window.matchMedia && window.matchMedia('(pointer: coarse)').matches) quality = 'low';
 
 const scene = new T.Scene();
 const DAY = { sky: col(0.76, 0.85, 0.93), top: col(0.2, 0.43, 0.8), sea: col(0.2, 0.44, 0.6) };
@@ -350,7 +353,8 @@ float band(float x, float a, float b) { return step(a, x) * step(x, b); }
             g = mix(g, vec3(0.06, 0.12, 0.2), step(r, 0.25));
             c = mix(c, base * 1.25 + 0.02, w);
             c = mix(c, g, inner);
-            float balcony = step(h1(bi + seed * 2.0), 0.45) * step(fy, 0.3) * band(bx, 0.05, 0.95);
+            // 哪些開間有陽台用整數算，近看時立體的陽台（facade()）用同一條規則，位置才會對上
+            float balcony = step(mod(bi * 7.0 + floor(seed + 0.5) * 13.0, 11.0), 4.5) * step(fy, 0.3) * band(bx, 0.05, 0.95);
             c = mix(c, base * 0.68, balcony);
             c = mix(c, base * 0.82, step(fy, 0.045) * 0.7);
             win = inner * (1.0 - balcony);
@@ -456,10 +460,12 @@ function walls(geo, q, s, y0, y1, colr) {
 }
 
 // 把輪廓的轉角修圓：每個夠明顯的轉角用一小段曲線取代尖角，法線沿曲線平滑過渡，
-// 所以打光時看起來是圓的，輪廓線也真的是圓的。R 是圓角大小的上限（場景單位）。
-// 回傳 { q: 新輪廓 [x,z,...], ni / no: 每個點「進來那段」與「出去那段」用的法線 }
-function roundOutline(q, s, R) {
-  const n = q.length >> 1, out = [], ni = [], no = [];
+// 所以打光時看起來是圓的，輪廓線也真的是圓的。R 是圓角大小的上限（場景單位）；
+// skip[i] 為真的轉角保持原樣（跟鄰棟貼在一起的轉角不修，連棟的街面才不會出現一個個缺口）。
+// 回傳 { q: 新輪廓 [x,z,...], ni / no: 每個點「進來那段」與「出去那段」用的法線,
+//        cc / mi / tt: 每個點所屬的原始轉角、該轉角往內縮的方向、圓角切線長（給 insetOutline 用） }
+function roundOutline(q, s, R, skip) {
+  const n = q.length >> 1, out = [], ni = [], no = [], cc = [], mi = [], tt = [];
   const enx = new Array(n), enz = new Array(n), len = new Array(n);
   for (let i = 0; i < n; i++) {
     const j = (i + 1) % n, ex = q[j * 2] - q[i * 2], ez = q[j * 2 + 1] - q[i * 2 + 1], L = Math.hypot(ex, ez) || 1e-9;
@@ -469,10 +475,12 @@ function roundOutline(q, s, R) {
     const p = (i + n - 1) % n, bx = q[i * 2], bz = q[i * 2 + 1];
     // 兩條邊的方向可由法線轉回來；夾角用法線的內積算
     const dot = Math.max(-1, Math.min(1, enx[p] * enx[i] + enz[p] * enz[i])), theta = Math.acos(dot);
+    const mk = 1 / Math.max(1 + dot, 0.25), mx = (enx[p] + enx[i]) * mk, mz = (enz[p] + enz[i]) * mk;
     let t = 0;
-    if (R > 0 && theta > 0.35 && theta < 2.6) t = Math.min(R * Math.tan(theta / 2), 0.45 * Math.min(len[p], len[i]));
+    if (R > 0 && !(skip && skip[i]) && theta > 0.35 && theta < 2.6) t = Math.min(R * Math.tan(theta / 2), 0.5 * Math.min(len[p], len[i]));
     if (t < 0.025) {
       out.push(bx, bz); ni.push(enx[p], enz[p]); no.push(enx[i], enz[i]);
+      cc.push(bx, bz); mi.push(mx, mz); tt.push(0);
       continue;
     }
     const ax = q[p * 2], az = q[p * 2 + 1], c = (i + 1) % n, cx = q[c * 2], cz = q[c * 2 + 1];
@@ -485,24 +493,63 @@ function roundOutline(q, s, R) {
       nx /= L; nz /= L;
       out.push(w0 * p1x + w1 * bx + w2 * p2x, w0 * p1z + w1 * bz + w2 * p2z);
       ni.push(nx, nz); no.push(nx, nz);
+      cc.push(bx, bz); mi.push(mx, mz); tt.push(t);
     }
   }
-  return { q: out, ni, no };
+  return { q: out, ni, no, cc, mi, tt };
 }
 
-// 用 roundOutline 的結果蓋一圈牆
+// 把 roundOutline 的輪廓往內縮 b，點數不變（給屋頂邊緣的倒角用）。
+// 圓角比 b 大得多的地方沿法線內縮；尖角與很小的圓角改成整個收到同一點，避免內縮後打結。
+function insetOutline(o, b) {
+  const n = o.q.length >> 1, out = new Array(n * 2);
+  for (let i = 0; i < n; i++) {
+    if (o.tt[i] < 1.5 * b) { out[i * 2] = o.cc[i * 2] - o.mi[i * 2] * b; out[i * 2 + 1] = o.cc[i * 2 + 1] - o.mi[i * 2 + 1] * b; }
+    else { out[i * 2] = o.q[i * 2] - o.ni[i * 2] * b; out[i * 2 + 1] = o.q[i * 2 + 1] - o.ni[i * 2 + 1] * b; }
+  }
+  return out;
+}
+
+// 用 roundOutline 的結果蓋一圈牆。回傳每一段牆頂兩個頂點的編號，給 chamfer 接著用
 function wallsN(geo, o, s, y0, y1, colr) {
-  const q = o.q, cnt = q.length >> 1;
+  const q = o.q, cnt = q.length >> 1, tops = new Int32Array(cnt * 2).fill(-1);
   for (let i = 0; i < cnt; i++) {
     const j = (i + 1) % cnt, ax = q[i * 2], az = q[i * 2 + 1], bx = q[j * 2], bz = q[j * 2 + 1];
     if (Math.abs(bx - ax) + Math.abs(bz - az) < 0.0005) continue;
     const a = geo.v(ax, y0, az, o.no[i * 2], 0, o.no[i * 2 + 1], colr), b = geo.v(bx, y0, bz, o.ni[j * 2], 0, o.ni[j * 2 + 1], colr);
     const d = geo.v(bx, y1, bz, o.ni[j * 2], 0, o.ni[j * 2 + 1], colr), e = geo.v(ax, y1, az, o.no[i * 2], 0, o.no[i * 2 + 1], colr);
     if (s < 0) { geo.tri(a, b, d); geo.tri(a, d, e); } else { geo.tri(a, d, b); geo.tri(a, e, d); }
+    tops[i * 2] = e; tops[i * 2 + 1] = d;
+  }
+  return tops;
+}
+
+// 牆頂到屋面之間的倒角：下緣直接沿用牆頂的頂點（法線水平），上緣是往內縮的一圈（法線朝上），
+// 中間由打光內插，所以看起來是一道圓邊而不是一條銳利的折線。每個輪廓點只多一個頂點。
+function chamfer(geo, tops, inn, s, y1, colr) {
+  const cnt = inn.length >> 1, up = new Int32Array(cnt);
+  for (let i = 0; i < cnt; i++) up[i] = geo.v(inn[i * 2], y1, inn[i * 2 + 1], 0, 1, 0, colr);
+  for (let i = 0; i < cnt; i++) {
+    const a = tops[i * 2], b = tops[i * 2 + 1], j = (i + 1) % cnt;
+    if (a < 0) continue;
+    if (s < 0) { geo.tri(a, b, up[j]); geo.tri(a, up[j], up[i]); } else { geo.tri(a, up[j], b); geo.tri(a, up[i], up[j]); }
   }
 }
 
+// 去掉連續重複的點（內縮後收到同一點的轉角），屋面才能正常切三角形
+function dedupe(q) {
+  const out = [];
+  for (let i = 0; i < q.length; i += 2) {
+    const k = out.length;
+    if (k && Math.abs(out[k - 2] - q[i]) + Math.abs(out[k - 1] - q[i + 1]) < 1e-4) continue;
+    out.push(q[i], q[i + 1]);
+  }
+  while (out.length >= 4 && Math.abs(out[0] - out[out.length - 2]) + Math.abs(out[1] - out[out.length - 1]) < 1e-4) out.length -= 2;
+  return out;
+}
+
 function flatRoof(geo, q, y, colr) {
+  if (q.length < 6) return;
   const pts = [];
   for (let i = 0; i < q.length; i += 2) pts.push(new T.Vector2(q[i], q[i + 1]));
   let faces = [];
@@ -552,18 +599,123 @@ function scaled(q, cx, cz, k) {
   return out;
 }
 
-// hf(x, z) 回傳地面高度：牆從最低點蓋起，樓層以平均地面高度為準
-function addBuilding(geo, h, c, p, sc, ox, oz, hf) {
+// 四邊形：a b c d 依序繞一圈，(nx, ny, nz) 是大致的朝向，用來決定正反面
+function quadN(geo, a, b, c, d, nx, ny, nz, colr) {
+  const fx = (b[1] - a[1]) * (c[2] - a[2]) - (b[2] - a[2]) * (c[1] - a[1]);
+  const fy = (b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2]);
+  const fz = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+  const i0 = geo.v(a[0], a[1], a[2], nx, ny, nz, colr), i1 = geo.v(b[0], b[1], b[2], nx, ny, nz, colr);
+  const i2 = geo.v(c[0], c[1], c[2], nx, ny, nz, colr), i3 = geo.v(d[0], d[1], d[2], nx, ny, nz, colr);
+  if (fx * nx + fy * ny + fz * nz < 0) { geo.tri(i0, i2, i1); geo.tri(i0, i3, i2); } else { geo.tri(i0, i1, i2); geo.tri(i0, i2, i3); }
+}
+
+const lite = (c, k) => [Math.min(255, c[0] * k) | 0, Math.min(255, c[1] * k) | 0, Math.min(255, c[2] * k) | 0];
+const AWNING = [c8(0.6, 0.15, 0.13), c8(0.15, 0.36, 0.28), c8(0.18, 0.3, 0.5), c8(0.8, 0.68, 0.4), c8(0.74, 0.74, 0.7), c8(0.78, 0.42, 0.14)];
+const FLOOR = 0.32, BAY = 0.3;       // 跟立面著色器裡的樓高、公寓開間寬一致
+
+// 一個區塊裡「這個點有沒有落在別棟建築裡」的查詢，用來判斷哪些牆是跟鄰棟貼在一起的
+function blockIndex(polys) {
+  const C = 2, N = Math.ceil(TS / C), cells = new Array(N * N), bb = new Array(polys.length);
+  const cl = (v) => Math.max(0, Math.min(N - 1, Math.floor(v / C)));
+  polys.forEach((q, k) => {
+    let x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9;
+    for (let i = 0; i < q.length; i += 2) { x0 = Math.min(x0, q[i]); x1 = Math.max(x1, q[i]); z0 = Math.min(z0, q[i + 1]); z1 = Math.max(z1, q[i + 1]); }
+    bb[k] = [x0, z0, x1, z1];
+    for (let j = cl(z0); j <= cl(z1); j++) for (let i = cl(x0); i <= cl(x1); i++) (cells[j * N + i] || (cells[j * N + i] = [])).push(k);
+  });
+  return (x, z, self) => {
+    const list = cells[cl(z) * N + cl(x)];
+    if (!list) return false;
+    for (const k of list) {
+      if (k === self) continue;
+      const b = bb[k];
+      if (x < b[0] || x > b[2] || z < b[1] || z > b[3]) continue;
+      if (inPoly(x, z, polys[k])) return true;
+    }
+    return false;
+  };
+}
+
+// 立體的立面細節：真的凸出牆面的陽台、窗上的雨遮、一樓店面的遮雨棚、學校的走廊。
+// 位置跟著色器畫的窗格對齊（同樣的 u 座標、樓高與開間），所以陽台會剛好在窗戶下方。
+// 只給離視角近的區塊用（見 detailStep），遠處仍然只用畫的。
+// o：roundOutline 的輪廓；vLo ~ vHi：這一段牆相對於地面 g0 的高度範圍；blocked：鄰棟查詢
+function facade(det, o, s, g0, vLo, vHi, style, seed, wall, blocked, OX, OZ, ground) {
+  const q = o.q, cnt = q.length >> 1;
+  det.seed = seed; det.style = 7; det.base = g0; det.top = 1e6;
+  const f0 = Math.max(1, Math.ceil(vLo / FLOOR - 1e-6)), f1 = Math.floor(vHi / FLOOR + 1e-6) - 1;   // 可以放東西的樓層
+  const canopy = ground && style <= 2 && vHi >= FLOOR && (seed * 5) % 8 < 5;
+  if (f1 < f0 && !canopy) return;
+  const front = lite(wall, 1.1), floorC = lite(wall, 0.45), eave = lite(wall, 1.18), awn = AWNING[seed % AWNING.length];
+  for (let i = 0; i < cnt; i++) {
+    const j = (i + 1) % cnt, ax = q[i * 2], az = q[i * 2 + 1], ex = q[j * 2] - ax, ez = q[j * 2 + 1] - az, L = Math.hypot(ex, ez);
+    if (L < 0.34) continue;
+    const nx = ez / L * s, nz = -ex / L * s;
+    // 只處理平直的牆面（圓角上的小段不放）
+    if (o.no[i * 2] * nx + o.no[i * 2 + 1] * nz < 0.995 || o.ni[j * 2] * nx + o.ni[j * 2 + 1] * nz < 0.995) continue;
+    if (blocked) {
+      let hit = false;
+      for (let k = 1; k <= 3 && !hit; k++) hit = blocked(ax + ex * k / 4 + nx * 0.06, az + ez * k / 4 + nz * 0.06);
+      if (hit) continue;                                  // 貼著鄰棟的牆
+    }
+    // 著色器的橫向座標：u = dot(世界座標, 牆面切線) + seed * 0.37
+    const uA = (ax + OX) * nz - (az + OZ) * nx + seed * 0.37, du = ((ax + ex + OX) * nz - (az + ez + OZ) * nx + seed * 0.37) - uA;
+    const dx = ex / du, dz = ez / du, lo = Math.min(uA, uA + du) + 0.03, hi = Math.max(uA, uA + du) - 0.03;
+    const P = (u, out, y) => [ax + (u - uA) * dx + nx * out, y, az + (u - uA) * dz + nz * out];
+    const box = (u0, u1, y0, y1, dep, cf, ct) => {
+      quadN(det, P(u0, dep, y0), P(u1, dep, y0), P(u1, dep, y1), P(u0, dep, y1), nx, 0, nz, cf);
+      quadN(det, P(u0, 0, y1), P(u1, 0, y1), P(u1, dep, y1), P(u0, dep, y1), 0, 1, 0, ct);
+      quadN(det, P(u0, 0, y0), P(u0, dep, y0), P(u0, dep, y1), P(u0, 0, y1), -dx, 0, -dz, cf);
+      quadN(det, P(u1, 0, y0), P(u1, dep, y0), P(u1, dep, y1), P(u1, 0, y1), dx, 0, dz, cf);
+    };
+    if (canopy) {
+      // 一樓店面的遮雨棚：斜斜一片，前緣垂下一小段，招牌還露在上方
+      const ya = g0 + FLOOR * 0.75, yb = g0 + FLOOR * 0.64, d = 0.11;
+      quadN(det, P(lo, 0, ya), P(hi, 0, ya), P(hi, d, yb), P(lo, d, yb), nx * 0.3, 0.95, nz * 0.3, awn);
+      quadN(det, P(lo, d, yb), P(hi, d, yb), P(hi, d, yb - 0.025), P(lo, d, yb - 0.025), nx, 0, nz, lite(awn, 0.8));
+    }
+    if (f1 < f0) continue;
+    if (style <= 1) {
+      // 公寓：相鄰的同類開間併成一段，少畫很多面
+      const b0 = Math.floor(lo / BAY), b1 = Math.floor(hi / BAY);
+      let kind = 0, from = 0;
+      for (let bi = b0; bi <= b1 + 1; bi++) {
+        let k = 0;
+        if (bi <= b1 && bi * BAY + 0.015 >= lo && (bi + 1) * BAY - 0.015 <= hi) k = (((bi * 7 + seed * 13) % 11) + 11) % 11 < 5 ? 1 : 2;
+        if (k === kind) continue;
+        if (kind) {
+          for (let fl = f0; fl <= f1; fl++) {
+            const y = g0 + fl * FLOOR;
+            if (kind === 1) box(from * BAY + 0.015, bi * BAY - 0.015, y - 0.012, y + FLOOR * 0.3, 0.09, front, floorC);                 // 陽台
+            else {                                                                                                                  // 窗上的雨遮
+              const u0 = from * BAY + 0.03, u1 = bi * BAY - 0.03, ye = y + FLOOR * 0.8;
+              quadN(det, P(u0, 0, ye), P(u1, 0, ye), P(u1, 0.05, ye - 0.014), P(u0, 0.05, ye - 0.014), nx * 0.25, 0.97, nz * 0.25, eave);
+            }
+          }
+        }
+        kind = k; from = bi;
+      }
+    } else if (style === 5) {
+      // 學校與公共建築：每層一道連續的走廊女兒牆
+      for (let fl = f0; fl <= f1; fl++) box(lo, hi, g0 + fl * FLOOR - 0.008, g0 + fl * FLOOR + FLOOR * 0.14, 0.05, front, lite(wall, 0.8));
+    }
+  }
+}
+
+// hf(x, z) 回傳地面高度：牆從最低點蓋起，樓層以平均地面高度為準。
+// ctx（可省略）：{ self, blocked(x, z, self) } 提供鄰棟查詢；再加上 { det, OX, OZ } 時
+// 不蓋建築本體，只把立體的立面細節加進 det。
+function addBuilding(geo, h, c, p, sc, ox, oz, hf, ctx) {
   const cnt = p.length >> 1;
   let q = new Array(cnt * 2);
-  let sa = 0, cx = 0, cz = 0;
+  let sa = 0, cx = 0, cz = 0, perim = 0;
   for (let i = 0; i < cnt; i++) { q[i * 2] = p[i * 2] * sc + ox; q[i * 2 + 1] = p[i * 2 + 1] * sc + oz; cx += q[i * 2]; cz += q[i * 2 + 1]; }
   cx /= cnt; cz /= cnt;
   let gmin = 1e9, g0 = 0;
   for (let i = 0; i < cnt; i++) { const gh = hf ? hf(q[i * 2], q[i * 2 + 1]) : 0; g0 += gh; if (gh < gmin) gmin = gh; }
   g0 /= cnt;
   const Y = g0 + h;                                    // 屋頂面的高度
-  for (let i = 0; i < cnt; i++) { const j = (i + 1) % cnt; sa += q[i * 2] * q[j * 2 + 1] - q[j * 2] * q[i * 2 + 1]; }
+  for (let i = 0; i < cnt; i++) { const j = (i + 1) % cnt; sa += q[i * 2] * q[j * 2 + 1] - q[j * 2] * q[i * 2 + 1]; perim += Math.hypot(q[j * 2] - q[i * 2], q[j * 2 + 1] - q[i * 2 + 1]); }
   const s = sa < 0 ? -1 : 1, area = Math.abs(sa) * 50, seed = c & 63, cls = c >> 6;   // area 單位：平方公尺
   const rnd = (k) => ((seed * 37 + k * 101) % 64) / 64;
   // 立面樣式：有用途分類就照分類，沒有就從高度與面積猜
@@ -574,62 +726,90 @@ function addBuilding(geo, h, c, p, sc, ox, oz, hf) {
   else if (cls === 2 || (cls === 0 && h > 4.5 && (seed & 1))) { style = 2; wall = OFFICE[seed % 4]; }
   else if (cls === 5 || cls === 6) { style = 5; wall = CIVIC[seed % 3]; }
   else { style = cls === 1 ? 1 : 0; wall = WALLS[seed % 9 + ((seed >> 2) % 5) * 9]; }
-  const parapet = (style <= 2 || style === 5) && h > 0.5 ? 0.1 : 0;
   const templeRoof = style === 4 && cnt === 4 && area < 3000;
   const houseRoof = cnt === 4 && h <= 1.0 && area < 260 && style <= 1 && rnd(1) < 0.75;
-  // 圓角大小：商辦大樓最明顯，其中一部分接近圓潤的方柱；公寓只是把尖角收掉
+  const flat = !templeRoof && !houseRoof;
+  const parapet = flat && (style <= 2 || style === 5) && h > 0.5 ? 0.1 : 0;
+  const Yt = Y + parapet;                              // 牆頂（平屋頂的屋面也在這個高度）
+  // 圓角大小：整體偏圓潤、帶點卡通感。商辦大樓最明顯，其中一部分接近圓潤的方柱
   let R = 0;
-  if (!templeRoof && !houseRoof && style !== 7 && style !== 4) {
-    R = style === 2 ? ((seed % 3 === 0 && cnt === 4) ? 9 : 0.3 + rnd(7) * 0.3) : style === 5 ? 0.22 : style === 3 ? 0.1 : 0.14;
+  if (flat && style !== 7 && style !== 4) {
+    R = style === 2 ? ((seed % 3 === 0 && cnt === 4) ? 9 : 0.6 + rnd(7) * 0.5) : style === 5 ? 0.45 : style === 3 ? 0.25 : 0.32;
   }
-  let qT = q, top = roundOutline(q, s, R);
-  geo.seed = seed; geo.style = style; geo.base = g0;
-  // 高樓上段內縮一圈，天際線才不會是一根根直筒
-  let stepped = false;
-  if (h >= 4.5 && area >= 600 && cnt <= 8 && style <= 2) {
-    const q2 = scaled(q, cx, cz, 0.8);
-    stepped = true;
-    for (let i = 0; i < q2.length; i += 2) if (!inPoly(q2[i], q2[i + 1], q)) { stepped = false; break; }
-    if (stepped) {
-      const Y1 = g0 + h * (0.6 + rnd(8) * 0.15);
-      geo.top = 1e6;
-      wallsN(geo, top, s, gmin - 0.1, Y1, wall);
-      geo.style = 7;
-      flatRoof(geo, top.q, Y1, style === 2 ? CROWN : roofCol);
-      geo.style = style;
-      qT = q2;
-      top = roundOutline(q2, s, R * 0.8);
-      geo.top = Y + parapet;
-      wallsN(geo, top, s, Y1, Y + parapet, wall);
+  // 跟鄰棟貼在一起的轉角不修圓：在轉角兩側的牆外各取一點，落在別棟裡就表示那面牆是共用的
+  let skip = null;
+  const blocked = ctx && ctx.blocked ? (x, z) => ctx.blocked(x, z, ctx.self) : null;
+  if (blocked && R > 0) {
+    skip = new Array(cnt);
+    for (let i = 0; i < cnt; i++) {
+      const a = (i + cnt - 1) % cnt, b2 = (i + 1) % cnt, bx = q[i * 2], bz = q[i * 2 + 1];
+      let hit = false;
+      for (const o of [a, b2]) {
+        const dx = q[o * 2] - bx, dz = q[o * 2 + 1] - bz, L = Math.hypot(dx, dz) || 1e-9, back = Math.min(0.12, L / 3);
+        // 這條邊的外法線：邊的方向是 a→i 或 i→b2
+        const ex = o === a ? -dx : dx, ez = o === a ? -dz : dz;
+        if (blocked(bx + dx / L * back + ez / L * s * 0.04, bz + dz / L * back - ex / L * s * 0.04)) { hit = true; break; }
+      }
+      skip[i] = hit;
     }
   }
-  if (!stepped) { geo.top = Y + parapet; wallsN(geo, top, s, gmin - 0.1, Y + parapet, wall); }
+  // 屋頂邊緣倒角的大小：小房子、窄房子自動縮小
+  let bev = flat && style !== 7 ? Math.min(style === 2 ? 0.1 : 0.07, 0.35 * Math.abs(sa) / 2 / Math.max(perim, 1e-6), h * 0.25) : 0;
+  if (bev < 0.012) bev = 0;
+  // 高樓上段內縮一圈，天際線才不會是一根根直筒
+  const tiers = [{ o: roundOutline(q, s, R, skip), y0: gmin - 0.1, y1: Yt, bev, q }];
+  if (h >= 4.5 && area >= 600 && cnt <= 8 && style <= 2) {
+    const q2 = scaled(q, cx, cz, 0.8);
+    let ok = true;
+    for (let i = 0; i < q2.length; i += 2) if (!inPoly(q2[i], q2[i + 1], q)) { ok = false; break; }
+    if (ok) {
+      tiers[0].y1 = g0 + h * (0.6 + rnd(8) * 0.15);
+      tiers.push({ o: roundOutline(q2, s, R * 0.8), y0: tiers[0].y1, y1: Yt, bev: bev * 0.8, q: q2 });
+    }
+  }
+  const last = tiers.length - 1;
+  if (ctx && ctx.det) {
+    if (style <= 2 || style === 5) {
+      tiers.forEach((t, k) => facade(ctx.det, t.o, s, g0, k ? t.y0 - g0 : 0, t.y1 - g0 - 0.1, style, seed, wall, k ? null : blocked, ctx.OX, ctx.OZ, k === 0));
+    }
+    return;
+  }
+  geo.seed = seed; geo.base = g0;
+  const capCol = lite(wall, 1.12);
+  tiers.forEach((t, k) => {
+    geo.style = style;
+    geo.top = t.y1;                                    // 著色器把牆頂往下 1 公尺畫成收邊，倒角的下半也落在這一段
+    const tops = wallsN(geo, t.o, s, t.y0, t.y1 - t.bev, wall);
+    let rim = t.o.q;
+    if (t.bev > 0) { rim = insetOutline(t.o, t.bev); chamfer(geo, tops, rim, s, t.y1, capCol); rim = dedupe(rim); }
+    geo.style = 7;                                     // 屋面不畫窗
+    if (flat) flatRoof(geo, rim, t.y1, style === 2 ? CROWN : roofCol);
+  });
   // 屋頂以上的東西一律不畫窗
   geo.style = 7;
   if (templeRoof) {
     gable(geo, scaled(q, cx, cz, 1.12), Y, 0.2 + Math.sqrt(area) * 0.012, TEMPLE_ROOF, TEMPLE_WALL);   // 廟：出簷的橘色大屋頂
   } else if (houseRoof) {
-    gable(geo, q, Y, 0.16 + rnd(2) * 0.12, TILE_ROOF[seed % 3], wall);                                // 透天與老房子：斜屋頂
+    gable(geo, scaled(q, cx, cz, 1.05), Y, 0.16 + rnd(2) * 0.12, TILE_ROOF[seed % 3], wall);          // 透天與老房子：斜屋頂，稍微出簷
   } else {
-    flatRoof(geo, top.q, Y, style === 2 ? CROWN : roofCol);
-    q = qT;                                              // 屋頂上的東西以最上層的輪廓為準
+    q = tiers[last].q;                                   // 屋頂上的東西以最上層的輪廓為準
     if (area >= 70 && cnt <= 14 && inPoly(cx, cz, q)) {
       if (style <= 1 && h >= 0.9 && h <= 2.4 && rnd(3) < 0.42) {
         // 頂樓加蓋的鐵皮屋：台灣公寓屋頂最常見的東西
-        const r2 = scaled(q, cx, cz, 0.8);
+        const r2 = scaled(q, cx, cz, 0.78);
         let ok = true;
         for (let i = 0; i < r2.length; i += 2) if (!inPoly(r2[i], r2[i + 1], q)) { ok = false; break; }
         if (ok) {
           const mc = METAL[seed % 5];
-          walls(geo, r2, s, Y, Y + 0.2, c8(0.8, 0.79, 0.74));
-          if (cnt === 4) gable(geo, r2, Y + 0.2, 0.09, mc, mc); else flatRoof(geo, r2, Y + 0.2, mc);
+          walls(geo, r2, s, Yt, Yt + 0.2, c8(0.8, 0.79, 0.74));
+          if (cnt === 4) gable(geo, r2, Yt + 0.2, 0.09, mc, mc); else flatRoof(geo, r2, Yt + 0.2, mc);
         }
       } else if (style <= 2 || style === 5) {
         // 樓梯間與水塔
         const bx = cx + (rnd(4) - 0.5) * 0.3, bz = cz + (rnd(5) - 0.5) * 0.3;
         if (inPoly(bx - 0.2, bz - 0.2, q) && inPoly(bx + 0.2, bz + 0.2, q) && inPoly(bx - 0.2, bz + 0.2, q) && inPoly(bx + 0.2, bz - 0.2, q)) {
-          boxAt(geo, bx, bz, Y, 0.34, 0.3, 0.3, CONCRETE);
-          if (style <= 1) boxAt(geo, bx, bz, Y + 0.3, 0.13, 0.14, 0.13, TANK);
+          boxAt(geo, bx, bz, Yt, 0.34, 0.3, 0.3, CONCRETE);
+          if (style <= 1) boxAt(geo, bx, bz, Yt + 0.3, 0.13, 0.14, 0.13, TANK);
         }
       }
       if (h >= 3.8 && area >= 350) {
@@ -638,9 +818,9 @@ function addBuilding(geo, h, c, p, sc, ox, oz, hf) {
         let ok = true;
         for (let i = 0; i < r3.length; i += 2) if (!inPoly(r3[i], r3[i + 1], q)) { ok = false; break; }
         if (ok) {
-          walls(geo, r3, s, Y, Y + 0.45, CROWN);
-          flatRoof(geo, r3, Y + 0.45, CROWN);
-          if (h >= 8) boxAt(geo, cx, cz, Y + 0.45, 0.05, 0.9 + rnd(6), 0.05, TANK);
+          walls(geo, r3, s, Yt, Yt + 0.45, CROWN);
+          flatRoof(geo, r3, Yt + 0.45, CROWN);
+          if (h >= 8) boxAt(geo, cx, cz, Yt + 0.45, 0.05, 0.9 + rnd(6), 0.05, TANK);
         }
       }
     }
@@ -1339,8 +1519,11 @@ function buildTile(key, d) {
 
   // 4. 建築
   if (d.b.length) {
-    const bg = new Geo(d.b.length * 60, true);
-    for (const b of d.b) addBuilding(bg, b[0] * sc, b[1], b[2], sc, 0, 0, hf);
+    const bg = new Geo(d.b.length * 90, true);
+    const blk = blockIndex(d.b.map((b) => b[2].map((v) => v * sc)));
+    const ctx = { self: 0, blocked: blk };
+    d.b.forEach((b, i) => { ctx.self = i; addBuilding(bg, b[0] * sc, b[1], b[2], sc, 0, 0, hf, ctx); });
+    entry.b = d.b; entry.blk = blk; entry.hf = hf;
     const bm = bg.mesh(buildingMat);
     if (bm) { bm.castShadow = true; bm.receiveShadow = true; group.add(bm); }
   }
@@ -1380,6 +1563,30 @@ function buildTile(key, d) {
   tiles.set(key, entry);
   setMask(tx, tz, 255);
   shadowState.dirty = true;
+}
+
+// 立體的陽台、雨遮只給離視角近的區塊：拉近時一幀補一塊，拉遠或走遠就拿掉。
+// 回傳這一幀有沒有做事（有的話就不再重烤地面貼圖，避免同一幀做兩件重的事）。
+function detailStep() {
+  const Q = QUALITIES[quality], on = Q.det > 0 && view.dist < 210;
+  let best = null, bd = 1e9;
+  for (const t of tiles.values()) {
+    const d = Math.hypot(t.x - view.x, t.z - view.z);
+    if (t.det) {
+      if (!Q.det || view.dist > 250 || d > Q.det + 40) {
+        if (t.det.isMesh) { t.group.remove(t.det); t.det.geometry.dispose(); }
+        t.det = null;
+      }
+    } else if (on && t.b && d < Q.det && d < bd) { bd = d; best = t; }
+  }
+  if (!best) return false;
+  const det = new Geo(8192, true), ctx = { self: 0, blocked: best.blk, det, OX: best.ox, OZ: best.oz };
+  best.b.forEach((b, i) => { ctx.self = i; addBuilding(null, b[0] * 0.01, b[1], b[2], 0.01, 0, 0, best.hf, ctx); });
+  const m = det.mesh(buildingMat);
+  if (m) { m.receiveShadow = true; best.group.add(m); }
+  best.det = m || true;
+  best.detVerts = det.n;
+  return true;
 }
 
 function setMask(tx, tz, v) {
@@ -1500,6 +1707,42 @@ function buildUi() {
       view.z -= (-s * e.movementX + c * e.movementY) * k;
     }
   });
+  // 觸控：單指拖曳平移；雙指捏合縮放、扭轉旋轉、兩指一起上下滑調整俯仰
+  const touch = { n: 0, x: 0, y: 0, d: 0, a: 0 };
+  const readTouch = (e) => {
+    const t = e.touches;
+    touch.n = t.length;
+    if (t.length === 1) { touch.x = t[0].clientX; touch.y = t[0].clientY; }
+    else if (t.length >= 2) {
+      const dx = t[1].clientX - t[0].clientX, dy = t[1].clientY - t[0].clientY;
+      touch.x = (t[0].clientX + t[1].clientX) / 2; touch.y = (t[0].clientY + t[1].clientY) / 2;
+      touch.d = Math.hypot(dx, dy) || 1; touch.a = Math.atan2(dy, dx);
+    }
+  };
+  const pan = (mx, my) => {
+    const k = view.dist * 0.0017, c = Math.cos(view.yaw), s = Math.sin(view.yaw);
+    view.x -= (c * mx + s * my) * k;
+    view.z -= (-s * mx + c * my) * k;
+  };
+  canvas.addEventListener('touchstart', (e) => { e.preventDefault(); if (document.activeElement) document.activeElement.blur(); readTouch(e); }, { passive: false });
+  canvas.addEventListener('touchmove', (e) => {
+    e.preventDefault();
+    const px = touch.x, py = touch.y, pd = touch.d, pa = touch.a, pn = touch.n;
+    readTouch(e);
+    if (pn !== touch.n) return;                          // 手指數目剛變，這一次只記位置，避免畫面跳動
+    if (touch.n === 1) pan(touch.x - px, touch.y - py);
+    else if (touch.n >= 2) {
+      view.dist = clamp(view.dist * pd / touch.d, 15, MAX_DIST);
+      let da = touch.a - pa;
+      if (da > Math.PI) da -= 2 * Math.PI; else if (da < -Math.PI) da += 2 * Math.PI;
+      view.yaw -= da;
+      view.pitch = clamp(view.pitch + (touch.y - py) * 0.005, 0.12, 1.5);
+    }
+  }, { passive: false });
+  const endTouch = (e) => { e.preventDefault(); readTouch(e); };
+  canvas.addEventListener('touchend', endTouch, { passive: false });
+  canvas.addEventListener('touchcancel', endTouch, { passive: false });
+  if (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) $('help').textContent = '單指拖曳：平移　雙指捏合：縮放　雙指扭轉：旋轉　雙指上下滑：俯仰';
   canvas.addEventListener('wheel', (e) => { e.preventDefault(); view.dist = clamp(view.dist * (e.deltaY > 0 ? 1.12 : 0.89), 15, MAX_DIST); }, { passive: false });
   window.addEventListener('keydown', (e) => {
     if (e.target === $('search')) return;
@@ -1526,7 +1769,7 @@ function frame(dt) {
   if (tileTimer <= 0) { tileTimer = 0.15; updateTiles(); }
   // 每一幀最多建立一個區塊的網格，避免卡頓
   if (arrived.length) { const a = arrived.shift(); buildTile(a[0], a[1]); }
-  else retexOne();
+  else if (!detailStep()) retexOne();
   labelTimer -= dt;
   if (labelTimer <= 0) { labelTimer = 0.3; updateLabels(); }
   updateSprites();
@@ -1590,6 +1833,7 @@ function start() {
           await new Promise((r) => setTimeout(r, 15));
         }
         for (let i = 0; i < 100; i++) retexOne();
+        for (let i = 0; i < 100 && detailStep(); i++);
         tileTimer = 0; labelTimer = 0;
         frame(0);
         return tiles.size;
