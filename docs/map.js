@@ -602,9 +602,11 @@ function addDanjiangBridge() {
 // ---- 其他有專屬造型的橋 ----
 // 橋面本身用資料裡的高架道路；這裡只補上讓人一眼認得出來的結構（拱、橋塔、鋼索）。
 // a / b：橋面中心線的兩端（取自資料），lev：資料裡的層數（決定橋面高度），hw：結構離中心線多遠
+// lean：兩道拱肋往中間靠攏的程度（0 是直立的兩片，越大越像提籃）
 const BRIDGES = [
   { name: '關渡大橋', kind: 'arch', a: [-1417.7, -1402.5], b: [-1462.9, -1374.0], lev: 2, hw: 0.85, arches: [0.3, 0.4, 0.3], rise: 0.2, col: [0.72, 0.1, 0.08] },
   { name: '麥帥二橋', kind: 'arch', a: [-272.5, -665.1], b: [-300.6, -606.7], lev: 3, hw: 0.6, arches: [1], rise: 0.17, col: [0.74, 0.12, 0.1] },
+  { name: '中正橋', kind: 'arch', a: [-851.8, -198.0], b: [-852.0, -229.0], lev: 2, hw: 1.45, arches: [1], rise: 0.24, lean: 0.6, col: [0.93, 0.94, 0.95] },
   { name: '大直橋', kind: 'stay', a: [-562.5, -807.4], b: [-561.4, -876.5], lev: 2, hw: 0.8, col: [0.92, 0.93, 0.94] },
   { name: '碧潭吊橋', kind: 'susp', a: [-636.1, 481.6], b: [-655.3, 483.3], lev: 1, hw: 0.14, col: [0.9, 0.9, 0.88] },
 ];
@@ -656,11 +658,12 @@ function addBridges() {
       let at = s0;
       for (const f of B.arches) {
         const span = (s1 - s0) * f, rise = span * B.rise, N = 14;
-        for (const side of [-B.hw, B.hw]) tube(Array.from({ length: N + 1 }, (_, i) => { const t = i / N; return P(at + span * t, side, deckY(at + span * t) - 0.1 + rise * 4 * t * (1 - t)); }), 0.1);
+        const lean = (t) => 1 - (B.lean || 0) * 4 * t * (1 - t);
+        for (const side of [-B.hw, B.hw]) tube(Array.from({ length: N + 1 }, (_, i) => { const t = i / N; return P(at + span * t, side * lean(t), deckY(at + span * t) - 0.1 + rise * 4 * t * (1 - t)); }), 0.1);
         for (let i = 1; i < N; i++) {
           const t = i / N, sa = at + span * t, y = deckY(sa) - 0.1 + rise * 4 * t * (1 - t);
-          for (const side of [-B.hw, B.hw]) list.push([P(sa, side, deckY(sa)), P(sa, side, y), 0.025]);
-          if (y - deckY(sa) > 0.75) list.push([P(sa, -B.hw, y), P(sa, B.hw, y), 0.05]);
+          for (const side of [-B.hw, B.hw]) list.push([P(sa, side, deckY(sa)), P(sa, side * lean(t), y), 0.025]);
+          if (y - deckY(sa) > 0.75) list.push([P(sa, -B.hw * lean(t), y), P(sa, B.hw * lean(t), y), 0.05]);
         }
         at += span;
       }
