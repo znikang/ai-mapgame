@@ -83,7 +83,9 @@ function expose(tm, h, i) {
   if (h.heard[tm][i] === 2) return;
   h.heard[tm][i] = 2; h.like[tm] = 0; h.burn[tm] = 1;
   for (const n of h.nb) n.like[tm] *= 0.85;
-  E.trust[tm] = Math.max(0.3, E.trust[tm] - 0.012);
+  // 誠信只在「新的一件謊言被揭穿」時大跌；同一件事在街坊間越傳越廣只會再慢慢磨掉一點
+  if (!E.outed[tm][i]) { E.outed[tm][i] = 1; E.trust[tm] = Math.max(0, E.trust[tm] - 0.2); }
+  else E.trust[tm] = Math.max(0, E.trust[tm] - 0.002);
   E.caught[tm]++;
   if (E.t - E.lastToast > 6) { E.lastToast = E.t; M.toast(NAMES[tm] + '在「' + ISSUES[i] + '」上兩面討好，被抓到了！'); }
 }
@@ -212,7 +214,7 @@ function step(dt) {
   }
   // 每 5 秒：退燒（知名度掉得快、好感度掉得慢）、誠信慢慢恢復；每 10 秒：募款
   E.tick += dt;
-  if (E.tick >= 5) { E.tick = 0; for (let tm = 0; tm < E.n; tm++) E.trust[tm] = Math.min(1, E.trust[tm] + 0.006); if (!sprint) for (const h of E.houses) for (let tm = 0; tm < E.n; tm++) { h.aware[tm] *= 0.97; h.like[tm] *= 0.992; } }
+  if (E.tick >= 5) { E.tick = 0; for (let tm = 0; tm < E.n; tm++) E.trust[tm] = Math.min(1, E.trust[tm] + 0.003); if (!sprint) for (const h of E.houses) for (let tm = 0; tm < E.n; tm++) { h.aware[tm] *= 0.97; h.like[tm] *= 0.992; } }
   E.fund += dt;
   if (E.fund >= 10) { E.fund = 0; for (let tm = 0; tm < E.n; tm++) { let n = 0; for (const h of E.houses) if (h.like[tm] > 0.5 && h.like[tm] >= Math.max(...h.like)) n++; E.money[tm] += 4 * Math.sqrt(n); } }
   // 電腦對手：每位各自決定。有錢就放，挑「人多、對味、自己還沒經營、別人已經在經營」的地方；偶爾放宣傳車
@@ -234,7 +236,7 @@ function step(dt) {
     for (const h of E.houses) if (Math.abs(h.x - best.x) < 8 && Math.abs(h.z - best.z) < 8) { if (h.pref[issue]) b += h.pop; else a += h.pop; }
     let stance = b > a ? 1 : 0;
     const before = E.said[tm][issue];
-    if ((before === 1 || before === 2) && before !== 1 << stance && Math.random() < 0.6) stance = before === 1 ? 0 : 1;
+    if ((before === 1 || before === 2) && before !== 1 << stance && Math.random() > 0.4 * E.trust[tm] * E.trust[tm]) stance = before === 1 ? 0 : 1;
     spend(tm, truck ? 'truck' : 'walk', best.x, best.z, issue, stance);
   }
   // 旗子：好感度明顯領先的那一隊插旗（每兩秒更新一次）
@@ -261,8 +263,9 @@ function step(dt) {
 function tally() {
   const rain = { rain: 0.8, snow: 0.7, overcast: 0.95 }[M.getWeather()] || 1, votes = Z(), cells = new Map();
   for (const h of E.houses) {
-    // 票 = 人口 × 投票意願 × 各隊好感度的相對比例；沒聽過你的人不太會投你（知名度打折）
-    const a = h.like.map((v, tm) => v * (0.3 + 0.7 * h.aware[tm])), tot = a.reduce((x, y) => x + y, 0) + 0.35;
+    // 票 = 人口 × 投票意願 × 各隊好感度的相對比例；沒聽過你的人不太會投你（知名度打折）。
+    // 誠信：信不過的候選人，選民寧可改投別人或乾脆不投（0.35 那一份就是「不投／投廢票」），票不會憑空消失，而是流走
+    const a = h.like.map((v, tm) => v * (0.3 + 0.7 * h.aware[tm]) * E.trust[tm]), tot = a.reduce((x, y) => x + y, 0) + 0.35;
     const turnout = h.turnout * (h.old ? 1 - (1 - rain) * 0.4 : rain) * (0.55 + 0.45 * Math.max(...h.aware));
     let c = cells.get(h.cell);
     if (!c) cells.set(h.cell, c = Z());
@@ -405,7 +408,7 @@ function setup() {
   E.houses = buildHouses();
   clearLabels();
   E.units = []; E.trucks = []; E.money = Z().map(() => 100); E.t = 0; E.tick = 0; E.fund = 0; E.ai = [0, 4, 6, 8]; E.place = null; E.log = '';
-  E.trust = Z().map(() => 1); E.said = Z().map(() => new Array(NI).fill(0)); E.caught = Z(); E.rumor = 0; E.lastToast = -99;
+  E.trust = Z().map(() => 1); E.said = Z().map(() => new Array(NI).fill(0)); E.caught = Z(); E.outed = Z().map(() => new Array(NI).fill(0)); E.rumor = 0; E.lastToast = -99;
   M.OWN.clear(); M.CAP.clear(); M.FLAGS.dirty = true;
   M.ARMY.units = E.units;
   if (E.houses.length < 30) { M.toast('這附近房子太少，請拉近到市區再開始'); E.running = false; hud(); return; }
