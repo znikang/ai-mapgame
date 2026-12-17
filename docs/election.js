@@ -20,7 +20,7 @@ const STANCE = [['拓寬道路', '人行優先'], ['壓低房價', '保住房價
 const NAMES = ['橘隊', '紫隊', '粉隊', '棕隊'], COLS = [M.col(0.95, 0.5, 0.1), M.col(0.55, 0.3, 0.85), M.col(0.93, 0.4, 0.62), M.col(0.5, 0.33, 0.2)], CSS = ['#f08a1c', '#9a62e0', '#ee66a0', '#86562f'];
 const Z = () => new Array(E.n).fill(0);
 const ROUND = 600, COST = { walk: 10, truck: 80 }, CELL = 25, RADIUS = 80;   // 選區半徑 800 公尺       // 一輪 600 秒；「里」用 250 公尺見方的格子代替
-const E = { speed: 2, on: false, running: false, t: 0, houses: [], units: [], trucks: [], n: 3, money: [100, 100, 100], act: [0, 1, 2, 3, 4, 5], place: null, cx: 0, cz: 0, groups: [], ai: [0, 4, 6, 8], trust: [1, 1, 1, 1], said: [], caught: [0, 0, 0, 0], rumor: 0, lastToast: 0, tick: 0, fund: 0, flag: 0, saved: null, truckMesh: null, log: '' };
+const E = { speed: 10 / 3, on: false, running: false, t: 0, houses: [], units: [], trucks: [], n: 3, money: [100, 100, 100], act: [0, 1, 2, 3, 4, 5], place: null, cx: 0, cz: 0, groups: [], ai: [0, 4, 6, 8], trust: [1, 1, 1, 1], said: [], caught: [0, 0, 0, 0], rumor: 0, lastToast: 0, tick: 0, fund: 0, flag: 0, saved: null, truckMesh: null, log: '' };
 
 // ---- 選民：把戰場範圍內的房子整理成一份名單 ----
 function buildHouses() {
@@ -395,7 +395,7 @@ function hud() {
 function setup() {
   E.cx = M.view.x; E.cz = M.view.z;
   E.n = clamp(+$('elecN').value || 3, 2, 4);
-  E.speed = 10 / clamp(+$('elecLen').value || 5, 1, 10);
+  E.speed = 10 / clamp(+$('elecLen').value || 3, 1, 10);
   for (let tm = 0; tm < E.n; tm++) M.TEAM_COL[tm] = COLS[tm].clone();
   // 抽這一場的議題
   const pool = ISSUES.map((n, i) => i);
