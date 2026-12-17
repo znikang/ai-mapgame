@@ -65,7 +65,7 @@
   <span id="stat"></span>
 </div>
 <div id="help" class="panel">左鍵拖曳：平移　右鍵拖曳：旋轉與俯仰　滾輪：縮放　WASD：平移　Q/E：旋轉　N：日夜切換</div>
-<div id="credit">v32　地圖資料 © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors　建築 © <a href="https://overturemaps.org" target="_blank" rel="noopener">Overture Maps Foundation</a></div>
+<div id="credit">v33　地圖資料 © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors　建築 © <a href="https://overturemaps.org" target="_blank" rel="noopener">Overture Maps Foundation</a></div>
 <div id="army" class="panel"><span id="armyInfo">紅 0 人 0 屋　藍 0 人 0 屋</span> <button id="dropRed" title="按下後點地圖放紅隊，再按一次取消">放紅隊</button> <button id="dropBlue" title="按下後點地圖放藍隊，再按一次取消">放藍隊</button> <button id="armyClear">清空</button></div>
 <div id="walk" class="panel"><span id="walkInfo">小人</span> <button id="walkGo" title="直接飛到他附近">偷看位置</button> <button id="walkFollow">跟著他</button></div>
 <div id="elec" class="panel">
@@ -73,16 +73,16 @@
   <div id="elecPoll">還沒有人表態</div>
   <div id="elecList"></div>
   <div class="row"><span id="elecWhere" class="hint"></span><button id="elecBack" style="display:none">回到選區</button></div>
-  <div class="row">主打議題（選兩個）：<span id="elecIssues"></span></div>
+  <div class="row">這一批要講的議題：<span id="elecIssues"></span></div>
   <div class="row">候選人數：<select id="elecN"><option value="2">2 位</option><option value="3" selected>3 位</option><option value="4">4 位</option></select><span class="hint">（含你自己，其餘是電腦）</span></div>
   <div class="row"><button id="elecStart" title="以畫面中央為選區，重新開始一輪">開始十分鐘選戰</button><button id="elec_walk" title="按下後點地圖放一隊助選員">助選員 30</button><button id="elec_truck" title="按下後點地圖放一輛宣傳車">宣傳車 80</button></div>
-  <div class="hint">你是橘隊。按「助選員」或「宣傳車」後點地圖放下去；沒按的時候點房子可以看那戶在意什麼。</div>
+  <div class="hint">你是橘隊。先選議題，按「助選員」或「宣傳車」，再點地圖放下去。助選員 90 秒、宣傳車 60 秒後收工離開（最後十秒會閃白）。沒按按鈕時點房子，可以聽那戶在意什麼。</div>
 </div>
 <div id="elecResult"></div>
 <div id="toast"></div>
 <div id="err"></div>
 <script src="three.global.js"></script>
-<script src="map.js?v=32"></script>
-<script src="election.js?v=3"></script>
+<script src="map.js?v=33"></script>
+<script src="election.js?v=4"></script>
 </body>
 </html>
