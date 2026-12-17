@@ -82,21 +82,21 @@ function hear(h, tm, i, st) {
 function expose(tm, h, i) {
   if (h.heard[tm][i] === 2) return;
   h.heard[tm][i] = 2; h.like[tm] = 0; h.burn[tm] = 1;
-  for (const n of h.nb) n.like[tm] *= 0.7;
-  for (let o = 0; o < E.n; o++) if (o !== tm && !h.burn[o]) h.like[o] = Math.min(1, h.like[o] + 0.15);   // 對騙子失望的人轉向別人
+  for (const n of h.nb) n.like[tm] *= 0.8;
+  for (let o = 0; o < E.n; o++) if (o !== tm && !h.burn[o]) h.like[o] = Math.min(1, h.like[o] + 0.08);   // 對騙子失望的人轉向別人
   E.caught[tm]++;
   // 同一件事在街坊間越傳越廣：誠信再慢慢磨掉一點
   if (E.outed[tm][i]) { E.trust[tm] = Math.max(0, E.trust[tm] - 0.002); return; }
   // 新的一件謊言被揭穿 = 醜聞：
   E.outed[tm][i] = 1;
-  E.trust[tm] = Math.max(0, E.trust[tm] - 0.2);                                            // 1. 誠信 −20
+  E.trust[tm] = Math.max(0, E.trust[tm] - 0.12);                                           // 1. 誠信 −12
   for (const o of E.houses) {                                                              // 2. 上新聞：聽過他這個議題說法的人全部打折，附近一帶也是
-    if (o.heard[tm][i] === 0 || o.heard[tm][i] === 1) o.like[tm] *= 0.6;
-    if (Math.abs(o.x - h.x) < 25 && Math.abs(o.z - h.z) < 25) o.like[tm] *= 0.75;
+    if (o.heard[tm][i] === 0 || o.heard[tm][i] === 1) o.like[tm] *= 0.8;
+    if (Math.abs(o.x - h.x) < 25 && Math.abs(o.z - h.z) < 25) o.like[tm] *= 0.9;
   }
-  E.boo[tm] = 30;                                                                          // 3. 被嗆：場上的人一陣子拜不到票、車子沒人理、捐款停掉
+  E.boo[tm] = 18;                                                                          // 3. 被嗆：場上的人一陣子拜不到票、車子沒人理、捐款停掉
   E.marks.push({ x: h.x, z: h.z, t: 0, sp: null });                                         // 4. 現場冒出「穿幫！」
-  if (tm === 0 || E.t - E.lastToast > 4) { E.lastToast = E.t; M.toast(NAMES[tm] + '在「' + ISSUES[i] + '」說謊被揭穿！誠信 −20，上了新聞，場上的人被嗆 ' + Math.round(30 / E.speed) + ' 秒'); }
+  if (tm === 0 || E.t - E.lastToast > 4) { E.lastToast = E.t; M.toast(NAMES[tm] + '在「' + ISSUES[i] + '」說謊被揭穿！誠信 −12，上了新聞，場上的人被嗆 ' + Math.round(18 / E.speed) + ' 秒'); }
 }
 // 議題是跟著每一批助選員、每一輛宣傳車走的：投放的時候決定這一批要講什麼。
 // 這個議題跟某戶人家對不對味（0.25 ~ 1）：講到他在意的事才有效
