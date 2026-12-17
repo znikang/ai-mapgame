@@ -14,12 +14,12 @@ const ISSUES = ['交通', '房價', '綠地', '治安', '防災'];
 // 最多四位候選人：第一位是玩家，其餘是電腦。名字、隊伍與顏色都是虛構的
 const NAMES = ['橘隊', '紫隊', '粉隊', '棕隊'], COLS = [M.col(0.95, 0.5, 0.1), M.col(0.55, 0.3, 0.85), M.col(0.93, 0.4, 0.62), M.col(0.5, 0.33, 0.2)], CSS = ['#f08a1c', '#9a62e0', '#ee66a0', '#86562f'];
 const Z = () => new Array(E.n).fill(0);
-const ROUND = 600, COST = { walk: 30, truck: 80 }, CELL = 25;       // 一輪 600 秒；「里」用 250 公尺見方的格子代替
+const ROUND = 600, COST = { walk: 30, truck: 80 }, CELL = 25, RADIUS = 55;   // 選區半徑 550 公尺       // 一輪 600 秒；「里」用 250 公尺見方的格子代替
 const E = { on: false, running: false, t: 0, houses: [], units: [], trucks: [], n: 3, money: [100, 100, 100], issues: [[0, 1], [2, 3], [1, 4], [0, 3]], place: null, cx: 0, cz: 0, ai: [0, 4, 6, 8], tick: 0, fund: 0, flag: 0, saved: null, truckMesh: null, log: '' };
 
 // ---- 選民：把戰場範圍內的房子整理成一份名單 ----
 function buildHouses() {
-  const TS = M.ts(), R = 55, H = [];
+  const R = RADIUS, H = [];
   const stations = (M.OV.st || []).filter((s) => Math.hypot(s[1] - E.cx, s[2] - E.cz) < 400);
   for (const t of M.tiles.values()) {
     if (!t.b || !t.over) continue;
@@ -54,7 +54,7 @@ const match = (h, tm) => 0.25 + 0.75 * (h.w[E.issues[tm][0]] + h.w[E.issues[tm][
 // ---- 放東西 ----
 function spend(tm, kind, x, z) {
   if (!E.running || E.money[tm] < COST[kind]) return false;
-  if (Math.hypot(x - E.cx, z - E.cz) > 60) { if (tm === 0) M.toast('這裡超出選區了'); return false; }
+  if (Math.hypot(x - E.cx, z - E.cz) > RADIUS) { if (tm === 0) M.toast('這裡在選區外面（黃色那一圈以內才是選區）'); return false; }
   E.money[tm] -= COST[kind];
   if (kind === 'walk') for (let k = 0; k < 5; k++) { const a = k / 5 * 6.283; E.units.push({ team: tm, x: x + Math.cos(a) * 0.4, z: z + Math.sin(a) * 0.4, yaw: 0, hp: 1, die: 0, bob: k, hit: 0, life: 90, goal: null, work: 0 }); }
   else {
@@ -198,6 +198,29 @@ function finish() {
 }
 
 // ---- 畫面 ----
+// 選區的邊界：沿著地面立一圈半透明的黃色光牆，下緣貼地、往上淡掉，從任何角度都看得到範圍
+function drawBorder(show) {
+  if (E.border) { M.scene.remove(E.border); E.border.geometry.dispose(); E.border = null; }
+  if (!show) return;
+  const N = 128, pos = [], al = [], idx = [];
+  for (let i = 0; i <= N; i++) {
+    const a = i / N * Math.PI * 2, x = E.cx + Math.cos(a) * RADIUS, z = E.cz + Math.sin(a) * RADIUS, y = M.heightAt(x, z);
+    pos.push(x, y + 0.03, z, x, y + 7, z); al.push(1, 0);
+    if (i < N) { const o = i * 2; idx.push(o, o + 1, o + 2, o + 1, o + 3, o + 2); }
+  }
+  const g = new T.BufferGeometry();
+  g.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
+  g.setAttribute('aA', new T.Float32BufferAttribute(al, 1));
+  g.setIndex(idx);
+  E.border = new T.Mesh(g, new T.ShaderMaterial({
+    transparent: true, depthWrite: false, side: T.DoubleSide, fog: false,
+    vertexShader: 'attribute float aA; varying float vA; void main(){ vA = aA; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: 'varying float vA; void main(){ gl_FragColor = vec4(1.0, 0.82, 0.2, vA * vA * 0.7 + 0.08 + step(0.9, vA) * 0.3); }',
+  }));
+  E.border.frustumCulled = false;
+  E.border.renderOrder = 20;
+  M.scene.add(E.border);
+}
 function drawTrucks() {
   if (!E.truckMesh) {
     E.truckMesh = new T.InstancedMesh(new T.BoxGeometry(0.34, 0.3, 0.7), new T.MeshStandardMaterial({ roughness: 0.6 }), 64);
@@ -214,6 +237,10 @@ function hud() {
   const left = Math.max(0, ROUND - E.t), r = E.houses.length ? tally() : { votes: Z() }, tot = r.votes.reduce((x, y) => x + y, 0);
   $('elecTime').textContent = E.running ? Math.floor(left / 60) + ':' + String(Math.floor(left % 60)).padStart(2, '0') + (left < 120 ? '　最後衝刺！' : '') : (E.log || '尚未開始');
   $('elecMoney').textContent = '經費 ' + Math.floor(E.money[0]);
+  // 畫面離開選區時提示選區在哪個方向、多遠
+  const off = Math.hypot(M.view.x - E.cx, M.view.z - E.cz), DIRS = ['北', '東北', '東', '東南', '南', '西南', '西', '西北'];
+  $('elecWhere').textContent = !E.houses.length ? '' : off < RADIUS ? '選區：黃色光牆以內，半徑 550 公尺' : '你在選區外面，選區在' + DIRS[Math.round((Math.atan2(E.cx - M.view.x, -(E.cz - M.view.z)) / (Math.PI * 2) + 1) * 8) % 8] + '方 ' + Math.round((off - RADIUS) * 10 / 10) * 10 + ' 公尺';
+  $('elecBack').style.display = E.houses.length && off >= RADIUS ? '' : 'none';
   // 民調：一條依各隊得票比例分段的色條
   let at = 0;
   const stops = [];
@@ -238,6 +265,7 @@ function setup() {
   E.issues[0] = pick.length >= 2 ? pick.slice(0, 2) : [0, 1];
   for (let tm = 1; tm < E.n; tm++) E.issues[tm] = [0, 1, 2, 3, 4].sort(() => Math.random() - 0.5).slice(0, 2);   // 電腦各自隨機選兩個
   if (E.houses.length < 30) { M.toast('這附近房子太少，請拉近到市區再開始'); E.running = false; hud(); return; }
+  drawBorder(true);
   E.running = true;
   M.toast('選區：畫面中央周圍 ' + E.houses.length + ' 戶，共 ' + E.n + ' 位候選人');
   hud();
@@ -249,7 +277,7 @@ function toggle(on) {
   $('elecToggle').classList.toggle('on', on);
   M.ARMY.external = on;
   if (on) { E.saved = [M.TEAM_COL[0].clone(), M.TEAM_COL[1].clone(), M.ARMY.units]; for (let tm = 0; tm < 4; tm++) M.TEAM_COL[tm] = COLS[tm].clone(); M.ARMY.units = E.units; hud(); }
-  else { E.running = false; E.units = []; E.trucks = []; drawTrucks(); $('elecResult').style.display = 'none'; M.TEAM_COL.length = 2; M.TEAM_COL[0] = E.saved[0]; M.TEAM_COL[1] = E.saved[1]; M.ARMY.units = []; M.OWN.clear(); M.FLAGS.dirty = true; }
+  else { E.running = false; E.units = []; E.trucks = []; E.houses = []; drawBorder(false); drawTrucks(); $('elecResult').style.display = 'none'; M.TEAM_COL.length = 2; M.TEAM_COL[0] = E.saved[0]; M.TEAM_COL[1] = E.saved[1]; M.ARMY.units = []; M.OWN.clear(); M.FLAGS.dirty = true; }
 }
 // 點地圖：放兵模式下就放；否則顯示點到的那戶人家在意什麼
 M.onClick = (x, z) => {
@@ -265,6 +293,7 @@ $('elecIssues').innerHTML = ISSUES.map((n, i) => '<label><input type="checkbox" 
 $('elecIssues').addEventListener('change', (e) => { const on = [...document.querySelectorAll('#elecIssues input:checked')]; if (on.length > 2) e.target.checked = false; });
 $('elecToggle').addEventListener('click', () => { toggle(!E.on); $('elecToggle').blur(); });
 $('elecStart').addEventListener('click', () => { setup(); $('elecStart').blur(); });
+$('elecBack').addEventListener('click', () => { M.view.x = E.cx; M.view.z = E.cz; M.view.dist = Math.min(M.view.dist, 120); hud(); $('elecBack').blur(); });
 for (const k of ['walk', 'truck']) $('elec_' + k).addEventListener('click', () => { E.place = E.place === k ? null : k; hud(); $('elec_' + k).blur(); });
 M.election = { E, spend, step, tally, setup, toggle, finish, ROUND };
 };
