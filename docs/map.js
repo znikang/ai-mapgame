@@ -1704,6 +1704,136 @@ function heightAt(x, z) {
   return h ? sampleTile(h, x - tx * TS, z - tz * TS) : coarseH(x, z);
 }
 
+// ---------------------------------------------------------------- 小人
+// 一個自己在馬路邊走的小人，讓玩家在地圖上追。路線用遠景資料裡的主要道路（整張圖隨時都在，
+// 不必等區塊載入）：走到路口有機會轉彎，走到盡頭或水邊就回頭。為了看得到，他比真人大，約 4 公尺高。
+const MIN_DIST = 8;
+const WALKER = { on: false, group: null, mark: null, parts: {}, ri: 0, vi: 0, dir: 1, t: 0, x: 0, z: 0, y: 0, yaw: 0, phase: 0, caught: 0, follow: false, nodes: null, speed: 0.42, rest: 0 };
+const inWater = (x, z) => { for (const w of WATER_BB) if (x >= w.x0 && x <= w.x1 && z >= w.z0 && z <= w.z1 && inPoly(x, z, w.q)) return true; return false; };
+function walkerInit() {
+  if (!OV.r || !OV.r.length) return;
+  // 每個路上的點記下有哪些路經過，走到這個點時才知道能轉到哪條路
+  const nodes = new Map();
+  OV.r.forEach((r, ri) => { const q = r[2]; for (let i = 0; i < q.length; i += 2) { const k = q[i] + ',' + q[i + 1]; let e = nodes.get(k); if (!e) nodes.set(k, e = []); e.push(ri, i >> 1); } });
+  WALKER.nodes = nodes;
+  const g = new T.Group(), mat = (r, gr, b) => new T.MeshStandardMaterial({ color: col(r, gr, b), roughness: 0.75 });
+  const add = (geo, m, x, y, z, parent) => { const o = new T.Mesh(geo, m); o.position.set(x, y, z); (parent || g).add(o); return o; };
+  const skin = mat(0.96, 0.78, 0.62), coat = mat(0.9, 0.22, 0.16), pants = mat(0.16, 0.24, 0.5), hair = mat(0.16, 0.1, 0.07), bag = mat(0.95, 0.75, 0.15);
+  // 身高 1 的小人：圓頭、紅外套、藍褲子、黃背包；手腳各自掛在一個會擺動的節點上
+  add(new T.CapsuleGeometry(0.17, 0.2, 4, 10), coat, 0, 0.56, 0);
+  add(new T.SphereGeometry(0.19, 14, 10), skin, 0, 0.9, 0);
+  add(new T.SphereGeometry(0.2, 14, 8, 0, Math.PI * 2, 0, Math.PI * 0.55), hair, 0, 0.92, -0.01);
+  add(new T.BoxGeometry(0.2, 0.24, 0.1), bag, 0, 0.58, -0.19);
+  for (const sd of [-1, 1]) {
+    add(new T.SphereGeometry(0.025, 6, 4), hair, sd * 0.07, 0.92, 0.17);                    // 眼睛
+    const leg = new T.Group(); leg.position.set(sd * 0.08, 0.36, 0); g.add(leg);
+    add(new T.CapsuleGeometry(0.06, 0.2, 3, 8), pants, 0, -0.17, 0, leg);
+    const arm = new T.Group(); arm.position.set(sd * 0.2, 0.68, 0); g.add(arm);
+    add(new T.CapsuleGeometry(0.045, 0.18, 3, 8), coat, 0, -0.13, 0, arm);
+    WALKER.parts['leg' + sd] = leg; WALKER.parts['arm' + sd] = arm;
+  }
+  const blob = add(new T.CircleGeometry(0.26, 16), new T.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.28, depthWrite: false }), 0, 0.02, 0);
+  blob.rotation.x = -Math.PI / 2;                        // 腳下的影子（陰影貼圖是靜態的，會動的東西要自己畫）
+  g.scale.setScalar(0.42);
+  scene.add(g);
+  WALKER.group = g;
+  // 頭上的標記：隔著建築也看得到，大小跟著縮放調整
+  const c = document.createElement('canvas');
+  c.width = 128; c.height = 160;
+  const x = c.getContext('2d');
+  x.fillStyle = '#ffcf33'; x.strokeStyle = '#3a2a00'; x.lineWidth = 8; x.lineJoin = 'round';
+  x.beginPath(); x.moveTo(64, 150); x.lineTo(22, 78); x.arc(64, 58, 48, Math.PI * 0.83, Math.PI * 0.17); x.closePath(); x.stroke(); x.fill();
+  x.fillStyle = '#3a2a00'; x.beginPath(); x.arc(64, 58, 20, 0, Math.PI * 2); x.fill();
+  const tex = new T.CanvasTexture(c);
+  tex.colorSpace = T.SRGBColorSpace;
+  const mk = new T.Sprite(new T.SpriteMaterial({ map: tex, depthTest: false, fog: false, transparent: true }));
+  mk.center.set(0.5, 0);
+  mk.renderOrder = 40;
+  scene.add(mk);
+  WALKER.mark = mk;
+  WALKER.on = true;
+  walkerSpawn(view.x, view.z, 25, 60);
+}
+// 在 (cx, cz) 周圍 r0 ~ r1 的距離內找一條路當起點
+function walkerSpawn(cx, cz, r0, r1) {
+  let best = -1, bi = 0, bd = 1e9;
+  const a = Math.random() * Math.PI * 2, d = r0 + Math.random() * (r1 - r0), tx = cx + Math.cos(a) * d, tz = cz + Math.sin(a) * d;
+  OV.r.forEach((r, ri) => {
+    const q = r[2];
+    for (let i = 0; i < q.length; i += 2) { const dd = Math.abs(q[i] - tx) + Math.abs(q[i + 1] - tz); if (dd < bd && !inWater(q[i], q[i + 1])) { bd = dd; best = ri; bi = i >> 1; } }
+  });
+  if (best < 0) return;
+  const n = OV.r[best][2].length >> 1;
+  WALKER.ri = best; WALKER.vi = Math.min(bi, n - 2); WALKER.dir = 1; WALKER.t = 0; WALKER.rest = 0;
+}
+function walkerStep(dt) {
+  const W = WALKER;
+  if (!W.on) return;
+  let move = W.rest > 0 ? 0 : W.speed * dt;
+  W.rest = Math.max(0, W.rest - dt);
+  for (let guard = 0; guard < 8; guard++) {
+    const q = OV.r[W.ri][2], n = q.length >> 1, a = W.vi, b = W.vi + W.dir;
+    if (b < 0 || b >= n) { W.dir = -W.dir; continue; }
+    const ax = q[a * 2], az = q[a * 2 + 1], bx = q[b * 2], bz = q[b * 2 + 1], L = Math.hypot(bx - ax, bz - az) || 1e-6;
+    if (inWater((ax + bx) / 2, (az + bz) / 2)) { W.dir = -W.dir; W.t = 0; if (guard > 2) break; continue; }   // 前面是水就回頭
+    W.t += move / L;
+    move = 0;
+    if (W.t < 1) {
+      // 走在路的右邊（人行道的位置）
+      const side = OV.r[W.ri][1] / 2 + 0.12, ux = (bx - ax) / L, uz = (bz - az) / L;
+      W.x = ax + (bx - ax) * W.t - uz * side; W.z = az + (bz - az) * W.t + ux * side;
+      W.yaw = Math.atan2(ux, uz);
+      break;
+    }
+    // 到了下一個點：有別的路經過就有機會轉過去，走到盡頭一定要轉（或回頭）
+    move = (W.t - 1) * L; W.t = 0; W.vi = b;
+    const opts = W.nodes.get(q[b * 2] + ',' + q[b * 2 + 1]) || [], atEnd = b + W.dir < 0 || b + W.dir >= n;
+    if (opts.length > 2 && (atEnd || Math.random() < 0.4)) {
+      const k = Math.floor(Math.random() * (opts.length / 2)) * 2, ri = opts[k], vi = opts[k + 1], n2 = OV.r[ri][2].length >> 1;
+      if (ri !== W.ri) { W.ri = ri; W.vi = vi; W.dir = vi === 0 ? 1 : vi === n2 - 1 ? -1 : (Math.random() < 0.5 ? 1 : -1); }
+    }
+  }
+  W.y = heightAt(W.x, W.z);
+  const g = W.group;
+  W.phase += dt * (W.rest > 0 ? 0 : 9);
+  const sw = Math.sin(W.phase) * 0.7;
+  W.parts['leg-1'].rotation.x = sw; W.parts.leg1.rotation.x = -sw;
+  W.parts['arm-1'].rotation.x = -sw * 0.8; W.parts.arm1.rotation.x = sw * 0.8;
+  g.position.set(W.x, W.y + Math.abs(Math.sin(W.phase)) * 0.015, W.z);
+  // 轉身慢慢轉，不要瞬間換方向
+  let dy = W.yaw - g.rotation.y;
+  dy = Math.atan2(Math.sin(dy), Math.cos(dy));
+  g.rotation.y += dy * Math.min(1, dt * 8 + (dt === 0 ? 1 : 0));
+  const ms = clamp(view.dist * 0.045, 0.5, 60);
+  W.mark.position.set(W.x, W.y + 0.5 + ms * 0.15 + Math.abs(Math.sin(ENV.time.value * 3)) * ms * 0.12, W.z);
+  W.mark.scale.set(ms, ms * 1.25, 1);
+  // 追到了：視角中心夠近、也拉得夠近。他會嚇一跳，跑到幾百公尺外的另一條路上
+  const dist = Math.hypot(W.x - view.x, W.z - view.z);
+  if (!W.follow && dist < Math.max(1.2, view.dist * 0.05) && view.dist < 70) {
+    W.caught++;
+    toast('抓到了！第 ' + W.caught + ' 次　他又跑掉了…');
+    walkerSpawn(W.x, W.z, 40, 110);
+    W.rest = 0;
+  }
+  if (W.follow) { view.x += (W.x - view.x) * Math.min(1, dt * 4 + (dt === 0 ? 1 : 0)); view.z += (W.z - view.z) * Math.min(1, dt * 4 + (dt === 0 ? 1 : 0)); }
+  // 畫面上的提示：他在哪個方向、多遠
+  const el = $('walkInfo');
+  if (el) {
+    const DIRS = ['北', '東北', '東', '東南', '南', '西南', '西', '西北'], bearing = Math.atan2(W.x - view.x, -(W.z - view.z));
+    const m = dist * 10, far = m >= 1000 ? (m / 1000).toFixed(1) + ' 公里' : Math.round(m / 10) * 10 + ' 公尺';
+    el.textContent = W.follow ? '跟著小人走' : dist < 2 ? '小人就在這附近' : '小人在' + DIRS[Math.round(((bearing / (Math.PI * 2)) + 1) * 8) % 8] + '方 ' + far + (W.caught ? '　已抓到 ' + W.caught + ' 次' : '');
+  }
+}
+let toastTimer = 0;
+function toast(msg) {
+  const el = $('toast');
+  if (!el) return;
+  el.textContent = msg;
+  el.style.opacity = 1;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { el.style.opacity = 0; }, 2600);
+}
+
 // ---------------------------------------------------------------- 視角與狀態
 
 const view = { x: 0, z: 0, yaw: 0.5, pitch: 0.8, dist: 140, y: 0 };
@@ -2895,6 +3025,8 @@ function buildUi() {
   const qs = $('quality');
   for (const k in QUALITIES) { const o = document.createElement('option'); o.value = k; o.textContent = '畫質：' + QUALITIES[k].label; qs.appendChild(o); }
   qs.addEventListener('change', () => { applyQuality(qs.value, true); qs.blur(); });
+  $('walkGo').addEventListener('click', () => { if (WALKER.on) { view.x = WALKER.x + 6; view.z = WALKER.z + 4; view.dist = Math.min(view.dist, 90); } $('walkGo').blur(); });
+  $('walkFollow').addEventListener('click', () => { WALKER.follow = !WALKER.follow; $('walkFollow').classList.toggle('on', WALKER.follow); $('walkFollow').textContent = WALKER.follow ? '停止跟隨' : '跟著他'; if (WALKER.follow) view.dist = Math.min(view.dist, 40); $('walkFollow').blur(); });
   $('time').addEventListener('input', () => setTime(parseFloat($('time').value)));
   $('time').addEventListener('change', () => $('time').blur());
   $('play').addEventListener('click', () => { PLAY = !PLAY; $('play').textContent = PLAY ? '❚❚' : '▶'; $('play').classList.toggle('on', PLAY); $('play').blur(); });
@@ -2940,7 +3072,7 @@ function buildUi() {
     if (pn !== touch.n) return;                          // 手指數目剛變，這一次只記位置，避免畫面跳動
     if (touch.n === 1) pan(touch.x - px, touch.y - py);
     else if (touch.n >= 2) {
-      view.dist = clamp(view.dist * pd / touch.d, 15, MAX_DIST);
+      view.dist = clamp(view.dist * pd / touch.d, MIN_DIST, MAX_DIST);
       let da = touch.a - pa;
       if (da > Math.PI) da -= 2 * Math.PI; else if (da < -Math.PI) da += 2 * Math.PI;
       view.yaw -= da;
@@ -2951,7 +3083,7 @@ function buildUi() {
   canvas.addEventListener('touchend', endTouch, { passive: false });
   canvas.addEventListener('touchcancel', endTouch, { passive: false });
   if (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) $('help').textContent = '單指拖曳：平移　雙指捏合：縮放　雙指扭轉：旋轉　雙指上下滑：俯仰';
-  canvas.addEventListener('wheel', (e) => { e.preventDefault(); view.dist = clamp(view.dist * (e.deltaY > 0 ? 1.12 : 0.89), 15, MAX_DIST); }, { passive: false });
+  canvas.addEventListener('wheel', (e) => { e.preventDefault(); view.dist = clamp(view.dist * (e.deltaY > 0 ? 1.12 : 0.89), MIN_DIST, MAX_DIST); }, { passive: false });
   window.addEventListener('keydown', (e) => {
     if (e.target === $('search')) return;
     keys.add(e.code);
@@ -2979,6 +3111,7 @@ function work() {
 }
 function frame(dt) {
   ENV.time.value += dt;
+  walkerStep(dt);
   if (PLAY && dt > 0) setTime(HOUR + dt * 0.5);          // 自動播放：48 秒走完一天
   updateCamera(dt);
   tileTimer -= dt;
@@ -3030,13 +3163,14 @@ function start() {
   view.y = heightAt(view.x, view.z);
   buildUi();
   applyQuality(quality, false);
+  try { walkerInit(); } catch (e) { console.warn('[MAP] walker failed: ' + e.message); }
   setTime(params.get('night') === '1' ? 21 : parseFloat(params.get('time')) || 13.5);
   setWeather(WEATHERS[params.get('weather')] ? params.get('weather') : 'clear');
   console.log('[MAP] overview built in ' + Math.round(performance.now() - t0) + ' ms, tiles available: ' + tileSet.size + ', terrain: ' + (OV.terrain ? 'yes' : 'no') + ', landmarks: ' + (OV.sp || []).length);
   if (TEST) {
     // 自動測試：不啟動繪圖迴圈，由外部控制
     window.__map = {
-      view, tiles, labels, sprites, INDEX, OV, failed, setNight, setTime, setWeather, ENV, heightAt, TREES,
+      view, tiles, labels, sprites, INDEX, OV, failed, WALKER, walkerStep, setNight, setTime, setWeather, ENV, heightAt, TREES,
       render: () => frame(0),
       work: () => { updateCamera(0); updateTiles(); const t0 = performance.now(); work(); return performance.now() - t0; },
       // 反覆推進直到該載入的區塊都載入並建立完成
