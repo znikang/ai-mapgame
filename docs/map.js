@@ -1921,7 +1921,82 @@ function armyInit() {
   ARMY.grid = grid;
   body.setColorAt(0, TEAM_COL[0]);                       // 先建立每個實例的顏色緩衝
   ARMY.body = body; ARMY.head = head;
+  flagsInit();
 }
+// ---- 搶房子 ----
+// 小人附近沒有敵人時會去佔領最近一棟不是自己的房子：走到房子旁邊站幾秒，房子就歸他那一隊，屋頂插上隊旗。
+// 佔到的房子每隔一陣子會補出新的小人，所以地盤越大兵越多。
+// OWN 記錄每棟房子的主人（鍵是「區塊:第幾棟」），區塊卸載再載入後旗子還在。
+const OWN = new Map(), CAP = new Map(), FLAGS = { pole: null, cloth: null, dirty: true, zoom: 0, max: 4000 };
+function flagsInit() {
+  const pole = new T.InstancedMesh(new T.BoxGeometry(0.035, 1, 0.035), new T.MeshStandardMaterial({ color: col(0.85, 0.85, 0.82), roughness: 0.6 }), FLAGS.max);
+  const cg = new T.PlaneGeometry(0.5, 0.32);
+  cg.translate(0.25, 0, 0);                              // 旗面從旗桿往一邊伸出去
+  const cloth = new T.InstancedMesh(cg, new T.MeshStandardMaterial({ roughness: 0.8, side: T.DoubleSide }), FLAGS.max);
+  for (const m of [pole, cloth]) { m.count = 0; m.frustumCulled = false; scene.add(m); }
+  cloth.setColorAt(0, TEAM_COL[0]);
+  FLAGS.pole = pole; FLAGS.cloth = cloth;
+}
+// 區塊裡每棟房子的中心、半徑與屋頂高度（第一次用到時才算）
+function tileCentres(t) {
+  if (t.cen) return t.cen;
+  const n = t.b.length, c = new Float32Array(n * 4);
+  for (let i = 0; i < n; i++) {
+    const p = t.b[i][2];
+    let x = 0, z = 0, A = 0;
+    for (let k = 0; k < p.length; k += 2) { const j = (k + 2) % p.length; x += p[k]; z += p[k + 1]; A += p[k] * p[j + 1] - p[j] * p[k + 1]; }
+    x = x / (p.length / 2) * 0.01; z = z / (p.length / 2) * 0.01;
+    c[i * 4] = t.ox + x; c[i * 4 + 1] = t.oz + z; c[i * 4 + 2] = Math.sqrt(Math.abs(A) / 2) * 0.01 * 0.5; c[i * 4 + 3] = t.hf(x, z) + t.b[i][0] * 0.01;
+  }
+  return (t.cen = c);
+}
+function flagsUpdate() {
+  const F = FLAGS;
+  if (!F.pole) return;
+  const s = clamp(view.dist * 0.04, 1, 12);
+  if (!F.dirty && Math.abs(s - F.zoom) < F.zoom * 0.06) return;
+  F.dirty = false; F.zoom = s;
+  const m4 = new T.Matrix4(), q = new T.Quaternion(), pos = new T.Vector3(), scl = new T.Vector3();
+  let n = 0;
+  for (const [key, team] of OWN) {
+    if (n >= F.max) break;
+    const k = key.lastIndexOf(':'), t = tiles.get(key.slice(0, k));
+    if (!t || !t.b) continue;
+    const c = tileCentres(t), i = +key.slice(k + 1), x = c[i * 4], z = c[i * 4 + 1], y = c[i * 4 + 3];
+    m4.compose(pos.set(x, y + 0.5 * s, z), q, scl.set(s, s, s));
+    F.pole.setMatrixAt(n, m4);
+    m4.compose(pos.set(x, y + 0.82 * s, z), q, scl.set(s, s, s));
+    F.cloth.setMatrixAt(n, m4);
+    F.cloth.setColorAt(n, TEAM_COL[team - 1]);
+    n++;
+  }
+  F.pole.count = n; F.cloth.count = n;
+  F.pole.instanceMatrix.needsUpdate = true; F.cloth.instanceMatrix.needsUpdate = true;
+  if (F.cloth.instanceColor) F.cloth.instanceColor.needsUpdate = true;
+}
+// 替一個小人找下一棟要佔的房子：他所在的區塊（找不到再看周圍八塊）裡最近、不是自己人的、還沒被兩個以上隊友盯上的
+function pickHouse(u) {
+  const tx = Math.floor(u.x / TS), tz = Math.floor(u.z / TS);
+  let best = null, bd = 1e9;
+  for (let ring = 0; ring <= 1 && !best; ring++) for (let i = -ring; i <= ring; i++) for (let j = -ring; j <= ring; j++) {
+    if (ring && !i && !j) continue;
+    const t = tiles.get((tx + i) + '_' + (tz + j));
+    if (!t || !t.b || !t.over) continue;
+    const c = tileCentres(t);
+    for (let k = 0; k < t.b.length; k++) {
+      if (t.over[k] === -2 || t.b[k][0] < 45) continue;                                  // 不畫的、太矮的（棚子、圍牆）不算
+      const key = t.key + ':' + k;
+      if (OWN.get(key) === u.team + 1) continue;
+      const d = (c[k * 4] - u.x) * (c[k * 4] - u.x) + (c[k * 4 + 1] - u.z) * (c[k * 4 + 1] - u.z);
+      if (d >= bd) continue;
+      const cp = CAP.get(key);
+      if (cp && cp.n[u.team] >= 2) continue;
+      bd = d; best = { key, x: c[k * 4], z: c[k * 4 + 1], r: c[k * 4 + 2] };
+    }
+  }
+  return best;
+}
+
 // 螢幕上的一點對到地面的哪裡：沿視線找出與地面等高的位置（地面有起伏，所以多修正幾次）
 function screenToGround(cx, cy) {
   const r = canvas.getBoundingClientRect(), ray = new T.Raycaster();
@@ -1970,13 +2045,38 @@ function armyStep(dt) {
       if (u.bestD === undefined) { u.bestD = fd; u.stuck = 0; }
       u.stuck += dt;
       if (fd < u.bestD - 1) { u.bestD = fd; u.stuck = 0; }
-      if (fd < 30 || u.stuck > 5) {
+      if (fd < 14 || (!u.goal && (fd < 30 || u.stuck > 5))) {
         const a = u.side * 9, tx = f.x + Math.cos(a) * 0.3, tz = f.z + Math.sin(a) * 0.3, dd = Math.hypot(tx - u.x, tz - u.z) || 1e-6, st = Math.min(0.9 * dt, dd);
         u.x += (tx - u.x) / dd * st; u.z += (tz - u.z) / dd * st;
         u.yaw = Math.atan2(tx - u.x, tz - u.z);
         u.off = true; u.join = null; u.bob += dt * 10;
         continue;
       }
+    }
+    // 附近沒有敵人：去佔房子。每隔一小段時間看一次有沒有房子可佔
+    u.gt = (u.gt || 0) - dt;
+    if (!u.goal && u.gt <= 0) {
+      u.gt = 1 + Math.random();
+      u.goal = pickHouse(u);
+      if (u.goal) { let cp = CAP.get(u.goal.key); if (!cp) CAP.set(u.goal.key, cp = { p: [0, 0], n: [0, 0] }); cp.n[u.team]++; }
+    }
+    if (u.goal) {
+      const g = u.goal, cp = CAP.get(g.key), dd = Math.hypot(g.x - u.x, g.z - u.z), reach = g.r + 0.45;
+      if (OWN.get(g.key) === u.team + 1 || !cp) { if (cp) cp.n[u.team]--; u.goal = null; continue; }   // 已經被隊友佔下了
+      u.off = true; u.join = null;
+      u.yaw = Math.atan2(g.x - u.x, g.z - u.z);
+      if (dd > reach) { const st = Math.min(0.9 * dt, dd - reach); u.x += (g.x - u.x) / dd * st; u.z += (g.z - u.z) / dd * st; u.bob += dt * 10; continue; }
+      // 站在房子旁邊：累積佔領進度（多人一起比較快；搶別隊的房子要花兩倍時間）
+      cp.p[u.team] += dt;
+      cp.p[1 - u.team] = Math.max(0, cp.p[1 - u.team] - dt);
+      u.bob += dt * 5;
+      if (cp.p[u.team] >= (OWN.get(g.key) ? 5 : 2.5)) {
+        OWN.set(g.key, u.team + 1);
+        CAP.delete(g.key);
+        FLAGS.dirty = true;
+        u.goal = null;
+      }
+      continue;
     }
     if (u.off) {
       // 回到路上：找附近最近的一個路上的點，用走的走過去（不能直接跳過去），到了才開始沿路走
@@ -2034,8 +2134,23 @@ function armyStep(dt) {
     }
     u.bob += dt * 10;
   }
-  // 倒下一秒後移除
-  for (let i = U.length - 1; i >= 0; i--) if (U[i].hp <= 0 && U[i].die > 1) U.splice(i, 1);
+  // 倒下一秒後移除（順便放掉他盯著的房子）
+  for (let i = U.length - 1; i >= 0; i--) if (U[i].hp <= 0 && U[i].die > 1) { const g = U[i].goal, cp = g && CAP.get(g.key); if (cp) cp.n[U[i].team]--; U.splice(i, 1); }
+  // 補兵：每 8 秒，每隊每 4 棟房子補 1 個人（一次最多 8 個），從自己隨機一棟房子門口出來
+  A.spawn = (A.spawn || 0) + dt;
+  if (A.spawn >= 8) {
+    A.spawn = 0;
+    const mine = [[], []];
+    for (const [key, team] of OWN) mine[team - 1].push(key);
+    A.houses = [mine[0].length, mine[1].length];
+    for (let tm = 0; tm < 2; tm++) for (let k = Math.min(8, Math.floor(mine[tm].length / 4)); k > 0 && U.length < A.max; k--) {
+      const key = mine[tm][Math.floor(Math.random() * mine[tm].length)], c = key.lastIndexOf(':'), t = tiles.get(key.slice(0, c));
+      if (!t || !t.b) continue;
+      const cen = tileCentres(t), i = +key.slice(c + 1), a = Math.random() * Math.PI * 2, r = cen[i * 4 + 2] + 0.4;
+      U.push({ team: tm, ri: 0, vi: 0, dir: 1, t: 0, x: cen[i * 4] + Math.cos(a) * r, z: cen[i * 4 + 1] + Math.sin(a) * r, y: 0, yaw: 0, hp: 3, cd: Math.random(), foe: null, side: (Math.random() - 0.5) * 0.5, hit: 0, bob: 0, die: 0, off: true });
+    }
+  }
+  flagsUpdate();
   // 畫出來：拉遠時自動放大成棋子，整個戰場的分布才看得到
   const m4 = new T.Matrix4(), q4 = new T.Quaternion(), up = new T.Vector3(0, 1, 0), pos = new T.Vector3(), scl = new T.Vector3(), tc = new T.Color(), s = clamp(view.dist * 0.03, 0.42, 12);
   let n = 0;
@@ -2058,8 +2173,9 @@ function armyStep(dt) {
   A.body.instanceMatrix.needsUpdate = true; A.head.instanceMatrix.needsUpdate = true;
   if (A.body.instanceColor) A.body.instanceColor.needsUpdate = true;
   const el = $('armyInfo');
-  if (el) el.textContent = '紅 ' + cnt[0] + '　藍 ' + cnt[1];
-  if (!A.over && A.placed[0] && A.placed[1] && (cnt[0] === 0 || cnt[1] === 0) && cnt[0] + cnt[1] > 0) { A.over = true; toast(TEAM_NAME[cnt[0] ? 0 : 1] + '獲勝！還剩 ' + (cnt[0] + cnt[1]) + ' 人'); A.placed = [0, 0]; }
+  const hs = A.houses || [0, 0];
+  if (el) el.textContent = '紅 ' + cnt[0] + ' 人 ' + hs[0] + ' 屋　藍 ' + cnt[1] + ' 人 ' + hs[1] + ' 屋';
+  if (!A.over && A.placed[0] && A.placed[1] && ((cnt[0] === 0 && hs[0] < 4) || (cnt[1] === 0 && hs[1] < 4)) && cnt[0] + cnt[1] > 0) { A.over = true; toast(TEAM_NAME[cnt[0] ? 0 : 1] + '獲勝！還剩 ' + (cnt[0] + cnt[1]) + ' 人'); A.placed = [0, 0]; }
 }
 function armySetDrop(team) {
   ARMY.drop = ARMY.drop === team ? 0 : team;
@@ -3069,6 +3185,7 @@ function buildTile(key, d) {
   scene.add(group);
   tiles.set(key, entry);
   DET.dirty = true;
+  FLAGS.dirty = true;
   setMask(tx, tz, 255);
   shadowState.dirty = true;
 }
@@ -3237,6 +3354,7 @@ function setMask(tx, tz, v) {
 function dropTile(key) {
   const t = tiles.get(key);
   if (!t) return;
+  FLAGS.dirty = true;
   t.group.traverse((o) => {
     if (o.geometry && !sharedGeo.has(o.geometry) && o.geometry !== pillarGeo) o.geometry.dispose();
     if (o.isInstancedMesh) o.dispose();
@@ -3334,7 +3452,7 @@ function buildUi() {
   qs.addEventListener('change', () => { applyQuality(qs.value, true); qs.blur(); });
   $('dropRed').addEventListener('click', () => { armySetDrop(1); $('dropRed').blur(); });
   $('dropBlue').addEventListener('click', () => { armySetDrop(2); $('dropBlue').blur(); });
-  $('armyClear').addEventListener('click', () => { ARMY.units.length = 0; ARMY.placed = [0, 0]; ARMY.over = false; $('armyClear').blur(); });
+  $('armyClear').addEventListener('click', () => { ARMY.units.length = 0; ARMY.placed = [0, 0]; ARMY.over = false; ARMY.houses = [0, 0]; OWN.clear(); CAP.clear(); FLAGS.dirty = true; $('armyClear').blur(); });
   $('walkGo').addEventListener('click', () => { if (WALKER.on) { view.x = WALKER.x + 6; view.z = WALKER.z + 4; view.dist = Math.min(view.dist, 90); } $('walkGo').blur(); });
   $('walkFollow').addEventListener('click', () => { WALKER.follow = !WALKER.follow; $('walkFollow').classList.toggle('on', WALKER.follow); $('walkFollow').textContent = WALKER.follow ? '停止跟隨' : '跟著他'; if (WALKER.follow) view.dist = Math.min(view.dist, 40); $('walkFollow').blur(); });
   $('time').addEventListener('input', () => setTime(parseFloat($('time').value)));
@@ -3483,7 +3601,7 @@ function start() {
   if (TEST) {
     // 自動測試：不啟動繪圖迴圈，由外部控制
     window.__map = {
-      view, tiles, labels, sprites, INDEX, OV, failed, WALKER, walkerStep, ARMY, armyDrop, armyStep, setNight, setTime, setWeather, ENV, heightAt, TREES,
+      view, tiles, labels, sprites, INDEX, OV, failed, WALKER, walkerStep, ARMY, OWN, armyDrop, armyStep, setNight, setTime, setWeather, ENV, heightAt, TREES,
       render: () => frame(0),
       work: () => { updateCamera(0); updateTiles(); const t0 = performance.now(); work(); return performance.now() - t0; },
       // 反覆推進直到該載入的區塊都載入並建立完成
