@@ -451,15 +451,46 @@ const PALACES = [
   { name: '國家戲劇院', x: -825.06, z: -390.51, hu: 5.38, hv: 5.15, angle: -0.493, first: [-828.63, -395.16], gable: false },
   { name: '國家音樂廳', x: -815, z: -409.11, hu: 5.13, hv: 5.15, angle: 2.65, first: [-817.82, -414.65], gable: true },
 ];
+// 自由廣場牌樓：在紀念堂中軸線的西端（位置取自資料裡牌樓的輪廓），寬約 80 公尺、高約 30 公尺
+const GATE = { x: -830.1, z: -405.3, angle: 1.078, first: [-831.55, -402.14] };
 // 有專屬造型、要略過原本方塊的建築（用輪廓的第一個點判斷）
 const isBridgeTower = (x, z) => {
   if (Math.hypot(x - (DJ.ax + DJ.dx * DJ.tower), z - (DJ.az + DJ.dz * DJ.tower)) < 4) return true;
   for (const P of PALACES) if (Math.abs(x - P.first[0]) + Math.abs(z - P.first[1]) < 0.3) return true;
-  return false;
+  return Math.abs(x - GATE.first[0]) + Math.abs(z - GATE.first[1]) < 0.3;
 };
 // 中國宮殿式建築：白色台基、一圈紅柱、重簷的黃色琉璃瓦屋頂。
 // 戲劇院是四面斜下來的廡殿頂，音樂廳是上半有山牆的歇山頂。
+function addGate() {
+  if (!tileSet.has(Math.floor(GATE.x / TS) + '_' + Math.floor(GATE.z / TS))) return;
+  const g = new T.Group(), box = (sx, sy, sz) => new T.BoxGeometry(sx, sy, sz);
+  g.position.set(GATE.x, coarseH(GATE.x, GATE.z) - 0.02, GATE.z);
+  g.rotation.y = GATE.angle;                             // 牌樓的寬度方向垂直於中軸線
+  const white = stdMat(0.93, 0.93, 0.9, { roughness: 0.7 }, [0.55, 0.55, 0.5]);
+  const blue = stdMat(0.1, 0.2, 0.52, { roughness: 0.4 }, [0.06, 0.12, 0.3]);
+  const plaque = stdMat(0.08, 0.14, 0.4, { roughness: 0.5 }, [0.1, 0.16, 0.4]);
+  // 五間六柱十一樓：六根柱子、五個門洞各一座屋頂、柱頂之間再夾六座小屋頂；中間最高，往兩邊遞減
+  const px = [0.95, 2.4, 3.75], ph = [2.3, 1.85, 1.5];
+  const roof = (x, y, hw, d) => { frustum(g, blue, 1, 0.42, 0.3, y, hw, d).position.x = x; part(g, box(hw * 1.1, 0.05, 0.1), blue, x, y + 0.32, 0); };
+  for (let i = 0; i < 3; i++) for (const sd of [-1, 1]) {
+    part(g, box(0.34, ph[i], 0.34), white, sd * px[i], ph[i] / 2, 0);
+    part(g, box(0.5, 0.2, 0.5), white, sd * px[i], 0.1, 0);              // 柱礎
+    roof(sd * px[i], ph[i] + 0.02, 0.42, 0.42);                          // 柱頂的小屋頂
+  }
+  // 門洞上方：兩道橫樑夾一塊匾額，再蓋上屋頂
+  const bays = [[0, 1.9, 2.15], [1.675, 1.45, 1.72], [-1.675, 1.45, 1.72], [3.075, 1.35, 1.38], [-3.075, 1.35, 1.38]];
+  for (const [x, w, y] of bays) {
+    part(g, box(w, 0.16, 0.26), white, x, y - 0.5, 0);
+    part(g, box(w, 0.2, 0.26), white, x, y - 0.1, 0);
+    part(g, box(w * 0.45, 0.24, 0.2), plaque, x, y - 0.31, 0);
+    roof(x, y + 0.24, w * 0.62, 0.55);
+    part(g, box(w * 0.9, 0.24, 0.3), white, x, y + 0.12, 0);
+  }
+  scene.add(g);
+  addSprite('自由廣場', GATE.x, GATE.z, 'place', 2);
+}
 function addPalaces() {
+  addGate();
   for (const P of PALACES) {
     if (!tileSet.has(Math.floor(P.x / TS) + '_' + Math.floor(P.z / TS))) continue;
     const g = new T.Group(), box = (sx, sy, sz) => new T.BoxGeometry(sx, sy, sz);
