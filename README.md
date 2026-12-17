@@ -43,6 +43,7 @@ docs/            網頁（GitHub Pages 的根目錄）
   north/         地圖資料：index.js、overview.js、t/<x>_<z>.js（3,683 個一公里見方的區塊）
 tools/
   build_tiles.py 由原始資料產生 docs/north
+  pack_tiles.js  把產生的資料壓成比較省空間的格式（60 MB → 24 MB，內容不變）
 ```
 
 ## 重新產生地圖資料
@@ -67,6 +68,7 @@ tools/
 ```
 pip install osmium pillow numpy
 python3 tools/build_tiles.py docs/north 24.67 121.28 25.30 122.01
+node tools/pack_tiles.js docs/north   # 壓縮資料檔；不跑也可以，檢視器兩種格式都讀得懂
 ```
 
 換成別的地區只要改下載範圍和最後那四個數字（南、西、北、東）。

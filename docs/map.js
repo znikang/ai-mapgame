@@ -20,8 +20,69 @@ if (!T) { fail('載入失敗：找不到 three.global.js。'); return; }
 let INDEX = null, OV = null;
 const arrived = [];                // 已下載、等待建立網格的區塊資料
 window.TT_INDEX = (d) => { INDEX = d; };
-window.TT_OVERVIEW = (d) => { OV = d; };
-window.TT_TILE = (key, d) => { arrived.push([key, d]); };
+// 資料檔有兩種格式：原始的（build_tiles.py 直接輸出）與壓縮過的 v2（tools/pack_tiles.js）。
+// v2 把座標存成「跟前一點的差」，再用可變長度編碼寫成文字；這裡解回原本的結構。
+const DEC = new Int8Array(128).fill(-1);
+'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'.split('').forEach((c, i) => { DEC[c.charCodeAt(0)] = i; });
+function dec(str) {
+  const out = [];
+  let u = 0, mul = 1;
+  for (let i = 0; i < str.length; i++) {
+    const c = DEC[str.charCodeAt(i)];
+    u += (c & 31) * mul;
+    if (c & 32) { mul *= 32; continue; }
+    out.push(u & 1 ? -(u + 1) / 2 : u / 2);
+    u = 0; mul = 1;
+  }
+  return out;
+}
+function unpolys(cntStr, xyStr, scale) {
+  const cnt = dec(cntStr), xy = dec(xyStr), out = [];
+  let k = 0, px = 0, pz = 0;
+  for (const n of cnt) {
+    const p = new Array(n * 2);
+    for (let i = 0; i < n; i++) { px += xy[k++]; pz += xy[k++]; p[i * 2] = px / scale; p[i * 2 + 1] = pz / scale; }
+    out.push(p);
+  }
+  return out;
+}
+const undelta = (a) => { for (let i = 1; i < a.length; i++) a[i] += a[i - 1]; return a; };
+function unpackTile(d) {
+  const o = { n: d.n };
+  const rk = dec(d.r[0]), rw = dec(d.r[1]), rl = dec(d.r[2]);
+  o.r = unpolys(d.r[3], d.r[4], 1).map((p, i) => [rk[i], rw[i], rl[i], p]);
+  const bh = dec(d.b[0]), bc = dec(d.b[1]);
+  o.b = unpolys(d.b[2], d.b[3], 1).map((p, i) => [bh[i], bc[i], p]);
+  const gt = dec(d.g[0]);
+  o.g = unpolys(d.g[1], d.g[2], 1).map((p, i) => [gt[i], p]);
+  o.w = unpolys(d.w[0], d.w[1], 1);
+  const vw = dec(d.rv[0]);
+  o.rv = unpolys(d.rv[1], d.rv[2], 1).map((p, i) => [vw[i], p]);
+  const tx = undelta(dec(d.t[0])), tz = undelta(dec(d.t[1])), ts = dec(d.t[2]);
+  o.t = new Array(tx.length * 3);
+  for (let i = 0; i < tx.length; i++) { o.t[i * 3] = tx[i]; o.t[i * 3 + 1] = tz[i]; o.t[i * 3 + 2] = ts[i]; }
+  if (d.h) o.h = undelta(dec(d.h));
+  return o;
+}
+function unpackOverview(d) {
+  const o = Object.assign({}, d);
+  const rk = dec(d.r[0]), rw = dec(d.r[1]);
+  o.r = unpolys(d.r[2], d.r[3], 10).map((p, i) => [rk[i], rw[i] / 100, p]);
+  o.w = unpolys(d.w[0], d.w[1], 10);
+  const gt = dec(d.g[0]);
+  o.g = unpolys(d.g[1], d.g[2], 10).map((p, i) => [gt[i], p]);
+  const vw = dec(d.rv[0]);
+  o.rv = unpolys(d.rv[1], d.rv[2], 10).map((p, i) => [vw[i] / 100, p]);
+  const ll = dec(d.rl[0]);
+  o.rl = unpolys(d.rl[1], d.rl[2], 10).map((p, i) => [ll[i], p]);
+  const mh = dec(d.lm[0]), mc = dec(d.lm[1]);
+  o.lm = unpolys(d.lm[2], d.lm[3], 100).map((p, i) => [mh[i] / 100, mc[i], p]);
+  o.land = unpolys(d.land[0], d.land[1], 10);
+  if (d.terrain) o.terrain = Object.assign({}, d.terrain, { h: undelta(dec(d.terrain.h)) });
+  return o;
+}
+window.TT_OVERVIEW = (d) => { OV = d.v === 2 ? unpackOverview(d) : d; };
+window.TT_TILE = (key, d) => { arrived.push([key, d.v === 2 ? unpackTile(d) : d]); };
 function loadScript(src, done) {
   const s = document.createElement('script');
   s.src = src;
@@ -45,10 +106,10 @@ renderer.toneMapping = T.ACESFilmicToneMapping;
 const MAX_TEX = renderer.capabilities.maxTextureSize;
 const QUALITIES = {
   // tex / mid / near：地面貼圖解析度，依區塊離視角中心的遠近分三級
-  // det：離視角中心多近的區塊要加上立體的陽台、雨遮（0 表示不加）
-  high: { label: '高', pr: 2, shadow: 4096, tiles: 80, tex: 1024, mid: 2048, near: 4096, ov: 8192, det: 190 },
-  med: { label: '中', pr: 1.5, shadow: 2048, tiles: 60, tex: 1024, mid: 2048, near: 2048, ov: 8192, det: 130 },
-  low: { label: '低', pr: 1, shadow: 0, tiles: 36, tex: 512, mid: 1024, near: 1024, ov: 4096, det: 0 },
+  // det：離視角中心多近的區塊要加上立體的陽台、雨遮（0 表示不加）；full：多近的區塊用完整版的建築網格
+  high: { label: '高', pr: 2, shadow: 4096, tiles: 80, tex: 1024, mid: 2048, near: 4096, ov: 8192, det: 190, full: 330 },
+  med: { label: '中', pr: 1.5, shadow: 2048, tiles: 60, tex: 1024, mid: 2048, near: 2048, ov: 8192, det: 130, full: 240 },
+  low: { label: '低', pr: 1, shadow: 0, tiles: 36, tex: 512, mid: 1024, near: 1024, ov: 4096, det: 0, full: 150 },
 };
 let quality = 'med', qualityChosen = false;
 try {
@@ -960,8 +1021,9 @@ function addBuilding(geo, h, c, p, sc, ox, oz, hf, ctx) {
   const parapet = flat && (style <= 2 || style === 5) && h > 0.5 ? 0.1 : 0;
   const Yt = Y + parapet;                              // 牆頂（平屋頂的屋面也在這個高度）
   // 圓角大小：整體偏圓潤、帶點卡通感。商辦大樓最明顯，其中一部分接近圓潤的方柱
+  const simple = !!(ctx && ctx.simple);
   let R = 0;
-  if (flat && style !== 7 && style !== 4) {
+  if (flat && style !== 7 && style !== 4 && !simple) {
     R = style === 2 ? ((seed % 3 === 0 && cnt === 4) ? 9 : 0.6 + rnd(7) * 0.5) : style === 5 ? 0.45 : style === 3 ? 0.25 : 0.32;
   }
   // 跟鄰棟貼在一起的轉角不修圓：在轉角兩側的牆外各取一點，落在別棟裡就表示那面牆是共用的
@@ -983,7 +1045,7 @@ function addBuilding(geo, h, c, p, sc, ox, oz, hf, ctx) {
   }
   // 屋頂邊緣倒角的大小：小房子、窄房子自動縮小
   let bev = flat && style !== 7 ? Math.min(style === 2 ? 0.1 : 0.07, 0.35 * Math.abs(sa) / 2 / Math.max(perim, 1e-6), h * 0.25) : 0;
-  if (bev < 0.012) bev = 0;
+  if (bev < 0.012 || simple) bev = 0;
   // 高樓上段內縮一圈，天際線才不會是一根根直筒
   const tiers = [{ o: roundOutline(q, s, R, skip), y0: gmin - 0.1, y1: Yt, bev, q }];
   if (h >= 4.5 && area >= 600 && cnt <= 8 && style <= 2) {
@@ -1020,7 +1082,7 @@ function addBuilding(geo, h, c, p, sc, ox, oz, hf, ctx) {
     gable(geo, scaled(q, cx, cz, 1.05), Y, 0.16 + rnd(2) * 0.12, TILE_ROOF[seed % 3], wall);          // 透天與老房子：斜屋頂，稍微出簷
   } else {
     q = tiers[last].q;                                   // 屋頂上的東西以最上層的輪廓為準
-    if (area >= 70 && cnt <= 14 && inPoly(cx, cz, q)) {
+    if (!simple && area >= 70 && cnt <= 14 && inPoly(cx, cz, q)) {
       if (style <= 1 && h >= 0.9 && h <= 2.4 && rnd(3) < 0.42) {
         // 頂樓加蓋的鐵皮屋：台灣公寓屋頂最常見的東西
         const r2 = scaled(q, cx, cz, 0.78);
@@ -1150,18 +1212,18 @@ const TREES = [
   { name: '龍柏（細長柱狀）', w: [4, 3, 3, 2, 1], th: 0.12, tr: 0.8, cy: 0.55, cols: DARKS, geo: treeGeo((g) => g.blob(0, 0, 0, 0.13, 0.52, 0.13, 0.06, 3.3)) },
   { name: '大王椰子', w: [8, 2, 10, 0, 0], th: 1.1, tr: 0.55, cy: 1.1, cols: PALMS, geo: treeGeo((g) => { for (let i = 0; i < 9; i++) g.frond(i * 0.698 + (i % 2) * 0.15, 0.46, i % 2 ? 0.1 : 0.17, i % 2 ? 0.28 : 0.18, 0.1); g.blob(0, 0, 0, 0.07, 0.07, 0.07, 0, 0); }, 0.9) },
   { name: '小葉欖仁（一層一層）', w: [11, 5, 10, 1, 0], th: 0.86, tr: 0.6, cy: 0.42, cols: GREENS.slice(1, 5), geo: treeGeo((g) => { g.blob(0, 0, 0, 0.42, 0.075, 0.42, 0.12, 0.7); g.blob(0, 0.2, 0, 0.31, 0.065, 0.31, 0.12, 2.9); g.blob(0, 0.38, 0, 0.2, 0.06, 0.2, 0.1, 5.1); g.blob(0, 0.52, 0, 0.1, 0.05, 0.1, 0.05, 1.3); }) },
-  { name: '櫻花', w: [4, 6, 2, 14, 12], th: 0.34, tr: 1, cy: 0.5, cols: PINKS, geo: treeGeo((g) => { g.blob(0, 0.06, 0, 0.42, 0.23, 0.42, 0.17, 5.5); g.blob(0.04, -0.1, -0.03, 0.26, 0.2, 0.26, 0.1, 0.9); }) },
+  { name: '櫻花', w: [4, 6, 2, 6, 6], th: 0.34, tr: 1, cy: 0.5, cols: PINKS, geo: treeGeo((g) => { g.blob(0, 0.06, 0, 0.42, 0.23, 0.42, 0.17, 5.5); g.blob(0.04, -0.1, -0.03, 0.26, 0.2, 0.26, 0.1, 0.9); }) },
   { name: '風鈴木', w: [4, 1, 7, 1, 0], th: 0.5, tr: 0.8, cy: 0.66, cols: GOLDS, geo: treeGeo((g) => { g.blob(-0.1, 0, 0.06, 0.24, 0.26, 0.24, 0.14, 2); g.blob(0.12, 0.08, -0.05, 0.22, 0.28, 0.22, 0.14, 4.4); }) },
   { name: '灌木', w: [5, 6, 5, 6, 6], th: 0.06, tr: 1, cy: 0.16, cols: GREENS, geo: treeGeo((g) => { g.blob(-0.1, 0, 0, 0.26, 0.2, 0.24, 0.16, 1.6); g.blob(0.14, -0.02, 0.05, 0.2, 0.16, 0.2, 0.14, 3.7); }) },
   { name: '竹叢', w: [2, 2, 8, 12, 4], th: 0.1, tr: 0.7, cy: 0.5, cols: BAMBOO, geo: treeGeo((g) => { g.blob(0, 0.04, 0, 0.09, 0.46, 0.09, 0.08, 1); g.blob(0.14, -0.04, 0.05, 0.08, 0.38, 0.08, 0.08, 2); g.blob(-0.12, -0.02, 0.09, 0.08, 0.4, 0.08, 0.08, 3); g.blob(-0.05, -0.08, -0.14, 0.08, 0.34, 0.08, 0.08, 4); g.blob(0.1, -0.1, -0.1, 0.07, 0.3, 0.07, 0.08, 5); }, 0.7) },
   { name: '柳杉', w: [0, 1, 0, 8, 30], th: 0.25, tr: 1, cy: 0.72, cols: BLUEGREEN, geo: treeGeo((g) => { g.cone(-0.46, 0.24, 0.62, 8); g.cone(-0.12, 0.17, 0.78, 8); }) },
   { name: '黑松', w: [1, 12, 0, 4, 10], th: 0.72, tr: 1.1, cy: 0.74, cols: BLUEGREEN, geo: treeGeo((g) => { g.blob(-0.13, 0, 0.05, 0.3, 0.1, 0.26, 0.14, 1.2); g.blob(0.15, 0.1, -0.07, 0.26, 0.09, 0.23, 0.14, 3.4); g.blob(-0.02, 0.2, 0.03, 0.18, 0.08, 0.18, 0.1, 5.2); }) },
-  { name: '楓香', w: [3, 3, 2, 10, 14], th: 0.44, tr: 1, cy: 0.6, cols: MAPLE, geo: treeGeo((g) => g.blob(0, 0, 0, 0.36, 0.4, 0.36, 0.2, 1.1)) },
+  { name: '楓香', w: [3, 3, 2, 6, 8], th: 0.44, tr: 1, cy: 0.6, cols: MAPLE, geo: treeGeo((g) => g.blob(0, 0, 0, 0.36, 0.4, 0.36, 0.2, 1.1)) },
   { name: '木棉', w: [4, 1, 6, 0, 0], th: 0.95, tr: 1.1, cy: 0.5, cols: KAPOK, geo: treeGeo((g) => { ring(g, 4, 0.3, 0, 0.11, 0.3); ring(g, 4, 0.23, 0.2, 0.1, 1.1); ring(g, 3, 0.13, 0.4, 0.09, 0.2); g.small(0, 0.52, 0, 0.08); }, 0.75) },
   { name: '檳榔', w: [0, 0, 9, 6, 0], th: 1.3, tr: 0.4, cy: 1.3, cols: PALMS, geo: treeGeo((g) => { for (let i = 0; i < 7; i++) g.frond(i * 0.898, 0.24, 0.1, 0.16, 0.07); g.small(0, -0.03, 0, 0.05); }, 0.9) },
   { name: '筆筒樹（樹蕨）', w: [0, 2, 1, 10, 10], th: 0.45, tr: 1.3, cy: 0.46, cols: PALMS.concat(GREENS[1]), geo: treeGeo((g) => { for (let i = 0; i < 9; i++) g.frond(i * 0.698, 0.44, 0.07, 0.1, 0.11); }, 0.9) },
   { name: '木麻黃', w: [1, 16, 0, 0, 0], th: 0.3, tr: 0.9, cy: 0.7, cols: GREY, geo: treeGeo((g) => { g.blob(0, 0, 0, 0.2, 0.46, 0.2, 0.22, 2.7); g.blob(0.05, 0.3, 0, 0.12, 0.26, 0.12, 0.2, 1); }) },
-  { name: '杜鵑', w: [3, 6, 1, 8, 12], th: 0.05, tr: 1, cy: 0.14, cols: AZALEA, geo: treeGeo((g) => { g.blob(0, 0, 0, 0.3, 0.18, 0.28, 0.16, 0.8); g.blob(0.2, -0.03, 0.1, 0.17, 0.13, 0.17, 0.12, 2.2); }) },
+  { name: '杜鵑', w: [3, 6, 1, 4, 5], th: 0.05, tr: 1, cy: 0.14, cols: AZALEA, geo: treeGeo((g) => { g.blob(0, 0, 0, 0.3, 0.18, 0.28, 0.16, 0.8); g.blob(0.2, -0.03, 0.1, 0.17, 0.13, 0.17, 0.12, 2.2); }) },
 ];
 const KZ_LAT = 11057;               // 每一度緯度的場景單位數（原點在北緯 25.0 度）
 // 某個緯度（由 z 換算）下各樹種在平地與山上的比重。偏北往北海岸那組靠，偏南往南邊丘陵那組靠
@@ -2096,15 +2158,11 @@ function buildTile(key, d) {
   if (dm) { dm.castShadow = true; dm.receiveShadow = true; group.add(dm); }
   addPillars(group, pillars);
 
-  // 4. 建築
+  // 4. 建築：離視角遠的區塊先用簡化版（不修圓角、不做倒角、沒有屋頂上的小東西），靠近才換成完整版
   if (d.b.length) {
-    const bg = new Geo(d.b.length * 90, true);
-    const blk = blockIndex(d.b.map((b) => b[2].map((v) => v * sc)));
-    const ctx = { self: 0, blocked: blk };
-    d.b.forEach((b, i) => { if (isBridgeTower(ox + b[2][0] * sc, oz + b[2][1] * sc)) return; ctx.self = i; addBuilding(bg, b[0] * sc, b[1], b[2], sc, 0, 0, hf, ctx); });
-    entry.b = d.b; entry.blk = blk; entry.hf = hf;
-    const bm = bg.mesh(buildingMat);
-    if (bm) { bm.castShadow = true; bm.receiveShadow = true; group.add(bm); }
+    entry.b = d.b; entry.hf = hf;
+    entry.blk = blockIndex(d.b.map((b) => b[2].map((v) => v * sc)));
+    makeBuildings(entry, !wantFull(entry));
   }
 
   // 山林：大片的森林範圍只存在遠景資料裡，這裡在區塊內照固定的格點撒樹（位置由座標決定，每次載入都一樣）
@@ -2166,6 +2224,34 @@ function buildTile(key, d) {
   tiles.set(key, entry);
   setMask(tx, tz, 255);
   shadowState.dirty = true;
+}
+
+// 建築網格的精細度：完整版的頂點數大約是簡化版的兩倍多，所以只給看得出差別的距離用
+function wantFull(t, slack) {
+  const Q = QUALITIES[quality];
+  return view.dist < 460 + (slack || 0) && Math.hypot(t.x - view.x, t.z - view.z) < Q.full + (slack || 0);
+}
+function makeBuildings(t, simple) {
+  if (t.bm) { t.group.remove(t.bm); t.bm.geometry.dispose(); t.bm = null; }
+  const bg = new Geo(t.b.length * (simple ? 40 : 90), true), ctx = { self: 0, blocked: t.blk, simple };
+  t.b.forEach((b, i) => { if (isBridgeTower(t.ox + b[2][0] * 0.01, t.oz + b[2][1] * 0.01)) return; ctx.self = i; addBuilding(bg, b[0] * 0.01, b[1], b[2], 0.01, 0, 0, t.hf, ctx); });
+  const bm = bg.mesh(buildingMat);
+  if (bm) { bm.castShadow = true; bm.receiveShadow = true; t.group.add(bm); }
+  t.bm = bm; t.simple = simple;
+  shadowState.dirty = true;
+}
+// 每一幀最多換一塊：先把靠近的升級，再把走遠的降級。回傳這一幀有沒有做事
+function lodStep() {
+  let best = null, bd = 1e9, toSimple = false;
+  for (const t of tiles.values()) {
+    if (!t.b) continue;
+    const d = Math.hypot(t.x - view.x, t.z - view.z);
+    if (t.simple && wantFull(t)) { if (d < bd) { bd = d; best = t; toSimple = false; } }
+    else if (!t.simple && !wantFull(t, 70) && bd === 1e9) { best = t; toSimple = true; }
+  }
+  if (!best) return false;
+  makeBuildings(best, toSimple);
+  return true;
 }
 
 // 立體的陽台、雨遮只給離視角近的區塊：拉近時一幀補一塊，拉遠或走遠就拿掉。
@@ -2378,7 +2464,7 @@ function frame(dt) {
   if (tileTimer <= 0) { tileTimer = 0.15; updateTiles(); }
   // 每一幀最多建立一個區塊的網格，避免卡頓
   if (arrived.length) { const a = arrived.shift(); buildTile(a[0], a[1]); }
-  else if (!detailStep()) retexOne();
+  else if (!lodStep() && !detailStep()) retexOne();
   labelTimer -= dt;
   if (labelTimer <= 0) { labelTimer = 0.3; updateLabels(); }
   updateSprites();
@@ -2444,6 +2530,7 @@ function start() {
           await new Promise((r) => setTimeout(r, 15));
         }
         for (let i = 0; i < 100; i++) retexOne();
+        for (let i = 0; i < 200 && lodStep(); i++);
         for (let i = 0; i < 100 && detailStep(); i++);
         tileTimer = 0; labelTimer = 0;
         frame(0);
