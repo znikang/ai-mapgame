@@ -453,10 +453,17 @@ const PALACES = [
 ];
 // 自由廣場牌樓：在紀念堂中軸線的西端（位置取自資料裡牌樓的輪廓），寬約 80 公尺、高約 30 公尺
 const GATE = { x: -830.1, z: -405.3, angle: 1.078, first: [-831.55, -402.14] };
+// 台北府城的城門（位置取自資料裡的輪廓）。北門保留清代原貌：封閉的紅色城樓、灰瓦歇山頂；
+// 景福門（東門）是後來改建的宮殿式：城台上一圈紅柱、重簷屋頂
+const CITY_GATES = [
+  { name: '北門（承恩門）', x: -895.67, z: -527.76, hu: 0.76, hv: 0.57, angle: 1.302 + Math.PI / 2, first: [-896.25, -528.5], palace: false },
+  { name: '景福門（東門）', x: -830.56, z: -431.5, hu: 0.88, hv: 0.68, angle: -0.258 + Math.PI / 2, first: [-831.29, -431.16], palace: true },
+];
 // 有專屬造型、要略過原本方塊的建築（用輪廓的第一個點判斷）
 const isBridgeTower = (x, z) => {
   if (Math.hypot(x - (DJ.ax + DJ.dx * DJ.tower), z - (DJ.az + DJ.dz * DJ.tower)) < 4) return true;
   for (const P of PALACES) if (Math.abs(x - P.first[0]) + Math.abs(z - P.first[1]) < 0.3) return true;
+  for (const G of CITY_GATES) if (Math.abs(x - G.first[0]) + Math.abs(z - G.first[1]) < 0.3) return true;
   return Math.abs(x - GATE.first[0]) + Math.abs(z - GATE.first[1]) < 0.3;
 };
 // 中國宮殿式建築：白色台基、一圈紅柱、重簷的黃色琉璃瓦屋頂。
@@ -489,8 +496,55 @@ function addGate() {
   scene.add(g);
   addSprite('自由廣場', GATE.x, GATE.z, 'place', 2);
 }
+function addCityGates() {
+  for (const G of CITY_GATES) {
+    if (!tileSet.has(Math.floor(G.x / TS) + '_' + Math.floor(G.z / TS))) continue;
+    const g = new T.Group(), box = (sx, sy, sz) => new T.BoxGeometry(sx, sy, sz), hu = G.hu, hv = G.hv, V = (x, y, z) => new T.Vector3(x, y, z);
+    g.position.set(G.x, coarseH(G.x, G.z) - 0.02, G.z);
+    g.rotation.y = G.angle;
+    const dark = stdMat(0.05, 0.04, 0.04, { roughness: 0.9 });
+    if (!G.palace) {
+      // 北門：下層是厚實的城台與門洞，上層是幾乎不開窗的封閉城樓（防禦用），屋頂是單簷歇山
+      const brick = stdMat(0.56, 0.2, 0.14, { roughness: 0.85 }, [0.5, 0.2, 0.1]), stone = stdMat(0.6, 0.57, 0.52, { roughness: 0.9 }, [0.25, 0.22, 0.18]);
+      const tile = stdMat(0.34, 0.27, 0.24, { roughness: 0.7 }, [0.1, 0.07, 0.05]);
+      part(g, box(hu * 2, 0.16, hv * 2), stone, 0, 0.08, 0);
+      part(g, box(hu * 1.9, 0.5, hv * 1.9), brick, 0, 0.41, 0);
+      part(g, box(0.36, 0.42, hv * 1.92), dark, 0, 0.21, 0);                       // 門洞（前後貫通）
+      part(g, box(hu * 1.6, 0.34, hv * 1.56), brick, 0, 0.83, 0);
+      for (const sd of [-1, 1]) for (const x of [-0.42, 0.42]) part(g, box(0.1, 0.1, 0.03), dark, x * hu, 0.86, sd * hv * 0.79);   // 小小的方窗
+      frustum(g, tile, 1.0, 0.56, 0.17, 1.0, hu * 0.9, hv * 0.9);
+      const prism = new T.CylinderGeometry(1, 1, 1, 3, 1);
+      prism.rotateZ(Math.PI / 2); prism.rotateX(Math.PI * 1.5);
+      part(g, prism, tile, 0, 1.17 + 0.07, 0).scale.set(hu * 1.02, 0.2, hv * 0.48);
+      part(g, box(hu * 1.06, 0.035, 0.05), tile, 0, 1.44, 0);
+    } else {
+      // 景福門：石砌城台加門洞，上面是一圈紅柱的殿身與重簷綠瓦屋頂
+      const stone = stdMat(0.62, 0.59, 0.54, { roughness: 0.9 }, [0.28, 0.25, 0.2]), red = stdMat(0.62, 0.1, 0.07, { roughness: 0.65 }, [0.5, 0.14, 0.05]);
+      const tile = stdMat(0.16, 0.42, 0.3, { roughness: 0.45 }, [0.05, 0.16, 0.1]), trim = stdMat(0.85, 0.62, 0.14, { roughness: 0.5 }, [0.3, 0.2, 0.03]);
+      part(g, box(hu * 2, 0.56, hv * 2), stone, 0, 0.28, 0);
+      part(g, box(0.4, 0.42, hv * 2.02), dark, 0, 0.21, 0);
+      part(g, box(hu * 2.06, 0.05, hv * 2.06), stone, 0, 0.58, 0);
+      part(g, box(hu * 1.3, 0.36, hv * 1.2), red, 0, 0.79, 0);
+      const cols = [];
+      for (let i = 0; i <= 5; i++) for (const sd of [-1, 1]) cols.push([V(-hu * 0.8 + hu * 1.6 * i / 5, 0.6, sd * hv * 0.76), V(-hu * 0.8 + hu * 1.6 * i / 5, 0.97, sd * hv * 0.76), 0.028]);
+      for (let i = 1; i < 3; i++) for (const sd of [-1, 1]) cols.push([V(sd * hu * 0.8, 0.6, -hv * 0.76 + hv * 1.52 * i / 3), V(sd * hu * 0.8, 0.97, -hv * 0.76 + hv * 1.52 * i / 3), 0.028]);
+      rods(g, cols, red);
+      part(g, box(hu * 1.68, 0.04, hv * 1.6), trim, 0, 0.99, 0);
+      frustum(g, tile, 1.0, 0.74, 0.12, 1.01, hu * 0.96, hv * 0.96);
+      part(g, box(hu * 1.2, 0.1, hv * 1.1), red, 0, 1.18, 0);
+      frustum(g, tile, 0.86, 0.5, 0.14, 1.23, hu * 0.9, hv * 0.9);
+      const prism = new T.CylinderGeometry(1, 1, 1, 3, 1);
+      prism.rotateZ(Math.PI / 2); prism.rotateX(Math.PI * 1.5);
+      part(g, prism, tile, 0, 1.37 + 0.06, 0).scale.set(hu * 0.9, 0.18, hv * 0.4);
+      part(g, box(hu * 0.94, 0.035, 0.05), trim, 0, 1.61, 0);
+    }
+    scene.add(g);
+    addSprite(G.name, G.x, G.z, 'place', 2);
+  }
+}
 function addPalaces() {
   addGate();
+  addCityGates();
   for (const P of PALACES) {
     if (!tileSet.has(Math.floor(P.x / TS) + '_' + Math.floor(P.z / TS))) continue;
     const g = new T.Group(), box = (sx, sy, sz) => new T.BoxGeometry(sx, sy, sz);
@@ -1871,7 +1925,35 @@ function makeRT(size) {
 const msaaRTs = new Map();
 const blitScene = new T.Scene(), blitCam = new T.OrthographicCamera(-1, 1, 1, -1, 0, 1);
 blitCam.position.z = 0.5;
-const blitMat = new T.MeshBasicMaterial({ toneMapped: false, depthTest: false, depthWrite: false, fog: false });
+// 複製到區塊貼圖時順手「補縫」：分開畫的車道之間常夾著幾公尺寬的人行道色（圓環的內外圈之間、
+// 雙向車道中間、路口的小碎塊），看起來坑坑巴巴。這裡把「人行道色、而且相對的兩側幾公尺內都是路面」的像素改成路面色；
+// 一般的路緣只有一側是路面，不受影響。uR 是往兩側找多遠（貼圖座標），太小（遠景）時等於不處理。
+const blitMat = new T.ShaderMaterial({
+  toneMapped: false, depthTest: false, depthWrite: false, fog: false,
+  uniforms: { map: { value: null }, uR: { value: 0 } },
+  vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+  fragmentShader: `uniform sampler2D map; uniform float uR; varying vec2 vUv;
+    bool isRoad(vec3 c) { float mx = max(c.r, max(c.g, c.b)), mn = min(c.r, min(c.g, c.b)); return mx - mn < 0.02 && mx > 0.012 && mx < 0.1; }
+    bool isSide(vec3 c) { float mx = max(c.r, max(c.g, c.b)), mn = min(c.r, min(c.g, c.b)); return mx - mn < 0.035 && mx >= 0.1 && mx < 0.22; }
+    void main(){
+      vec4 c = texture2D(map, vUv);
+      if (uR > 0.0005 && isSide(c.rgb)) {
+        for (int a = 0; a < 4; a++) {
+          float ang = float(a) * 0.7853982;
+          vec2 d = vec2(cos(ang), sin(ang)) * uR;
+          vec3 ra = vec3(-1.0), rb = vec3(-1.0);
+          for (int k = 1; k <= 5; k++) {
+            float t = float(k) / 5.0;
+            vec3 p = texture2D(map, vUv + d * t).rgb, q = texture2D(map, vUv - d * t).rgb;
+            if (ra.r < 0.0 && isRoad(p)) ra = p;
+            if (rb.r < 0.0 && isRoad(q)) rb = q;
+          }
+          if (ra.r >= 0.0 && rb.r >= 0.0) { c.rgb = min(ra, rb); break; }
+        }
+      }
+      gl_FragColor = c;
+    }`,
+});
 blitScene.add(new T.Mesh(new T.PlaneGeometry(2, 2), blitMat));
 function bakeAA(rt, x0, z0, x1, z1) {
   const size = rt.width;
@@ -1879,8 +1961,8 @@ function bakeAA(rt, x0, z0, x1, z1) {
   let m = msaaRTs.get(size);
   if (!m) { m = new T.WebGLRenderTarget(size, size, { depthBuffer: false, samples: 4 }); msaaRTs.set(size, m); }
   bake(m, x0, z0, x1, z1);
-  blitMat.map = m.texture;
-  blitMat.needsUpdate = true;
+  blitMat.uniforms.map.value = m.texture;
+  blitMat.uniforms.uR.value = 0.34 / Math.abs(x1 - x0);   // 兩側各找 3.4 公尺，所以 7 公尺以內的縫會被補起來
   renderer.setRenderTarget(rt);
   renderer.render(blitScene, blitCam);
   renderer.setRenderTarget(null);
