@@ -1705,7 +1705,7 @@ function heightAt(x, z) {
 }
 
 // ---------------------------------------------------------------- 小人
-// 一個自己在馬路邊走的小人，讓玩家在地圖上追。路線用遠景資料裡的主要道路（整張圖隨時都在，
+// 一個自己在馬路邊走的小人，地圖上有標記，想看他就自己找過去（沒有輸贏，他就只是一直走）。路線用遠景資料裡的主要道路（整張圖隨時都在，
 // 不必等區塊載入）：走到路口有機會轉彎，走到盡頭或水邊就回頭。為了看得到，他比真人大，約 4 公尺高。
 const MIN_DIST = 8;
 const WALKER = { on: false, group: null, mark: null, parts: {}, ri: 0, vi: 0, dir: 1, t: 0, x: 0, z: 0, y: 0, yaw: 0, phase: 0, caught: 0, follow: false, nodes: null, speed: 0.42, rest: 0 };
@@ -1807,21 +1807,14 @@ function walkerStep(dt) {
   const ms = clamp(view.dist * 0.045, 0.5, 60);
   W.mark.position.set(W.x, W.y + 0.5 + ms * 0.15 + Math.abs(Math.sin(ENV.time.value * 3)) * ms * 0.12, W.z);
   W.mark.scale.set(ms, ms * 1.25, 1);
-  // 追到了：視角中心夠近、也拉得夠近。他會嚇一跳，跑到幾百公尺外的另一條路上
   const dist = Math.hypot(W.x - view.x, W.z - view.z);
-  if (!W.follow && dist < Math.max(1.2, view.dist * 0.05) && view.dist < 70) {
-    W.caught++;
-    toast('抓到了！第 ' + W.caught + ' 次　他又跑掉了…');
-    walkerSpawn(W.x, W.z, 40, 110);
-    W.rest = 0;
-  }
   if (W.follow) { view.x += (W.x - view.x) * Math.min(1, dt * 4 + (dt === 0 ? 1 : 0)); view.z += (W.z - view.z) * Math.min(1, dt * 4 + (dt === 0 ? 1 : 0)); }
   // 畫面上的提示：他在哪個方向、多遠
   const el = $('walkInfo');
   if (el) {
     const DIRS = ['北', '東北', '東', '東南', '南', '西南', '西', '西北'], bearing = Math.atan2(W.x - view.x, -(W.z - view.z));
     const m = dist * 10, far = m >= 1000 ? (m / 1000).toFixed(1) + ' 公里' : Math.round(m / 10) * 10 + ' 公尺';
-    el.textContent = W.follow ? '跟著小人走' : dist < 2 ? '小人就在這附近' : '小人在' + DIRS[Math.round(((bearing / (Math.PI * 2)) + 1) * 8) % 8] + '方 ' + far + (W.caught ? '　已抓到 ' + W.caught + ' 次' : '');
+    el.textContent = W.follow ? '跟著小人走' : dist < 2 ? '小人就在這附近' : '小人在' + DIRS[Math.round(((bearing / (Math.PI * 2)) + 1) * 8) % 8] + '方 ' + far;
   }
 }
 let toastTimer = 0;
