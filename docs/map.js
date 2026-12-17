@@ -74,7 +74,8 @@ const WEATHERS = {
   snow: { label: '雪', g: 0.8, sun: 0.3, hemi: 1.4, fog: 2.4, cloud: 1, rain: 0, snow: 1 },
 };
 let weather = 'clear';
-const ENV = { time: { value: 0 }, cover: { value: 0.3 }, cloudCol: { value: col(1, 1, 1) }, fogK: 1, snow: { value: 0 } };   // snow：積雪程度，屋頂、地面、樹的著色器共用
+const NIGHT_U = { value: 0 };       // 給天空著色器用的日夜值（跟 NIGHT 同步）
+const ENV = { clear: { value: 1 }, time: { value: 0 }, cover: { value: 0.3 }, cloudCol: { value: col(1, 1, 1) }, fogK: 1, snow: { value: 0 } };   // snow：積雪程度，屋頂、地面、樹的著色器共用
 const NOISE_GLSL = `
 float hN(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float vN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -85,13 +86,22 @@ const sky = new T.Mesh(
   new T.SphereGeometry(1, 24, 12),
   new T.ShaderMaterial({
     side: T.BackSide, depthWrite: false, depthTest: false, fog: false,
-    uniforms: { top: { value: DAY.top.clone() }, bottom: { value: DAY.sky.clone() }, uTime: ENV.time, uCover: ENV.cover, uCloud: ENV.cloudCol },
+    uniforms: { top: { value: DAY.top.clone() }, bottom: { value: DAY.sky.clone() }, uTime: ENV.time, uCover: ENV.cover, uCloud: ENV.cloudCol, uNight: NIGHT_U, uClear: ENV.clear, uSun: { value: new T.Vector3(0.5, 0.72, 0.62).normalize() } },
     vertexShader: 'varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-    fragmentShader: 'uniform vec3 top; uniform vec3 bottom; uniform float uTime; uniform float uCover; uniform vec3 uCloud; varying vec3 vP;' + NOISE_GLSL + `
+    fragmentShader: 'uniform vec3 top; uniform vec3 bottom; uniform float uTime; uniform float uCover; uniform vec3 uCloud; uniform float uNight; uniform float uClear; uniform vec3 uSun; varying vec3 vP;' + NOISE_GLSL + `
       void main(){
         vec3 d = normalize(vP);
         float h = clamp(d.y * 1.6, 0.0, 1.0);
         vec3 c = mix(bottom, top, pow(h, 0.7));
+        // 太陽（夜晚是月亮）與周圍的光暈；夜晚再加上星星。天氣越陰越看不到
+        float sd = max(dot(d, uSun), 0.0);
+        float disc = smoothstep(0.9992, 0.9996, sd);
+        c += mix(vec3(1.0, 0.93, 0.75) * (disc * 2.0 + pow(sd, 180.0) * 0.5 + pow(sd, 12.0) * 0.12), vec3(0.9, 0.92, 1.0) * (disc * 0.9 + pow(sd, 300.0) * 0.25), uNight) * uClear;
+        if (uNight > 0.5 && d.y > 0.02) {
+          vec2 sp = d.xz / (d.y + 0.3) * 110.0;
+          float st = step(0.997, hN(floor(sp))) * (0.5 + 0.5 * sin(uTime * 2.0 + hN(floor(sp) + 7.0) * 40.0));
+          c += vec3(0.8, 0.85, 1.0) * st * smoothstep(0.02, 0.25, d.y) * uClear;
+        }
         if (d.y > 0.015) {
           // 把天球投影到一個平面上畫雲，越靠近地平線越淡
           vec2 uv = d.xz / (d.y + 0.12) * 1.3 + vec2(uTime * 0.012, uTime * 0.005);
@@ -499,6 +509,8 @@ varying vec2 vH;
 float h1(float n) { return fract(sin(n * 12.9898) * 43758.5453); }
 float h2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float band(float x, float a, float b) { return step(a, x) * step(x, b); }
+float sN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(h2(i), h2(i + vec2(1.0, 0.0)), f.x), mix(h2(i + vec2(0.0, 1.0)), h2(i + vec2(1.0, 1.0)), f.x), f.y); }
 ` + sh.fragmentShader
       .replace('#include <color_fragment>', `#include <color_fragment>
       float winMask = 0.0;
@@ -516,6 +528,9 @@ float band(float x, float a, float b) { return step(a, x) * step(x, b); }
           float v = vWp.y - vH.x;                              // 相對於該棟地面的高度
           // 依「一個螢幕像素涵蓋多少立面」淡出細節：窗格接近像素大小時改用平均色，消除閃爍與鋸齒
           float pxw = max(fwidth(u), fwidth(vWp.y));
+          // 圓角上牆面的切線一直在轉，窗格座標會亂掉：那裡不畫窗、夜晚也不發光
+          float pp = length(fwidth(vWp.xz)) + 1e-5;
+          float corner = clamp((fwidth(u) - 3.0 * pp) / (3.0 * pp), 0.0, 1.0);
           fade = min(fade, clamp(1.0 - (pxw - 0.06) / 0.11, 0.0, 1.0));
           float fl = floor(v / 0.32);
           float fy = fract(v / 0.32);
@@ -605,14 +620,14 @@ float band(float x, float a, float b) { return step(a, x) * step(x, b); }
           c *= mix(0.7, 1.0, smoothstep(0.0, 0.45, max(v, 0.0)));   // 靠近地面略暗，讓建築站得住
           diffuseColor.rgb = mix(base * 0.8, c, fade);
           winMask = win * fade;
-          nightGlow = mix(avgGlow, glow, fade) * uNight;
+          nightGlow = mix(avgGlow, glow, fade) * uNight * (1.0 - corner);
         } else {
-          float n = h2(floor(vWp.xz * 6.0));                   // 屋頂：一點細碎的明暗
+          float n = sN(vWp.xz * 0.8) * 0.65 + sN(vWp.xz * 2.6) * 0.35;   // 屋頂：柔和的深淺變化（大塊、沒有格子）
           float pxr = fwidth(vWp.x) + fwidth(vWp.z);
           fade = min(fade, clamp(1.0 - (pxr - 0.06) / 0.12, 0.0, 1.0));
           // 牆頂的倒角（法線介於水平與朝上之間）跟牆頂收邊同色、不加雜點
           if (style < 6.5 && vWn.y < 0.98) diffuseColor.rgb = base * 1.12;
-          else diffuseColor.rgb = base * mix(1.0, 0.9 + n * 0.2, fade);
+          else diffuseColor.rgb = base * mix(1.0, 0.93 + n * 0.14, fade);
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.9, 0.92, 0.95), uSnow * smoothstep(0.3, 0.85, vWn.y) * 0.92);   // 積雪：朝上的面變白
         }
       }`)
@@ -1093,7 +1108,7 @@ function treeGeo(build, lo = 0.5) {
         pos.push(c * d - sn * w, y, sn * d + c * w, c * d + sn * w, y, sn * d - c * w);
         nor.push(c * 0.35, 0.94, sn * 0.35, c * 0.35, 0.94, sn * 0.35);
       }
-      for (let k = 0; k < N; k++) { const o = base + k * 2; idx.push(o, o + 1, o + 2, o + 1, o + 3, o + 2); }
+      for (let k = 0; k < N; k++) { const o = base + k * 2; idx.push(o, o + 2, o + 1, o + 1, o + 2, o + 3); }
     },
   };
   build(api);
@@ -1155,16 +1170,62 @@ function treeWeights(z) {
   return TREES.map((tr) => { const w = tr.w; return t > 0 ? w[0] + (w[1] - w[0]) * t : w[0] + (w[2] - w[0]) * -t; });
 }
 // wl：treeWeights 的結果；hm：這棵樹所在的海拔（公尺）；r：0~1 的亂數
-function pickTree(wl, hm, r) {
+// 森林範圍（遠景資料裡的大片樹林與灌叢）
+let FOREST = [];
+function initForest() {
+  FOREST = (OV.g || []).filter((g) => g[0] === 2).map((g) => {
+    const q = g[1];
+    let x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9;
+    for (let i = 0; i < q.length; i += 2) { x0 = Math.min(x0, q[i]); x1 = Math.max(x1, q[i]); z0 = Math.min(z0, q[i + 1]); z1 = Math.max(z1, q[i + 1]); }
+    return { q, x0, z0, x1, z1 };
+  });
+}
+const inForest = (x, z, list) => { for (const f of list) if (x >= f.x0 && x <= f.x1 && z >= f.z0 && z <= f.z1 && inPoly(x, z, f.q)) return true; return false; };
+// 沒有資料檔的區塊（純山林）只要有森林也要建立，否則山上永遠沒有樹
+const forestTileCache = new Map();
+function isForestTile(key) {
+  let v = forestTileCache.get(key);
+  if (v === undefined) {
+    const [tx, tz] = key.split('_').map(Number), ox = tx * TS, oz = tz * TS;
+    v = false;
+    for (const [fx, fz] of [[0.5, 0.5], [0.2, 0.2], [0.8, 0.2], [0.2, 0.8], [0.8, 0.8]]) if (inForest(ox + fx * TS, oz + fz * TS, FOREST)) { v = true; break; }
+    forestTileCache.set(key, v);
+  }
+  return v;
+}
+// 回傳 [x, z, 大小, ...]（區塊內座標、單位公分，跟資料檔裡的樹同格式）
+function forestTrees(ox, oz, blk) {
+  const list = FOREST.filter((f) => f.x1 >= ox && f.x0 <= ox + TS && f.z1 >= oz && f.z0 <= oz + TS), out = [];
+  if (!list.length) return out;
+  const step = quality === 'high' ? 2.1 : quality === 'med' ? 2.5 : 3.4, n = Math.floor(TS / step);
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    const hh = (Math.imul(Math.round(ox) + i * 31 + 5, 73856093) ^ Math.imul(Math.round(oz) + j * 17 + 3, 19349663)) >>> 0;
+    const x = (i + 0.15 + ((hh >>> 4) % 100) / 143) * step, z = (j + 0.15 + ((hh >>> 12) % 100) / 143) * step;
+    if (!inForest(ox + x, oz + z, list) || (blk && blk(x, z, -1))) continue;
+    out.push(Math.round(x * 100), Math.round(z * 100), 215 + (hh >>> 20) % 125);
+  }
+  return out;
+}
+// 森林裡的樹種比重（依 TREES 的順序）：以一般的闊葉樹為主，山上換成柳杉；花樹只是點綴
+const FOREST_LOW = [22, 14, 4, 26, 0, 0, 0, 0, 1, 0, 6, 10, 2, 2, 3, 0, 3, 6, 1, 0];
+const FOREST_HIGH = [12, 12, 0, 14, 0, 0, 0, 0, 2, 0, 6, 5, 30, 6, 6, 0, 0, 5, 0, 2];
+function pickTree(wl, hm, r, forest) {
   const a = clamp((hm - 80) / 250, 0, 1), b = clamp((hm - 500) / 400, 0, 1);
   let tot = 0;
   const w = TREE_TMP;
+  if (forest) {
+    for (let k = 0; k < TREES.length; k++) { w[k] = FOREST_LOW[k] + (FOREST_HIGH[k] - FOREST_LOW[k]) * b; tot += w[k]; }
+    let x = r * tot;
+    for (let k = 0; k < TREES.length; k++) { x -= w[k]; if (x < 0) return k; }
+    return 0;
+  }
   for (let k = 0; k < TREES.length; k++) { const v = wl[k] + (TREES[k].w[3] - wl[k]) * a; w[k] = v + (TREES[k].w[4] - v) * b; tot += w[k]; }
   let x = r * tot;
   for (let k = 0; k < TREES.length; k++) { x -= w[k]; if (x < 0) return k; }
   return 0;
 }
 const TREE_TMP = new Float32Array(TREES.length);
+const WILD = GREENS.concat(DARKS, [col(0.16, 0.36, 0.16), col(0.24, 0.44, 0.2)]);
 const treeTrunk = new T.CylinderGeometry(0.035, 0.06, 0.4, 5, 1, true);
 const sharedGeo = new Set([...TREES.map((t) => t.geo), treeTrunk]);   // 所有區塊共用，卸載區塊時不能釋放
 const treeMat = new T.MeshStandardMaterial({ roughness: 0.95, vertexColors: true, side: T.DoubleSide });   // 椰子葉是薄片，兩面都要畫
@@ -1194,6 +1255,56 @@ function lampPoints(pos, material) {
   const g = new T.BufferGeometry();
   g.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
   const pts = new T.Points(g, material);
+  pts.visible = NIGHT.value > 0;
+  pts.userData.lamp = true;
+  return pts;
+}
+
+// 夜晚的車流：主要道路上一顆顆移動的光點，一個方向是白色車頭燈、另一個方向是紅色車尾燈。
+// 每顆光點記住所在路段的兩端，位置在著色器裡隨時間算，不佔 CPU。
+const trafficMat = new T.ShaderMaterial({
+  transparent: true, depthWrite: false, fog: false, blending: T.AdditiveBlending,
+  uniforms: { uTime: ENV.time, uPx: { value: 1 } },
+  vertexShader: `attribute vec3 aB; attribute vec3 aInfo; uniform float uTime; uniform float uPx; varying vec3 vC;
+    void main(){
+      float len = aInfo.x, dir = aInfo.z;
+      float t = fract(aInfo.y + uTime * 1.3 / len);
+      vec3 a = dir > 0.0 ? position : aB, b = dir > 0.0 ? aB : position;
+      vec3 p = mix(a, b, t);
+      vec3 fw = normalize(b - a);
+      p += vec3(-fw.z, 0.0, fw.x) * 0.14;                // 靠右行駛
+      vC = dir > 0.0 ? vec3(1.0, 0.95, 0.8) : vec3(1.0, 0.12, 0.08);
+      vec4 mv = viewMatrix * modelMatrix * vec4(p, 1.0);
+      gl_Position = projectionMatrix * mv;
+      gl_PointSize = clamp(uPx * 22.0 / -mv.z, 1.5, 5.0 * uPx);
+    }`,
+  fragmentShader: 'varying vec3 vC; void main(){ float d = length(gl_PointCoord - 0.5); if (d > 0.5) discard; gl_FragColor = vec4(vC * (1.0 - d * 1.6), 1.0); }',
+});
+function trafficPoints(d, sc, hf) {
+  const A = [], B = [], I = [];
+  d.r.forEach((r, ri) => {
+    if (r[2] !== 0 || r[0] > 2) return;
+    const q = r[3], gap = r[0] === 0 ? 3.5 : r[0] === 1 ? 5 : 8;
+    for (let i = 0; i + 3 < q.length; i += 2) {
+      const ax = q[i] * sc, az = q[i + 1] * sc, bx = q[i + 2] * sc, bz = q[i + 3] * sc, L = Math.hypot(bx - ax, bz - az);
+      if (L < 0.3) continue;
+      const ya = hf(ax, az) + 0.08, yb = hf(bx, bz) + 0.08;
+      for (const dir of [1, -1]) {
+        // 路段比車距短時，用固定的亂數決定這一段有沒有車，整條路的密度才會一致
+        let n = Math.floor(L / gap);
+        const seed = (Math.imul(q[i] + ri * 7 + (dir > 0 ? 0 : 911), 73856093) ^ Math.imul(q[i + 1], 19349663)) >>> 0;
+        if ((seed % 1000) / 1000 < L / gap - n) n++;
+        for (let k = 0; k < n; k++) { A.push(ax, ya, az); B.push(bx, yb, bz); I.push(L, (k + ((seed >>> 10) % 100) / 100) / n, dir); }
+      }
+    }
+  });
+  if (!A.length) return null;
+  const g = new T.BufferGeometry();
+  g.setAttribute('position', new T.Float32BufferAttribute(A, 3));
+  g.setAttribute('aB', new T.Float32BufferAttribute(B, 3));
+  g.setAttribute('aInfo', new T.Float32BufferAttribute(I, 3));
+  const pts = new T.Points(g, trafficMat);
+  pts.frustumCulled = false;
   pts.visible = NIGHT.value > 0;
   pts.userData.lamp = true;
   return pts;
@@ -1335,10 +1446,13 @@ function withWater(sh, mode) {
   sh.uniforms.uTime = ENV.time;
   sh.uniforms.uWaterRef = { value: WATER_REF };
   sh.uniforms.uSnow = ENV.snow;
+  sh.uniforms.uNight = NIGHT;
+  sh.uniforms.uSeaRef = { value: DAY.sea };
+  sh.uniforms.uHill = { value: col(0.3, 0.52, 0.26) };
   sh.uniforms.uSkyTop = sky.material.uniforms.top;
   sh.uniforms.uSkyBot = sky.material.uniforms.bottom;
   sh.vertexShader = 'varying vec3 vWaterP;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vWaterP = (modelMatrix * vec4(transformed, 1.0)).xyz;');
-  sh.fragmentShader = 'uniform float uTime;\nuniform float uSnow;\nuniform vec3 uWaterRef;\nuniform vec3 uSkyTop;\nuniform vec3 uSkyBot;\nvarying vec3 vWaterP;\nfloat waterMask = 0.0;\nvec3 waterN = vec3(0.0, 1.0, 0.0);\n' + NOISE_GLSL + `
+  sh.fragmentShader = 'uniform float uTime;\nuniform float uSnow;\nuniform float uNight;\nuniform vec3 uSeaRef;\nuniform vec3 uHill;\nfloat roadGlow = 0.0;\nuniform vec3 uWaterRef;\nuniform vec3 uSkyTop;\nuniform vec3 uSkyBot;\nvarying vec3 vWaterP;\nfloat waterMask = 0.0;\nvec3 waterN = vec3(0.0, 1.0, 0.0);\n' + NOISE_GLSL + `
 float waveH(vec2 p) {
   return vN(p * 1.3 + vec2(uTime * 0.32, uTime * 0.18)) * 0.6 + vN(p * 3.4 - vec2(uTime * 0.45, -uTime * 0.3)) * 0.3 + vN(p * 8.0 + vec2(-uTime * 0.6, uTime * 0.7)) * 0.1;
 }
@@ -1346,6 +1460,21 @@ float waveH(vec2 p) {
     .replace('#include <map_fragment>', `#include <map_fragment>
       {
         ${mode === 'all' ? 'waterMask = 1.0;' : 'waterMask = 1.0 - smoothstep(0.035, 0.1, distance(diffuseColor.rgb, uWaterRef));'}
+        ${mode === 'all' ? '' : `
+        // 海的底色被貼到山坡上的地方（海岸線資料缺了一塊陸地）：有高度的「海」改畫成山坡的綠色
+        float seaK = 1.0 - smoothstep(0.01, 0.022, distance(diffuseColor.rgb, uSeaRef));
+        if (seaK > 0.0 && vWaterP.y > 0.35) {
+          float hk = seaK * smoothstep(0.35, 0.8, vWaterP.y);
+          diffuseColor.rgb = mix(diffuseColor.rgb, uHill, hk);
+          waterMask *= 1.0 - hk;
+        }
+        // 水的顏色出現在陡坡上（水域範圍的資料畫過了山頭）：水不可能掛在陡坡上，改畫成山坡
+        float wny = dot(vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]), normalize(vNormal));
+        float steep = (1.0 - smoothstep(0.8, 0.92, wny)) * smoothstep(0.3, 0.6, vWaterP.y) * waterMask;
+        if (steep > 0.0) { diffuseColor.rgb = mix(diffuseColor.rgb, uHill, steep); waterMask *= 1.0 - steep; }
+        // 夜晚的街道：路面（深灰色）被路燈照成暖色，從空中看是一張發亮的路網
+        float mx = max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b)), mn = min(diffuseColor.r, min(diffuseColor.g, diffuseColor.b));
+        roadGlow = (1.0 - smoothstep(0.008, 0.025, mx - mn)) * (1.0 - smoothstep(0.1, 0.14, mx)) * step(0.012, mx) * uNight;`}
         diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.88, 0.9, 0.93), uSnow * (1.0 - waterMask) * (0.55 + 0.3 * vN(vWaterP.xz * 0.8)));   // 積雪：水面以外的地面變白，路面透出一點底色
         if (waterMask > 0.01) {
           vec2 p = vWaterP.xz;
@@ -1365,6 +1494,7 @@ float waveH(vec2 p) {
         }
       }`)
     .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = mix(roughnessFactor, 0.22, waterMask);')
+    .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += roadGlow * vec3(1.0, 0.6, 0.26) * (0.16 + 0.08 * vN(vWaterP.xz * 0.35));')
     .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n if (waterMask > 0.01) normal = normalize(mix(normal, normalize(mat3(viewMatrix) * waterN), waterMask));')
     .replace('#include <opaque_fragment>', `if (waterMask > 0.01) {
         // 視線越貼近水面，反射的天空越多（菲涅耳效應）；反射方向朝上的部分取天頂色，貼近地平線取天邊色
@@ -1415,11 +1545,13 @@ function applyEnv() {
   scene.fog.color.copy(scene.background);
   sky.material.uniforms.top.value.copy(C.top).lerp(tmpC.copy(grey).multiplyScalar(on ? 0.6 : 0.82), W.g);
   sky.material.uniforms.bottom.value.copy(scene.background);
-  hemi.intensity = (on ? 0.16 : 1.0) * W.hemi;
+  hemi.intensity = (on ? 0.21 : 1.0) * W.hemi;
   hemi.color.copy(on ? col(0.35, 0.45, 0.8) : col(0.8, 0.88, 1.0)).lerp(on ? col(0.4, 0.45, 0.6) : col(0.86, 0.88, 0.9), W.g);
   sun.intensity = (on ? 0.35 : 4.5) * W.sun;            // 夜晚把太陽當成月光
   sun.color.copy(on ? col(0.6, 0.72, 1.0) : col(1.0, 0.95, 0.86));
   ENV.cover.value = W.cloud;
+  ENV.clear.value = 1 - W.g;
+  NIGHT_U.value = NIGHT.value;
   ENV.fogK = W.fog;
   // 雲的顏色：晴天是白的，越陰越灰；夜晚只剩一點點亮度
   ENV.cloudCol.value.copy(on ? col(0.1, 0.11, 0.15) : col(1, 1, 1)).lerp(on ? col(0.05, 0.055, 0.07) : col(0.5, 0.53, 0.57), W.g * 0.85);
@@ -1489,6 +1621,7 @@ function updateCamera(dt) {
   cloudLayer.position.set(view.x, CLOUD_Y, view.z);
   cloudLayer.scale.set(cs, cs, 1);
   cloudLayer.material.uniforms.uFade.value = clamp((Math.abs(camera.position.y - CLOUD_Y) - 8) / 60, 0, 1);
+  trafficMat.uniforms.uPx.value = renderer.getPixelRatio();
   if (snowfall.visible) {
     const ss = clamp(view.dist * 1.1, 30, 500);
     snowfall.material.uniforms.uSize.value = ss;
@@ -1974,31 +2107,35 @@ function buildTile(key, d) {
     if (bm) { bm.castShadow = true; bm.receiveShadow = true; group.add(bm); }
   }
 
+  // 山林：大片的森林範圍只存在遠景資料裡，這裡在區塊內照固定的格點撒樹（位置由座標決定，每次載入都一樣）
+  const TL = FOREST.length ? d.t.concat(forestTrees(ox, oz, entry.blk)) : d.t;
   // 5. 樹：每棵依位置決定樹種、大小、方向與顏色，所以同一棵每次載入都一樣。
   // 行道樹（比較小的那些）大多跟著所在的 80 公尺方格選樹種，同一段路看起來才是同一種樹。
   // 樹種的比重跟著緯度與海拔變：北海岸多木麻黃、黑松；南邊多檳榔、竹子；山上多柳杉、楓香、櫻花。
-  const nt = d.t.length / 3;
+  const nt = TL.length / 3;
   if (nt) {
     const kind = new Uint8Array(nt), hash = new Uint32Array(nt), cntK = TREES.map(() => 0), wl = treeWeights(oz + TS / 2);
     for (let i = 0; i < nt; i++) {
-      const tx2 = d.t[i * 3], tz2 = d.t[i * 3 + 1];
+      const tx2 = TL[i * 3], tz2 = TL[i * 3 + 1];
       const hh = (Math.imul(tx2, 73856093) ^ Math.imul(tz2, 19349663)) >>> 0;
       const cell = (Math.imul((tx2 >> 13) + tx * 13 + 7, 83492791) ^ Math.imul((tz2 >> 13) + tz * 13 + 3, 2654435761)) >>> 0;
       hash[i] = hh;
-      const hm = hf(tx2 * sc, tz2 * sc) * 10;
-      kind[i] = pickTree(wl, hm, ((d.t[i * 3 + 2] < 105 && hh % 10 < 7 ? cell >>> 5 : hh >>> 3) % 10007) / 10007);
+      const hm = hf(tx2 * sc, tz2 * sc) * 10, wild = TL[i * 3 + 2] >= 200;   // 大小 200 以上是森林裡撒的樹
+      kind[i] = pickTree(wl, hm, ((TL[i * 3 + 2] < 105 && hh % 10 < 7 ? cell >>> 5 : hh >>> 3) % 10007) / 10007, wild);
       cntK[kind[i]]++;
     }
     const meshes = cntK.map((c, k) => (c ? new T.InstancedMesh(TREES[k].geo, treeMat, c) : null)), at = TREES.map(() => 0);
     const trunks = new T.InstancedMesh(treeTrunk, trunkMat, nt), m4 = new T.Matrix4(), rot = new T.Matrix4(), tc = new T.Color();
     for (let i = 0; i < nt; i++) {
       const hh = hash[i], k = kind[i], tr = TREES[k];
-      const x = d.t[i * 3] * sc, z = d.t[i * 3 + 1] * sc, s = d.t[i * 3 + 2] * sc * (0.88 + ((hh >>> 8) % 100) / 400), y = hf(x, z);
+      const x = TL[i * 3] * sc, z = TL[i * 3 + 1] * sc, s = TL[i * 3 + 2] * sc * (0.88 + ((hh >>> 8) % 100) / 400), y = hf(x, z);
       m4.makeScale(s, s * (0.92 + ((hh >>> 16) % 100) / 500), s);
       rot.makeRotationY(((hh >>> 4) % 628) / 100);
       m4.premultiply(rot).setPosition(x, y + tr.cy * s, z);
       meshes[k].setMatrixAt(at[k], m4);
-      tc.copy(tr.cols[(hh >>> 20) % tr.cols.length]).multiplyScalar(0.9 + ((hh >>> 24) % 100) / 500);
+      // 森林裡大多數的樹用一般的綠色，只有少數保留該樹種的花色或紅葉
+      const wild = TL[i * 3 + 2] >= 200 && (hh >>> 6) % 10 < 8;
+      tc.copy(wild ? WILD[(hh >>> 20) % WILD.length] : tr.cols[(hh >>> 20) % tr.cols.length]).multiplyScalar(0.9 + ((hh >>> 24) % 100) / 500);
       meshes[k].setColorAt(at[k]++, tc);
       m4.makeScale(s * tr.tr, s * tr.th / 0.4, s * tr.tr).setPosition(x, y + tr.th * s / 2, z);
       trunks.setMatrixAt(i, m4);
@@ -2022,6 +2159,8 @@ function buildTile(key, d) {
     }
   }
   if (lamps.length) group.add(lampPoints(lamps, lampMat));
+  const cars = trafficPoints(d, sc, hf);
+  if (cars) group.add(cars);
 
   scene.add(group);
   tiles.set(key, entry);
@@ -2089,7 +2228,7 @@ function updateTiles() {
     const cand = [];
     for (let i = -n; i <= n; i++) for (let j = -n; j <= n; j++) {
       const key = (cx + i) + '_' + (cz + j);
-      if (!tileSet.has(key)) continue;
+      if (!tileSet.has(key) && !isForestTile(key)) continue;
       const d = Math.hypot((cx + i + 0.5) * TS - view.x, (cz + j + 0.5) * TS - view.z);
       if (d < R + TS * 0.7) cand.push([d, key]);
     }
@@ -2101,6 +2240,7 @@ function updateTiles() {
   for (const key of wanted) {
     if (slots <= 0) break;
     if (tiles.has(key) || loading.has(key) || failed.has(key)) continue;
+    if (!tileSet.has(key)) { loading.add(key); slots--; arrived.push([key, { r: [], b: [], g: [], w: [], rv: [], t: [], n: [] }]); continue; }   // 純山林：沒有資料檔，直接建立空區塊再撒樹
     loading.add(key);
     slots--;
     loadScript(DATA + '/t/' + key + '.js', (ok) => { if (!ok) { loading.delete(key); failed.add(key); } });
@@ -2274,6 +2414,7 @@ function start() {
   if (!INDEX || !OV) { fail('載入失敗：找不到 ' + DATA + ' 資料夾裡的 index.js 或 overview.js。請先執行 tools/build_tiles.py。'); return; }
   TS = INDEX.ts;
   tileSet = new Set(INDEX.tiles);
+  initForest();
   const b = INDEX.bounds;
   MAX_DIST = Math.max(600, Math.max(b[2] - b[0], b[3] - b[1]) * 1.6);
   view.x = INDEX.start[0];
