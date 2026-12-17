@@ -71,9 +71,10 @@ const WEATHERS = {
   overcast: { label: '陰', g: 0.82, sun: 0.2, hemi: 1.3, fog: 1.7, cloud: 1, rain: 0 },
   rain: { label: '雨', g: 0.92, sun: 0.1, hemi: 1.1, fog: 2.6, cloud: 1, rain: 1 },
   fog: { label: '霧', g: 0.75, sun: 0.22, hemi: 1.25, fog: 6, cloud: 0.15, rain: 0 },
+  snow: { label: '雪', g: 0.8, sun: 0.3, hemi: 1.4, fog: 2.4, cloud: 1, rain: 0, snow: 1 },
 };
 let weather = 'clear';
-const ENV = { time: { value: 0 }, cover: { value: 0.3 }, cloudCol: { value: col(1, 1, 1) }, fogK: 1 };
+const ENV = { time: { value: 0 }, cover: { value: 0.3 }, cloudCol: { value: col(1, 1, 1) }, fogK: 1, snow: { value: 0 } };   // snow：積雪程度，屋頂、地面、樹的著色器共用
 const NOISE_GLSL = `
 float hN(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float vN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -160,6 +161,33 @@ const rain = (() => {
   return l;
 })();
 scene.add(rain);
+// 雪：跟雨同一套做法，改成慢慢飄的小白點
+const snowfall = (() => {
+  const N = 6000, pos = new Float32Array(N * 3);
+  for (let i = 0; i < N * 3; i++) pos[i] = Math.random();
+  const g = new T.BufferGeometry();
+  g.setAttribute('position', new T.BufferAttribute(pos, 3));
+  const m = new T.ShaderMaterial({
+    transparent: true, depthWrite: false, fog: false,
+    uniforms: { uTime: ENV.time, uCenter: { value: new T.Vector3() }, uSize: { value: 100 }, uPx: { value: 3 } },
+    vertexShader: `uniform float uTime; uniform vec3 uCenter; uniform float uSize; uniform float uPx;
+      void main(){
+        vec3 p = position;
+        p.y = fract(p.y - uTime * (0.07 + p.z * 0.05));
+        p.x = fract(p.x + sin(uTime * 0.6 + position.y * 40.0) * 0.012 + uTime * 0.01);
+        vec3 w = uCenter + (p - vec3(0.5, 0.0, 0.5)) * vec3(uSize, uSize * 0.8, uSize);
+        gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.0);
+        gl_PointSize = uPx * (0.6 + position.x * 0.9);
+      }`,
+    fragmentShader: 'void main(){ float d = length(gl_PointCoord - 0.5); if (d > 0.5) discard; gl_FragColor = vec4(1.0, 1.0, 1.0, 0.85 * (1.0 - d * 1.4)); }',
+  });
+  const pts = new T.Points(g, m);
+  pts.frustumCulled = false;
+  pts.visible = false;
+  pts.renderOrder = 6;
+  return pts;
+})();
+scene.add(snowfall);
 const hemi = new T.HemisphereLight(col(0.8, 0.88, 1.0), col(0.55, 0.52, 0.48), 1.0);
 scene.add(hemi);
 const sun = new T.DirectionalLight(col(1.0, 0.95, 0.86), 4.5);
@@ -306,6 +334,78 @@ function polyFill(geo, p, sc, y, c) {
 // 高架橋面：兩端貼著地面高度，中間取「地面」與「兩端連線」較高者再加上層高，
 // 這樣跨河、跨谷的橋不會跟著地形掉下去。topCol 是橋面顏色。
 const DECK = c8(0.7, 0.7, 0.68);
+// ---- 淡江大橋 ----
+// 資料裡橋面只是一般的高架道路。這裡把跨河那一段抬高，並補上主塔、斜拉鋼索與整片橋面。
+// A：八里端、B：淡水端（直線跨河段的兩端），TOWER：主塔在這條線上離 A 的距離（主塔偏淡水側）
+const DJ = { ax: -1851, az: -1890, bx: -1831, bz: -1966, tower: 52.7, lift: 1.3, deckY: 2.0 };
+DJ.len = Math.hypot(DJ.bx - DJ.ax, DJ.bz - DJ.az); DJ.dx = (DJ.bx - DJ.ax) / DJ.len; DJ.dz = (DJ.bz - DJ.az) / DJ.len;
+const sstep = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+// 世界座標 (x, z) 處橋面要多抬高多少；不在橋上就是 0
+function bridgeLift(x, z) {
+  const rx = x - DJ.ax, rz = z - DJ.az, along = rx * DJ.dx + rz * DJ.dz, side = Math.abs(rx * DJ.dz - rz * DJ.dx);
+  if (side > 6 || along < -18 || along > DJ.len + 18) return 0;
+  return DJ.lift * sstep(-16, 8, along) * (1 - sstep(DJ.len - 1.5, DJ.len + 16, along)) * (1 - sstep(4, 6, side));
+}
+// 資料裡主塔是一棟方柱狀的「建築」，改用專屬造型後要略過它
+const isBridgeTower = (x, z) => Math.hypot(x - (DJ.ax + DJ.dx * DJ.tower), z - (DJ.az + DJ.dz * DJ.tower)) < 4;
+let DECK_OX = 0, DECK_OZ = 0;        // 目前正在蓋的區塊原點（deck 用的是區塊內座標）
+function addDanjiangBridge() {
+  const g = new T.Group(), ang = Math.atan2(DJ.dx, DJ.dz);
+  const P = (along, side, y) => new T.Vector3(DJ.ax + DJ.dx * along + DJ.dz * side, y, DJ.az + DJ.dz * along - DJ.dx * side);
+  const white = stdMat(0.9, 0.91, 0.92, { roughness: 0.55 }, [0.5, 0.56, 0.7]);
+  const road = stdMat(0.2, 0.2, 0.21, { roughness: 0.9 });
+  const cableMat = stdMat(0.93, 0.94, 0.95, { roughness: 0.5, side: T.DoubleSide }, [0.45, 0.5, 0.62]);
+  // 橋面：一整片白色箱梁，上面一層深色路面。兩端跟著引道的坡度收下去
+  const slab = (w, th, yOff, mat) => {
+    const N = 40, s0 = -6, s1 = DJ.len + 6, pos = [], idx = [];
+    for (let i = 0; i <= N; i++) {
+      const a = s0 + (s1 - s0) * i / N, c = P(a, 0, 0), y = 0.7 + bridgeLift(c.x, c.z) + yOff;
+      for (const [sd, yy] of [[-w / 2, y], [w / 2, y], [w / 2 * 0.8, y - th], [-w / 2 * 0.8, y - th]]) { const q = P(a, sd, yy); pos.push(q.x, q.y, q.z); }
+      if (i) { const o = (i - 1) * 4; for (let k = 0; k < 4; k++) { const k2 = (k + 1) % 4; idx.push(o + k, o + k2, o + 4 + k2, o + k, o + 4 + k2, o + 4 + k); } }
+    }
+    const bg = new T.BufferGeometry();
+    bg.setAttribute('position', new T.BufferAttribute(new Float32Array(pos), 3));
+    bg.setIndex(idx);
+    bg.computeVertexNormals();
+    mat.side = T.DoubleSide;
+    part(g, bg, mat, 0, 0, 0);
+  };
+  slab(5.4, 0.32, -0.06, white);
+  slab(4.5, 0.02, -0.035, road);
+  // 主塔：一根修長的曲面塔，從橋面中央穿出，越往上越細（塔頂約海拔 211 公尺）
+  const prof = [[1.25, 0], [1.0, 1.2], [0.86, 2.2], [0.74, 5], [0.6, 9], [0.46, 13], [0.32, 17], [0.2, 20], [0.1, 21.1], [0.0, 21.1]].map((v) => new T.Vector2(v[0], v[1]));
+  const tower = part(g, new T.LatheGeometry(prof, 16), white, 0, 0, 0);
+  const tp = P(DJ.tower, 0, -0.3);
+  tower.position.copy(tp);
+  tower.rotation.y = ang;
+  tower.scale.set(0.75, 1, 1.5);                         // 斷面是順著橋向的長橢圓
+  // 斜拉鋼索：八里側（主跨）27 對、淡水側 20 對，在塔上由低到高排開
+  const pos = [], idx = [];
+  const cable = (a, b, w) => {
+    const d = b.clone().sub(a).normalize();
+    for (const u of [new T.Vector3(0, 1, 0), new T.Vector3(DJ.dz, 0, -DJ.dx)]) {
+      const sd = u.clone().sub(d.clone().multiplyScalar(u.dot(d))).normalize().multiplyScalar(w / 2), o = pos.length / 3;
+      for (const q of [a.clone().sub(sd), a.clone().add(sd), b.clone().add(sd), b.clone().sub(sd)]) pos.push(q.x, q.y, q.z);
+      idx.push(o, o + 1, o + 2, o, o + 2, o + 3);
+    }
+  };
+  const fan = (n, near, far, dir) => {
+    for (let i = 0; i < n; i++) {
+      const t = i / (n - 1), along = DJ.tower + dir * (near + (far - near) * t), ty = 9.5 + 10.2 * Math.pow(t, 0.9);
+      for (const sd of [-1, 1]) { const c = P(along, sd * 0.45, 0); cable(new T.Vector3(c.x, 0.7 + bridgeLift(c.x, c.z), c.z), P(DJ.tower + dir * 0.1, sd * 0.08, ty), 0.07); }
+    }
+  };
+  fan(27, 4.5, 44.5, -1);
+  fan(20, 3.5, 17.2, 1);
+  const cg = new T.BufferGeometry();
+  cg.setAttribute('position', new T.BufferAttribute(new Float32Array(pos), 3));
+  cg.setIndex(idx);
+  cg.computeVertexNormals();
+  part(g, cg, cableMat, 0, 0, 0).castShadow = false;
+  scene.add(g);
+  addSprite('淡江大橋', tp.x, tp.z, 'place', 1);
+}
+
 function deck(geo, p, sc, w, lev, th, pillars, hf, ox, oz, topCol) {
   const hw = w * 0.5, cnt = p.length >> 1;
   if (cnt < 2) return;
@@ -313,7 +413,7 @@ function deck(geo, p, sc, w, lev, th, pillars, hf, ox, oz, topCol) {
   for (let i = 1; i < cnt; i++) cum.push(cum[i - 1] + Math.hypot((p[i * 2] - p[i * 2 - 2]) * sc, (p[i * 2 + 1] - p[i * 2 - 1]) * sc));
   const total = cum[cnt - 1] || 1;
   const hA = hf(p[0] * sc, p[1] * sc), hB = hf(p[cnt * 2 - 2] * sc, p[cnt * 2 - 1] * sc);
-  const yAt = (i) => Math.max(hf(p[i * 2] * sc, p[i * 2 + 1] * sc), hA + (hB - hA) * cum[i] / total) + lev * 0.7;
+  const yAt = (i) => Math.max(hf(p[i * 2] * sc, p[i * 2 + 1] * sc), hA + (hB - hA) * cum[i] / total) + lev * 0.7 + bridgeLift(DECK_OX + p[i * 2] * sc, DECK_OZ + p[i * 2 + 1] * sc);
   let acc = 1.5;
   for (let i = 0; i < cnt - 1; i++) {
     const ax = p[i * 2] * sc, az = p[i * 2 + 1] * sc, bx = p[i * 2 + 2] * sc, bz = p[i * 2 + 3] * sc;
@@ -332,7 +432,7 @@ function deck(geo, p, sc, w, lev, th, pillars, hf, ox, oz, topCol) {
     }
     while (acc < L) {
       const t = acc / L, px = ax + dx * t, pz = az + dz * t, top = ya + (yb - ya) * t - th, ground = hf(px, pz);
-      if (top - ground > 0.15) pillars.push(ox + px, ground, oz + pz, top - ground);
+      if (top - ground > 0.15 && !bridgeLift(DECK_OX + px, DECK_OZ + pz)) pillars.push(ox + px, ground, oz + pz, top - ground);   // 淡江大橋跨河段靠鋼索吊著，不立橋墩
       acc += 3.5;
     }
     acc -= L;
@@ -364,9 +464,11 @@ function makeBuildingMaterial(masked) {
   const m = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.92 });
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uNight = NIGHT;
+    sh.uniforms.uSnow = ENV.snow;
     sh.vertexShader = 'attribute vec2 aInfo;\nattribute vec2 aH;\nvarying vec3 vWp;\nvarying vec3 vWn;\nvarying vec2 vInfo;\nvarying vec2 vH;\n' + sh.vertexShader.replace('#include <begin_vertex>',
       '#include <begin_vertex>\n vWp = (modelMatrix * vec4(transformed, 1.0)).xyz;\n vWn = normal;\n vInfo = aInfo;\n vH = aH;');
     sh.fragmentShader = `uniform float uNight;
+uniform float uSnow;
 varying vec3 vWp;
 varying vec3 vWn;
 varying vec2 vInfo;
@@ -488,6 +590,7 @@ float band(float x, float a, float b) { return step(a, x) * step(x, b); }
           // 牆頂的倒角（法線介於水平與朝上之間）跟牆頂收邊同色、不加雜點
           if (style < 6.5 && vWn.y < 0.98) diffuseColor.rgb = base * 1.12;
           else diffuseColor.rgb = base * mix(1.0, 0.9 + n * 0.2, fade);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.9, 0.92, 0.95), uSnow * smoothstep(0.3, 0.85, vWn.y) * 0.92);   // 積雪：朝上的面變白
         }
       }`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = mix(roughnessFactor, 0.18, winMask);')
@@ -1042,6 +1145,10 @@ const TREE_TMP = new Float32Array(TREES.length);
 const treeTrunk = new T.CylinderGeometry(0.035, 0.06, 0.4, 5, 1, true);
 const sharedGeo = new Set([...TREES.map((t) => t.geo), treeTrunk]);   // 所有區塊共用，卸載區塊時不能釋放
 const treeMat = new T.MeshStandardMaterial({ roughness: 0.95, vertexColors: true, side: T.DoubleSide });   // 椰子葉是薄片，兩面都要畫
+treeMat.onBeforeCompile = (sh) => {
+  sh.uniforms.uSnow = ENV.snow;
+  sh.fragmentShader = 'uniform float uSnow;\n' + sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.92, 0.94, 0.96), uSnow * 0.6);');
+};
 const trunkMat = new T.MeshStandardMaterial({ color: col(0.36, 0.26, 0.17), roughness: 0.9 });
 const pillarGeo = new T.BoxGeometry(0.22, 1, 0.22);
 const pillarMat = new T.MeshStandardMaterial({ color: col(0.66, 0.66, 0.64), roughness: 0.9 });
@@ -1204,10 +1311,11 @@ const WATER_REF = col(0.18, 0.43, 0.59);
 function withWater(sh, mode) {
   sh.uniforms.uTime = ENV.time;
   sh.uniforms.uWaterRef = { value: WATER_REF };
+  sh.uniforms.uSnow = ENV.snow;
   sh.uniforms.uSkyTop = sky.material.uniforms.top;
   sh.uniforms.uSkyBot = sky.material.uniforms.bottom;
   sh.vertexShader = 'varying vec3 vWaterP;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vWaterP = (modelMatrix * vec4(transformed, 1.0)).xyz;');
-  sh.fragmentShader = 'uniform float uTime;\nuniform vec3 uWaterRef;\nuniform vec3 uSkyTop;\nuniform vec3 uSkyBot;\nvarying vec3 vWaterP;\nfloat waterMask = 0.0;\nvec3 waterN = vec3(0.0, 1.0, 0.0);\n' + NOISE_GLSL + `
+  sh.fragmentShader = 'uniform float uTime;\nuniform float uSnow;\nuniform vec3 uWaterRef;\nuniform vec3 uSkyTop;\nuniform vec3 uSkyBot;\nvarying vec3 vWaterP;\nfloat waterMask = 0.0;\nvec3 waterN = vec3(0.0, 1.0, 0.0);\n' + NOISE_GLSL + `
 float waveH(vec2 p) {
   return vN(p * 1.3 + vec2(uTime * 0.32, uTime * 0.18)) * 0.6 + vN(p * 3.4 - vec2(uTime * 0.45, -uTime * 0.3)) * 0.3 + vN(p * 8.0 + vec2(-uTime * 0.6, uTime * 0.7)) * 0.1;
 }
@@ -1215,6 +1323,7 @@ float waveH(vec2 p) {
     .replace('#include <map_fragment>', `#include <map_fragment>
       {
         ${mode === 'all' ? 'waterMask = 1.0;' : 'waterMask = 1.0 - smoothstep(0.035, 0.1, distance(diffuseColor.rgb, uWaterRef));'}
+        diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.88, 0.9, 0.93), uSnow * (1.0 - waterMask) * (0.55 + 0.3 * vN(vWaterP.xz * 0.8)));   // 積雪：水面以外的地面變白，路面透出一點底色
         if (waterMask > 0.01) {
           vec2 p = vWaterP.xz;
           // 波紋小於一個像素時淡掉，拉遠才不會閃
@@ -1292,6 +1401,8 @@ function applyEnv() {
   // 雲的顏色：晴天是白的，越陰越灰；夜晚只剩一點點亮度
   ENV.cloudCol.value.copy(on ? col(0.1, 0.11, 0.15) : col(1, 1, 1)).lerp(on ? col(0.05, 0.055, 0.07) : col(0.5, 0.53, 0.57), W.g * 0.85);
   rain.visible = W.rain > 0;
+  snowfall.visible = !!W.snow;
+  ENV.snow.value = W.snow ? 1 : 0;
   rain.material.uniforms.uCol.value.copy(on ? col(0.4, 0.45, 0.55) : col(0.8, 0.85, 0.92));
 }
 function setWeather(w) {
@@ -1355,6 +1466,12 @@ function updateCamera(dt) {
   cloudLayer.position.set(view.x, CLOUD_Y, view.z);
   cloudLayer.scale.set(cs, cs, 1);
   cloudLayer.material.uniforms.uFade.value = clamp((Math.abs(camera.position.y - CLOUD_Y) - 8) / 60, 0, 1);
+  if (snowfall.visible) {
+    const ss = clamp(view.dist * 1.1, 30, 500);
+    snowfall.material.uniforms.uSize.value = ss;
+    snowfall.material.uniforms.uCenter.value.set(view.x, view.y - ss * 0.1, view.z);
+    snowfall.material.uniforms.uPx.value = 2.2 * renderer.getPixelRatio();
+  }
   if (rain.visible) {
     const rs = clamp(view.dist * 1.1, 30, 500);
     rain.material.uniforms.uSize.value = rs;
@@ -1497,9 +1614,11 @@ function buildOverview() {
   addPillars(ovGroup, pillars);
   // 地標（高樓與大型建築）永遠顯示，遠看才有天際線；已載入細節的區塊由遮罩挖掉避免重複
   const lm = new Geo(4096, true);
-  for (const m of OV.lm) addBuilding(lm, m[0], m[1], m[2], 1, 0, 0, coarseH);
+  for (const m of OV.lm) if (!isBridgeTower(m[2][0], m[2][1])) addBuilding(lm, m[0], m[1], m[2], 1, 0, 0, coarseH);
   const lmesh = lm.mesh(landmarkMat);
   if (lmesh) { lmesh.castShadow = true; lmesh.receiveShadow = true; ovGroup.add(lmesh); }
+  DECK_OX = 0; DECK_OZ = 0;
+  if (tileSet.has('-19_-20')) { try { addDanjiangBridge(); } catch (e) { console.warn('[MAP] danjiang bridge failed: ' + e.message); } }
   for (const sp of OV.sp || []) { try { addSpecial(sp[0], sp[1], sp[2]); } catch (e) { console.warn('[MAP] landmark ' + sp[0] + ' failed: ' + e.message); } }
   for (const p of OV.pl) addSprite(p[0], p[1], p[2], 'place', p[3]);
   for (const s of OV.st) addSprite(s[0], s[1], s[2], s[3] ? 'subway' : 'rail', 0);
@@ -1803,6 +1922,7 @@ function buildTile(key, d) {
 
   // 3. 高架道路
   const dk = new Geo(256), pillars = [];
+  DECK_OX = ox; DECK_OZ = oz;
   d.r.forEach((r, i) => { if (r[2] > 0) deck(dk, lines[i], 1, r[1] * sc, r[2], 0.14, pillars, hf, 0, 0, ROAD[Math.min(r[0], 6)]); });
   const dm = dk.mesh(deckMat);
   if (dm) { dm.castShadow = true; dm.receiveShadow = true; group.add(dm); }
@@ -1813,7 +1933,7 @@ function buildTile(key, d) {
     const bg = new Geo(d.b.length * 90, true);
     const blk = blockIndex(d.b.map((b) => b[2].map((v) => v * sc)));
     const ctx = { self: 0, blocked: blk };
-    d.b.forEach((b, i) => { ctx.self = i; addBuilding(bg, b[0] * sc, b[1], b[2], sc, 0, 0, hf, ctx); });
+    d.b.forEach((b, i) => { if (isBridgeTower(ox + b[2][0] * sc, oz + b[2][1] * sc)) return; ctx.self = i; addBuilding(bg, b[0] * sc, b[1], b[2], sc, 0, 0, hf, ctx); });
     entry.b = d.b; entry.blk = blk; entry.hf = hf;
     const bm = bg.mesh(buildingMat);
     if (bm) { bm.castShadow = true; bm.receiveShadow = true; group.add(bm); }
@@ -1891,7 +2011,7 @@ function detailStep() {
   }
   if (!best) return false;
   const det = new Geo(8192, true), ctx = { self: 0, blocked: best.blk, det, OX: best.ox, OZ: best.oz };
-  best.b.forEach((b, i) => { ctx.self = i; addBuilding(null, b[0] * 0.01, b[1], b[2], 0.01, 0, 0, best.hf, ctx); });
+  best.b.forEach((b, i) => { if (isBridgeTower(best.ox + b[2][0] * 0.01, best.oz + b[2][1] * 0.01)) return; ctx.self = i; addBuilding(null, b[0] * 0.01, b[1], b[2], 0.01, 0, 0, best.hf, ctx); });
   const m = det.mesh(buildingMat);
   if (m) { m.receiveShadow = true; best.group.add(m); }
   best.det = m || true;
