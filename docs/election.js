@@ -18,7 +18,7 @@ const STANCE = [['拓寬道路', '人行優先'], ['壓低房價', '保住房價
 const NAMES = ['橘隊', '紫隊', '粉隊', '棕隊'], COLS = [M.col(0.95, 0.5, 0.1), M.col(0.55, 0.3, 0.85), M.col(0.93, 0.4, 0.62), M.col(0.5, 0.33, 0.2)], CSS = ['#f08a1c', '#9a62e0', '#ee66a0', '#86562f'];
 const Z = () => new Array(E.n).fill(0);
 const ROUND = 600, COST = { walk: 30, truck: 80 }, CELL = 25, RADIUS = 55;   // 選區半徑 550 公尺       // 一輪 600 秒；「里」用 250 公尺見方的格子代替
-const E = { on: false, running: false, t: 0, houses: [], units: [], trucks: [], n: 3, money: [100, 100, 100], issues: [[0, 1], [2, 3], [1, 4], [0, 3]], place: null, cx: 0, cz: 0, ai: [0, 4, 6, 8], trust: [1, 1, 1, 1], said: [], caught: [0, 0, 0, 0], rumor: 0, lastToast: 0, tick: 0, fund: 0, flag: 0, saved: null, truckMesh: null, log: '' };
+const E = { on: false, running: false, t: 0, houses: [], units: [], trucks: [], n: 3, money: [100, 100, 100], issues: [[0, 1], [2, 3], [1, 4], [0, 3]], place: null, cx: 0, cz: 0, groups: [], ai: [0, 4, 6, 8], trust: [1, 1, 1, 1], said: [], caught: [0, 0, 0, 0], rumor: 0, lastToast: 0, tick: 0, fund: 0, flag: 0, saved: null, truckMesh: null, log: '' };
 
 // ---- 選民：把戰場範圍內的房子整理成一份名單 ----
 function buildHouses() {
@@ -87,13 +87,15 @@ function spend(tm, kind, x, z, issue, stance) {
   if (!E.running || E.money[tm] < COST[kind]) return false;
   if (Math.hypot(x - E.cx, z - E.cz) > RADIUS) { if (tm === 0) M.toast('這裡在選區外面（黃色那一圈以內才是選區）'); return false; }
   E.money[tm] -= COST[kind];
-  if (kind === 'walk') for (let k = 0; k < 5; k++) { const a = k / 5 * 6.283; E.units.push({ team: tm, issue, stance, carry: null, x: x + Math.cos(a) * 0.4, z: z + Math.sin(a) * 0.4, yaw: 0, hp: 1, die: 0, bob: k, hit: 0, life: LIFE.walk, goal: null, work: 0 }); }
+  const group = { team: tm, kind, issue, stance, units: [], truck: null, sprite: null, life: LIFE[kind] };   // 這一批：頭上會掛一塊牌子寫他們在講什麼
+  E.groups.push(group);
+  if (kind === 'walk') for (let k = 0; k < 5; k++) { const a = k / 5 * 6.283; group.units.push(E.units[E.units.length] = { team: tm, issue, stance, carry: null, x: x + Math.cos(a) * 0.4, z: z + Math.sin(a) * 0.4, yaw: 0, hp: 1, die: 0, bob: k, hit: 0, life: LIFE.walk, goal: null, work: 0 }); }
   else {
     // 宣傳車：從最近的大馬路出發，沿路亂逛一分鐘
     let best = -1, bi = 0, bd = 1e9;
     M.OV.r.forEach((r, ri) => { const q = r[2]; for (let i = 0; i < q.length; i += 2) { const d = Math.abs(q[i] - x) + Math.abs(q[i + 1] - z); if (d < bd) { bd = d; best = ri; bi = i >> 1; } } });
     if (best < 0) return false;
-    E.trucks.push({ team: tm, issue, stance, ri: best, vi: Math.min(bi, (M.OV.r[best][2].length >> 1) - 2), dir: 1, t: 0, x, z, yaw: 0, life: LIFE.truck, pulse: 0 });
+    E.trucks.push(group.truck = { team: tm, issue, stance, ri: best, vi: Math.min(bi, (M.OV.r[best][2].length >> 1) - 2), dir: 1, t: 0, x, z, yaw: 0, life: LIFE.truck, pulse: 0 });
   }
   return true;
 }
@@ -240,6 +242,7 @@ function step(dt) {
   }
   M.ARMY.units = E.units;
   drawTrucks();
+  drawLabels();
   if (E.t >= ROUND) finish();
 }
 
@@ -272,6 +275,46 @@ function finish() {
 }
 
 // ---- 畫面 ----
+// 每一批助選員、每一輛宣傳車頭上的牌子：底色是隊伍顏色，寫著「議題：立場」。
+// 自己的看得到自己在講什麼，對手的也看得到——想戳破他就要留意他在哪裡講了相反的話。
+const labelTex = new Map();
+function labelFor(g) {
+  const key = g.team + '|' + g.issue + '|' + g.stance;
+  let t = labelTex.get(key);
+  if (!t) {
+    const c = document.createElement('canvas'), text = ISSUES[g.issue] + '：' + STANCE[g.issue][g.stance];
+    c.width = 512; c.height = 96;
+    const x = c.getContext('2d');
+    x.font = '600 50px "Microsoft JhengHei UI","Microsoft JhengHei","PingFang TC","Noto Sans TC","Noto Sans CJK TC",sans-serif';
+    const w = Math.min(500, x.measureText(text).width + 44);
+    x.fillStyle = CSS[g.team]; x.strokeStyle = 'rgba(0,0,0,0.55)'; x.lineWidth = 5;
+    x.beginPath(); x.roundRect((512 - w) / 2, 8, w, 80, 22); x.fill(); x.stroke();
+    x.fillStyle = '#fff'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(text, 256, 50, 470);
+    t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace;
+    labelTex.set(key, t);
+  }
+  const sp = new T.Sprite(new T.SpriteMaterial({ map: t, depthTest: false, fog: false, transparent: true }));
+  sp.center.set(0.5, 0); sp.renderOrder = 36;
+  M.scene.add(sp);
+  return sp;
+}
+function drawLabels() {
+  const s = clamp(M.view.dist * 0.14, 2.4, 110), up = clamp(M.view.dist * 0.03, 0.42, 12);
+  for (let i = E.groups.length - 1; i >= 0; i--) {
+    const g = E.groups[i];
+    let x = 0, z = 0, n = 0, life = 0;
+    if (g.truck) { if (g.truck.life > 0) { x = g.truck.x; z = g.truck.z; n = 1; life = g.truck.life; } }
+    else for (const u of g.units) if (u.hp > 0) { x += u.x; z += u.z; n++; life = u.life; }
+    g.life = life;
+    if (!n) { if (g.sprite) { M.scene.remove(g.sprite); g.sprite.material.dispose(); } E.groups.splice(i, 1); continue; }
+    if (!g.sprite) g.sprite = labelFor(g);
+    x /= n; z /= n;
+    g.sprite.position.set(x, M.heightAt(x, z) + up * 1.15, z);
+    g.sprite.scale.set(s * (g.team ? 0.8 : 1), s * 0.1875 * (g.team ? 0.8 : 1), 1);          // 對手的牌子小一點
+    g.sprite.material.opacity = life < 10 ? 0.45 + 0.4 * Math.abs(Math.sin(life * 4)) : g.team ? 0.8 : 1;
+  }
+}
+function clearLabels() { for (const g of E.groups) if (g.sprite) { M.scene.remove(g.sprite); g.sprite.material.dispose(); } E.groups = []; }
 // 選區的邊界：沿著地面立一圈半透明的黃色光牆，下緣貼地、往上淡掉，從任何角度都看得到範圍
 function drawBorder(show) {
   if (E.border) { M.scene.remove(E.border); E.border.geometry.dispose(); E.border = null; }
@@ -333,6 +376,7 @@ function hud() {
   const flags = Z();
   for (const v of M.OWN.values()) flags[v - 1]++;
   $('elecList').innerHTML = NAMES.slice(0, E.n).map((nm, tm) => '<div><i style="background:' + CSS[tm] + '"></i><b>' + nm + (tm ? '' : '（你）') + '</b><span>' + talking(tm) + '</span><span>' + (tot > 1 ? Math.round(r.votes[tm] / tot * 100) + '%' : '—') + '</span><span title="誠信：說謊被抓到會下降，影響拜票效果與捐款">信 ' + Math.round(E.trust[tm] * 100) + '</span><span>旗 ' + flags[tm] + '</span><span>人 ' + E.units.filter((u) => u.team === tm && u.hp > 0).length + ' 車 ' + E.trucks.filter((c) => c.team === tm).length + '</span></div>').join('');
+  $('elecMine').innerHTML = E.groups.filter((g) => g.team === 0).map((g) => '<div>' + (g.kind === 'walk' ? '助選員' : '宣傳車') + '　<b>' + ISSUES[g.issue] + '：' + STANCE[g.issue][g.stance] + '</b>　<span>剩 ' + Math.ceil(g.life) + ' 秒</span></div>').join('') || (E.running ? '<div><span>你場上現在沒有人</span></div>' : '');
   const two = E.said[0] ? E.said[0].map((v, i) => (v === 3 ? ISSUES[i] : null)).filter(Boolean) : [];
   $('elecLie').textContent = two.length ? '你在「' + two.join('、') + '」上講過兩種立場，兩種說法碰頭就會穿幫' + (E.caught[0] ? '（已被抓到 ' + E.caught[0] + ' 戶）' : '') : (E.caught[0] ? '已被抓到 ' + E.caught[0] + ' 戶' : '');
   for (const k of ['walk', 'truck']) { const b = $('elec_' + k); b.disabled = !E.running || E.money[0] < COST[k]; b.classList.toggle('on', E.place === k); }
@@ -342,6 +386,7 @@ function setup() {
   E.n = clamp(+$('elecN').value || 3, 2, 4);
   for (let tm = 0; tm < E.n; tm++) M.TEAM_COL[tm] = COLS[tm].clone();
   E.houses = buildHouses();
+  clearLabels();
   E.units = []; E.trucks = []; E.money = Z().map(() => 100); E.t = 0; E.tick = 0; E.fund = 0; E.ai = [0, 4, 6, 8]; E.place = null; E.log = '';
   E.trust = Z().map(() => 1); E.said = Z().map(() => [0, 0, 0, 0, 0]); E.caught = Z(); E.rumor = 0; E.lastToast = -99;
   M.OWN.clear(); M.CAP.clear(); M.FLAGS.dirty = true;
@@ -359,7 +404,7 @@ function toggle(on) {
   $('elecToggle').classList.toggle('on', on);
   M.ARMY.external = on;
   if (on) { E.saved = [M.TEAM_COL[0].clone(), M.TEAM_COL[1].clone(), M.ARMY.units]; for (let tm = 0; tm < 4; tm++) M.TEAM_COL[tm] = COLS[tm].clone(); M.ARMY.units = E.units; hud(); }
-  else { E.running = false; E.units = []; E.trucks = []; E.houses = []; drawBorder(false); drawTrucks(); $('elecResult').style.display = 'none'; M.TEAM_COL.length = 2; M.TEAM_COL[0] = E.saved[0]; M.TEAM_COL[1] = E.saved[1]; M.ARMY.units = []; M.OWN.clear(); M.FLAGS.dirty = true; }
+  else { $('elecHelpBox').style.display = 'none'; clearLabels(); E.running = false; E.units = []; E.trucks = []; E.houses = []; drawBorder(false); drawTrucks(); $('elecResult').style.display = 'none'; M.TEAM_COL.length = 2; M.TEAM_COL[0] = E.saved[0]; M.TEAM_COL[1] = E.saved[1]; M.ARMY.units = []; M.OWN.clear(); M.FLAGS.dirty = true; }
 }
 // 點地圖：放兵模式下就放；否則顯示點到的那戶人家在意什麼
 M.onClick = (x, z) => {
@@ -377,6 +422,8 @@ $('elecIssues').innerHTML = ISSUES.map((n, i) => '<label><input type="radio" nam
 stanceUi();
 $('elecToggle').addEventListener('click', () => { toggle(!E.on); $('elecToggle').blur(); });
 $('elecStart').addEventListener('click', () => { setup(); $('elecStart').blur(); });
+$('elecHelp').addEventListener('click', () => { $('elecHelpBox').style.display = 'block'; $('elecHelp').blur(); });
+$('elecHelpClose').addEventListener('click', () => { $('elecHelpBox').style.display = 'none'; });
 $('elecBack').addEventListener('click', () => { M.view.x = E.cx; M.view.z = E.cz; M.view.dist = Math.min(M.view.dist, 120); hud(); $('elecBack').blur(); });
 for (const k of ['walk', 'truck']) $('elec_' + k).addEventListener('click', () => { E.place = E.place === k ? null : k; hud(); $('elec_' + k).blur(); });
 M.election = { E, spend, step, tally, setup, toggle, finish, ROUND };
