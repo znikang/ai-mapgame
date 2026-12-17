@@ -446,7 +446,70 @@ function bridgeTarget(x, z) {
   return DJ_OUT;
 }
 // 資料裡主塔是一棟方柱狀的「建築」，改用專屬造型後要略過它
-const isBridgeTower = (x, z) => Math.hypot(x - (DJ.ax + DJ.dx * DJ.tower), z - (DJ.az + DJ.dz * DJ.tower)) < 4;
+// 兩廳院：位置與方向取自資料裡這兩棟的輪廓（first 是輪廓的第一個點，用來認出並略過原本的方塊）
+const PALACES = [
+  { name: '國家戲劇院', x: -825.06, z: -390.51, hu: 5.38, hv: 5.15, angle: -0.493, first: [-828.63, -395.16], gable: false },
+  { name: '國家音樂廳', x: -815, z: -409.11, hu: 5.13, hv: 5.15, angle: 2.65, first: [-817.82, -414.65], gable: true },
+];
+// 有專屬造型、要略過原本方塊的建築（用輪廓的第一個點判斷）
+const isBridgeTower = (x, z) => {
+  if (Math.hypot(x - (DJ.ax + DJ.dx * DJ.tower), z - (DJ.az + DJ.dz * DJ.tower)) < 4) return true;
+  for (const P of PALACES) if (Math.abs(x - P.first[0]) + Math.abs(z - P.first[1]) < 0.3) return true;
+  return false;
+};
+// 中國宮殿式建築：白色台基、一圈紅柱、重簷的黃色琉璃瓦屋頂。
+// 戲劇院是四面斜下來的廡殿頂，音樂廳是上半有山牆的歇山頂。
+function addPalaces() {
+  for (const P of PALACES) {
+    if (!tileSet.has(Math.floor(P.x / TS) + '_' + Math.floor(P.z / TS))) continue;
+    const g = new T.Group(), box = (sx, sy, sz) => new T.BoxGeometry(sx, sy, sz);
+    g.position.set(P.x, coarseH(P.x, P.z) - 0.05, P.z);
+    g.rotation.y = P.angle;
+    const stone = stdMat(0.9, 0.89, 0.85, { roughness: 0.8 }, [0.3, 0.27, 0.2]);
+    const red = stdMat(0.6, 0.09, 0.06, { roughness: 0.65 }, [0.5, 0.14, 0.05]);
+    const wall = stdMat(0.5, 0.07, 0.05, { roughness: 0.7 }, [0.4, 0.2, 0.08]);
+    const tile = stdMat(0.92, 0.56, 0.1, { roughness: 0.45 }, [0.4, 0.24, 0.03]);
+    const trim = stdMat(0.16, 0.36, 0.3, { roughness: 0.6 }, [0.05, 0.12, 0.1]);
+    const hu = P.hu * 0.86, hv = P.hv * 0.64;            // 主體比台基小一圈，而且是長方形
+    // 兩層台基與正面的大階梯
+    part(g, box(P.hu * 2, 0.34, P.hv * 2), stone, 0, 0.17, 0);
+    part(g, box(hu * 2.16, 0.3, hv * 2.3), stone, 0, 0.49, 0);
+    for (const sd of [-1, 1]) for (let i = 0; i < 3; i++) part(g, box(hu * 0.9, 0.1, 0.5), stone, 0, 0.05 + i * 0.1, sd * (P.hv + 0.25 + (2 - i) * 0.3));
+    // 殿身：內牆在裡面，外面一圈紅柱
+    const y0 = 0.64, colH = 1.45;
+    part(g, box(hu * 1.74, colH, hv * 1.62), wall, 0, y0 + colH / 2, 0);
+    const cols = [], V = (x, y, z) => new T.Vector3(x, y, z);
+    const nu = 13, nv = 7;
+    for (let i = 0; i <= nu; i++) for (const sd of [-1, 1]) cols.push([V(-hu * 0.96 + hu * 1.92 * i / nu, y0, sd * hv * 0.94), V(-hu * 0.96 + hu * 1.92 * i / nu, y0 + colH, sd * hv * 0.94), 0.07]);
+    for (let i = 1; i < nv; i++) for (const sd of [-1, 1]) cols.push([V(sd * hu * 0.96, y0, -hv * 0.94 + hv * 1.88 * i / nv), V(sd * hu * 0.96, y0 + colH, -hv * 0.94 + hv * 1.88 * i / nv), 0.07]);
+    rods(g, cols, red);
+    // 額枋與下層屋簷
+    part(g, box(hu * 2.0, 0.12, hv * 1.98), trim, 0, y0 + colH + 0.06, 0);
+    frustum(g, tile, 1.12, 0.86, 0.34, y0 + colH + 0.12, hu, hv);
+    // 上層：矮矮一圈牆，再上去是大屋頂
+    const y1 = y0 + colH + 0.46;
+    part(g, box(hu * 1.6, 0.3, hv * 1.56), red, 0, y1 + 0.15, 0);
+    part(g, box(hu * 1.66, 0.07, hv * 1.62), trim, 0, y1 + 0.32, 0);
+    const y2 = y1 + 0.36;
+    if (!P.gable) {
+      // 廡殿頂：四面坡一路收到屋脊
+      const m = frustum(g, tile, 0.96, 0.04, 1.2, y2, hu, hv);
+      m.scale.set(hu, 1, hv);
+      part(g, box(hu * 0.9, 0.08, 0.14), tile, 0, y2 + 1.2, 0);                 // 正脊
+    } else {
+      // 歇山頂：下半四面坡，上半是兩端有山牆的人字頂
+      frustum(g, tile, 0.96, 0.6, 0.5, y2, hu, hv);
+      const prism = new T.CylinderGeometry(1, 1, 1, 3, 1);
+      prism.rotateZ(Math.PI / 2);                         // 三角柱橫躺，尖端朝上
+      prism.rotateX(Math.PI / 2 * 3);
+      const pm = part(g, prism, tile, 0, y2 + 0.5 + 0.22, 0);
+      pm.scale.set(hu * 1.2, 0.72, hv * 0.69);
+      part(g, box(hu * 1.2, 0.08, 0.14), tile, 0, y2 + 0.5 + 0.22 + 0.72, 0);     // 正脊
+    }
+    scene.add(g);
+    addSprite(P.name, P.x, P.z, 'place', 2);
+  }
+}
 let DECK_OX = 0, DECK_OZ = 0;        // 目前正在蓋的區塊原點（deck 用的是區塊內座標）
 function addDanjiangBridge() {
   const g = new T.Group(), ang = Math.atan2(DJ.dx, DJ.dz);
@@ -2167,6 +2230,7 @@ function buildOverview() {
   if (lmesh) { lmesh.castShadow = true; lmesh.receiveShadow = true; ovGroup.add(lmesh); }
   DECK_OX = 0; DECK_OZ = 0;
   if (tileSet.has('-19_-20')) { try { addDanjiangBridge(); } catch (e) { console.warn('[MAP] danjiang bridge failed: ' + e.message); } }
+  try { addPalaces(); } catch (e) { console.warn('[MAP] palaces failed: ' + e.message); }
   try { addBridges(); } catch (e) { console.warn('[MAP] bridges failed: ' + e.message); }
   for (const sp of OV.sp || []) { try { addSpecial(sp[0], sp[1], sp[2]); } catch (e) { console.warn('[MAP] landmark ' + sp[0] + ' failed: ' + e.message); } }
   for (const p of OV.pl) addSprite(p[0], p[1], p[2], 'place', p[3]);
