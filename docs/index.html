@@ -17,6 +17,8 @@
   .spacer { flex: 1; }
   input, select { font: inherit; color: var(--text); background: var(--btn); border: 0; border-radius: 8px; padding: 7px 10px; }
   input { width: 220px; }
+  #time { width: 120px; padding: 0; accent-color: #5aa9f0; }
+  #clock { color: var(--muted); font-variant-numeric: tabular-nums; }
   button { font: inherit; color: var(--text); background: var(--btn); border: 0; border-radius: 8px; padding: 7px 13px; cursor: pointer; }
   button:hover { background: #3a4a5e; }
   button.on { background: #2180db; color: #fff; }
@@ -38,14 +40,17 @@
   <datalist id="places"></datalist>
   <select id="quality" title="畫質"></select>
   <button id="night" title="快速鍵 N">切換為夜景</button>
+  <input id="time" type="range" min="0" max="24" step="0.25" value="13.5" title="時間">
+  <span id="clock">13:30</span>
+  <button id="play" title="讓時間自動前進">▶</button>
   <select id="weather" title="天氣"></select>
   <span class="spacer"></span>
   <span id="stat"></span>
 </div>
 <div id="help" class="panel">左鍵拖曳：平移　右鍵拖曳：旋轉與俯仰　滾輪：縮放　WASD：平移　Q/E：旋轉　N：日夜切換</div>
-<div id="credit">v16　地圖資料 © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors　建築 © <a href="https://overturemaps.org" target="_blank" rel="noopener">Overture Maps Foundation</a></div>
+<div id="credit">v17　地圖資料 © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors　建築 © <a href="https://overturemaps.org" target="_blank" rel="noopener">Overture Maps Foundation</a></div>
 <div id="err"></div>
 <script src="three.global.js"></script>
-<script src="map.js?v=16"></script>
+<script src="map.js?v=17"></script>
 </body>
 </html>

@@ -138,24 +138,37 @@ const WEATHERS = {
 };
 let weather = 'clear';
 const NIGHT_U = { value: 0 };       // 給天空著色器用的日夜值（跟 NIGHT 同步）
-const ENV = { clear: { value: 1 }, time: { value: 0 }, cover: { value: 0.3 }, cloudCol: { value: col(1, 1, 1) }, fogK: 1, snow: { value: 0 } };   // snow：積雪程度，屋頂、地面、樹的著色器共用
+let DARK = false;                  // 現在算不算夜晚（決定路燈、車燈、地標打燈要不要開）
+const ENV = { csSun: { value: new T.Vector2(0.7, 0.86) }, csK: { value: 0.35 }, haze: { value: new T.Color(0.6, 0.7, 0.85) }, clear: { value: 1 }, time: { value: 0 }, cover: { value: 0.3 }, cloudCol: { value: col(1, 1, 1) }, fogK: 1, snow: { value: 0 } };   // snow：積雪程度，屋頂、地面、樹的著色器共用
 const NOISE_GLSL = `
 float hN(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float vN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(hN(i), hN(i + vec2(1.0, 0.0)), f.x), mix(hN(i + vec2(0.0, 1.0)), hN(i + vec2(1.0, 1.0)), f.x), f.y); }
 float fbm(vec2 p) { float a = 0.5, s = 0.0; for (int i = 0; i < 4; i++) { s += a * vN(p); p = p * 2.03 + 17.0; a *= 0.5; } return s; }
 `;
+// 雲影：跟低空雲層用同一張雜訊圖，沿著陽光方向投到地面，所以影子會跟著雲一起飄。
+// 地面、建築、樹的著色器都用這一段，三者的影子才會連成一片。
+const CLOUD_GLSL = `
+uniform float uCsTime; uniform float uCsCover; uniform vec2 uCsSun; uniform float uCsK;
+float cloudShade(vec3 wp) {
+  if (uCsK <= 0.001) return 1.0;
+  vec2 p = (wp.xz + uCsSun * (130.0 - wp.y)) * 0.0045 + vec2(uCsTime * 0.02, uCsTime * 0.008);
+  return 1.0 - uCsK * smoothstep(0.58 - uCsCover * 0.2, 0.8 - uCsCover * 0.2, fbm(p));
+}
+`;
+function cloudUniforms(sh) { sh.uniforms.uCsTime = ENV.time; sh.uniforms.uCsCover = ENV.cover; sh.uniforms.uCsSun = ENV.csSun; sh.uniforms.uCsK = ENV.csK; }
 const sky = new T.Mesh(
   new T.SphereGeometry(1, 24, 12),
   new T.ShaderMaterial({
     side: T.BackSide, depthWrite: false, depthTest: false, fog: false,
-    uniforms: { top: { value: DAY.top.clone() }, bottom: { value: DAY.sky.clone() }, uTime: ENV.time, uCover: ENV.cover, uCloud: ENV.cloudCol, uNight: NIGHT_U, uClear: ENV.clear, uSun: { value: new T.Vector3(0.5, 0.72, 0.62).normalize() } },
+    uniforms: { top: { value: DAY.top.clone() }, bottom: { value: DAY.sky.clone() }, uTime: ENV.time, uCover: ENV.cover, uCloud: ENV.cloudCol, uNight: NIGHT_U, uClear: ENV.clear, uHaze: ENV.haze, uSun: { value: new T.Vector3(0.5, 0.72, 0.62).normalize() } },
     vertexShader: 'varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-    fragmentShader: 'uniform vec3 top; uniform vec3 bottom; uniform float uTime; uniform float uCover; uniform vec3 uCloud; uniform float uNight; uniform float uClear; uniform vec3 uSun; varying vec3 vP;' + NOISE_GLSL + `
+    fragmentShader: 'uniform vec3 top; uniform vec3 bottom; uniform float uTime; uniform float uCover; uniform vec3 uCloud; uniform float uNight; uniform float uClear; uniform vec3 uSun; uniform vec3 uHaze; varying vec3 vP;' + NOISE_GLSL + `
       void main(){
         vec3 d = normalize(vP);
         float h = clamp(d.y * 1.6, 0.0, 1.0);
         vec3 c = mix(bottom, top, pow(h, 0.7));
+        c = mix(uHaze, c, smoothstep(-0.02, 0.11, d.y));   // 地平線附近融進遠景的霧色，遠山和天空才接得起來
         // 太陽（夜晚是月亮）與周圍的光暈；夜晚再加上星星。天氣越陰越看不到
         float sd = max(dot(d, uSun), 0.0);
         float disc = smoothstep(0.9992, 0.9996, sd);
@@ -264,7 +277,8 @@ scene.add(snowfall);
 const hemi = new T.HemisphereLight(col(0.8, 0.88, 1.0), col(0.55, 0.52, 0.48), 1.0);
 scene.add(hemi);
 const sun = new T.DirectionalLight(col(1.0, 0.95, 0.86), 4.5);
-const SUN_DIR = new T.Vector3(0.5, 0.72, 0.62).normalize();
+const SUN_DIR = new T.Vector3(0.5, 0.72, 0.62).normalize();   // 目前的光源方向（白天是太陽、夜晚是月亮），由 setTime 更新
+sky.material.uniforms.uSun.value = SUN_DIR;
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
 sun.shadow.bias = -0.0004;
@@ -659,6 +673,7 @@ function makeBuildingMaterial(masked) {
   m.onBeforeCompile = (sh) => {
     sh.uniforms.uNight = NIGHT;
     sh.uniforms.uSnow = ENV.snow;
+    cloudUniforms(sh);
     sh.vertexShader = 'attribute vec2 aInfo;\nattribute vec2 aH;\nvarying vec3 vWp;\nvarying vec3 vWn;\nvarying vec2 vInfo;\nvarying vec2 vH;\n' + sh.vertexShader.replace('#include <begin_vertex>',
       '#include <begin_vertex>\n vWp = (modelMatrix * vec4(transformed, 1.0)).xyz;\n vWn = normal;\n vInfo = aInfo;\n vH = aH;');
     sh.fragmentShader = `uniform float uNight;
@@ -670,6 +685,7 @@ varying vec2 vH;
 float h1(float n) { return fract(sin(n * 12.9898) * 43758.5453); }
 float h2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float band(float x, float a, float b) { return step(a, x) * step(x, b); }
+` + NOISE_GLSL + CLOUD_GLSL + `
 float sN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(h2(i), h2(i + vec2(1.0, 0.0)), f.x), mix(h2(i + vec2(0.0, 1.0)), h2(i + vec2(1.0, 1.0)), f.x), f.y); }
 ` + sh.fragmentShader
@@ -792,7 +808,7 @@ float sN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.9, 0.92, 0.95), uSnow * smoothstep(0.3, 0.85, vWn.y) * 0.92);   // 積雪：朝上的面變白
         }
       }`)
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = mix(roughnessFactor, 0.18, winMask);')
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = mix(roughnessFactor, 0.18, winMask);\n diffuseColor.rgb *= cloudShade(vWp);')
       .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += nightGlow;');
     if (masked) withMask(sh);
   };
@@ -1025,6 +1041,57 @@ function blockIndex(polys) {
   };
 }
 
+// 找出「蓋在路上」的建築。資料裡有些建築的位置就在大馬路或高架道路的正中央，
+// 實際上它們是跨在路上方的車站、天橋，或是在高架橋下的停車場、店面；全部從地面蓋起來就會像房子擋在路中間。
+// 回傳每棟的處理方式：0 照常；正數 = 壓低到這個高度以下（在高架橋下）；-1 = 架高（跨在平面道路上方）
+function roadOverlap(d, sc, ox, oz) {
+  const C = 4, N = Math.ceil(TS / C), cells = new Array(N * N), segs = [];
+  const cl = (v) => Math.max(0, Math.min(N - 1, Math.floor(v / C)));
+  for (const r of d.r) {
+    if (!(r[2] > 0 ? r[0] <= 4 : r[0] <= 2)) continue;     // 高架道路，以及平面的主要幹道
+    const q = r[3], hw = r[1] * sc / 2;
+    for (let i = 0; i + 3 < q.length; i += 2) {
+      const ax = q[i] * sc, az = q[i + 1] * sc, bx = q[i + 2] * sc, bz = q[i + 3] * sc, k = segs.length;
+      segs.push([ax, az, bx, bz, hw, r[2]]);
+      for (let j = cl(Math.min(az, bz) - hw); j <= cl(Math.max(az, bz) + hw); j++) for (let x = cl(Math.min(ax, bx) - hw); x <= cl(Math.max(ax, bx) + hw); x++) (cells[j * N + x] || (cells[j * N + x] = [])).push(k);
+    }
+  }
+  // 高架的捷運與鐵路：跨在軌道上的建築是車站，同樣架高（軌道只存在遠景資料裡，座標要換成區塊內的）
+  for (const rl of OV.rl || []) {
+    if (!(rl[0] > 0)) continue;
+    const q = rl[1];
+    for (let i = 0; i + 3 < q.length; i += 2) {
+      const ax = q[i] - ox, az = q[i + 1] - oz, bx = q[i + 2] - ox, bz = q[i + 3] - oz;
+      if (Math.max(ax, bx) < -2 || Math.min(ax, bx) > TS + 2 || Math.max(az, bz) < -2 || Math.min(az, bz) > TS + 2) continue;
+      const k = segs.length;
+      segs.push([ax, az, bx, bz, 1.3, -2]);
+      for (let j = cl(Math.min(az, bz) - 1.3); j <= cl(Math.max(az, bz) + 1.3); j++) for (let x = cl(Math.min(ax, bx) - 1.3); x <= cl(Math.max(ax, bx) + 1.3); x++) (cells[j * N + x] || (cells[j * N + x] = [])).push(k);
+    }
+  }
+  const out = new Float32Array(d.b.length);
+  if (!segs.length) return out;
+  d.b.forEach((b, bi) => {
+    const p = b[2];
+    let cx = 0, cz = 0;
+    for (let i = 0; i < p.length; i += 2) { cx += p[i]; cz += p[i + 1]; }
+    cx = cx / (p.length / 2) * sc; cz = cz / (p.length / 2) * sc;
+    const list = cells[cl(cz) * N + cl(cx)];
+    if (!list) return;
+    let lev = -1, rail = false;
+    for (const k of list) {
+      const g = segs[k], ex = g[2] - g[0], ez = g[3] - g[1], t = clamp(((cx - g[0]) * ex + (cz - g[1]) * ez) / (ex * ex + ez * ez || 1), 0, 1);
+      // 建築的中心要落在路面上才算：高架橋下只要在橋面範圍內，平面道路則要在路中間那一段（只是貼著路邊的不算）
+      const dist = Math.hypot(cx - g[0] - ex * t, cz - g[1] - ez * t);
+      if (g[5] === -2) { if (dist < 0.75) rail = true; }
+      else if (dist < g[4] * (g[5] > 0 ? 0.92 : 0.6)) lev = Math.max(lev, g[5]);
+    }
+    if (rail) out[bi] = -1;
+    else if (lev > 0) out[bi] = lev * 0.7 - 0.22;
+    else if (lev === 0) out[bi] = -1;
+  });
+  return out;
+}
+
 // 立體的立面細節：真的凸出牆面的陽台、窗上的雨遮、一樓店面的遮雨棚、學校的走廊。
 // 位置跟著色器畫的窗格對齊（同樣的 u 座標、樓高與開間），所以陽台會剛好在窗戶下方。
 // 只給離視角近的區塊用（見 detailStep），遠處仍然只用畫的。
@@ -1095,7 +1162,13 @@ function facade(det, o, s, g0, vLo, vHi, style, seed, wall, blocked, OX, OZ, gro
 // ctx（可省略）：{ self, blocked(x, z, self) } 提供鄰棟查詢；再加上 { det, OX, OZ } 時
 // 不蓋建築本體，只把立體的立面細節加進 det。
 function addBuilding(geo, h, c, p, sc, ox, oz, hf, ctx) {
-  const cnt = p.length >> 1;
+  const cnt = p.length >> 1, over = ctx && ctx.over ? ctx.over : 0;
+  if (over) {
+    if (ctx.det) return;                                 // 路上的建築不加陽台
+    if (over > 0) h = Math.min(h, over);                 // 高架橋下：壓到橋面以下
+    else h = Math.max(h, 1.3);                           // 跨在路上：至少要高過底下的淨空
+  }
+  const LIFT = over < 0 ? 0.56 : 0;                      // 架高時牆從這個高度開始，底下留給車走
   let q = new Array(cnt * 2);
   let sa = 0, cx = 0, cz = 0, perim = 0;
   for (let i = 0; i < cnt; i++) { q[i * 2] = p[i * 2] * sc + ox; q[i * 2 + 1] = p[i * 2 + 1] * sc + oz; cx += q[i * 2]; cz += q[i * 2 + 1]; }
@@ -1116,7 +1189,7 @@ function addBuilding(geo, h, c, p, sc, ox, oz, hf, ctx) {
   else if (cls === 5 || cls === 6) { style = 5; wall = CIVIC[seed % 3]; }
   else { style = cls === 1 ? 1 : 0; wall = WALLS[seed % 9 + ((seed >> 2) % 5) * 9]; }
   const templeRoof = style === 4 && cnt === 4 && area < 3000;
-  const houseRoof = cnt === 4 && h <= 1.0 && area < 260 && style <= 1 && rnd(1) < 0.75;
+  const houseRoof = !over && cnt === 4 && h <= 1.0 && area < 260 && style <= 1 && rnd(1) < 0.75;
   const flat = !templeRoof && !houseRoof;
   const parapet = flat && (style <= 2 || style === 5) && h > 0.5 ? 0.1 : 0;
   const Yt = Y + parapet;                              // 牆頂（平屋頂的屋面也在這個高度）
@@ -1147,7 +1220,7 @@ function addBuilding(geo, h, c, p, sc, ox, oz, hf, ctx) {
   let bev = flat && style !== 7 ? Math.min(style === 2 ? 0.1 : 0.07, 0.35 * Math.abs(sa) / 2 / Math.max(perim, 1e-6), h * 0.25) : 0;
   if (bev < 0.012 || simple) bev = 0;
   // 高樓上段內縮一圈，天際線才不會是一根根直筒
-  const tiers = [{ o: roundOutline(q, s, R, skip), y0: gmin - 0.1, y1: Yt, bev, q }];
+  const tiers = [{ o: roundOutline(q, s, R, skip), y0: LIFT ? g0 + LIFT : gmin - 0.1, y1: Yt, bev, q }];
   if (h >= 4.5 && area >= 600 && cnt <= 8 && style <= 2) {
     const q2 = scaled(q, cx, cz, 0.8);
     let ok = true;
@@ -1174,6 +1247,11 @@ function addBuilding(geo, h, c, p, sc, ox, oz, hf, ctx) {
     geo.style = 7;                                     // 屋面不畫窗
     if (flat) flatRoof(geo, rim, t.y1, style === 2 ? CROWN : roofCol);
   });
+  if (LIFT) {
+    // 架高的建築：四個角落各一根柱子撐著，底面補一片板
+    geo.style = 7;
+    for (let i = 0; i < cnt; i += Math.max(1, Math.floor(cnt / 4))) boxAt(geo, cx + (q[i * 2] - cx) * 0.86, cz + (q[i * 2 + 1] - cz) * 0.86, gmin - 0.1, 0.12, g0 + LIFT - gmin + 0.1, 0.12, CONCRETE);
+  }
   // 屋頂以上的東西一律不畫窗
   geo.style = 7;
   if (templeRoof) {
@@ -1393,7 +1471,9 @@ const sharedGeo = new Set([...TREES.map((t) => t.geo), treeTrunk]);   // 所有�
 const treeMat = new T.MeshStandardMaterial({ roughness: 0.95, vertexColors: true, side: T.DoubleSide });   // 椰子葉是薄片，兩面都要畫
 treeMat.onBeforeCompile = (sh) => {
   sh.uniforms.uSnow = ENV.snow;
-  sh.fragmentShader = 'uniform float uSnow;\n' + sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.92, 0.94, 0.96), uSnow * 0.6);');
+  cloudUniforms(sh);
+  sh.vertexShader = 'varying vec3 vTreeW;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vTreeW = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;');
+  sh.fragmentShader = 'uniform float uSnow;\nvarying vec3 vTreeW;\n' + NOISE_GLSL + CLOUD_GLSL + sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.92, 0.94, 0.96), uSnow * 0.6) * cloudShade(vTreeW);');
 };
 const trunkMat = new T.MeshStandardMaterial({ color: col(0.36, 0.26, 0.17), roughness: 0.9 });
 const pillarGeo = new T.BoxGeometry(0.22, 1, 0.22);
@@ -1417,7 +1497,7 @@ function lampPoints(pos, material) {
   const g = new T.BufferGeometry();
   g.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
   const pts = new T.Points(g, material);
-  pts.visible = NIGHT.value > 0;
+  pts.visible = DARK;
   pts.userData.lamp = true;
   return pts;
 }
@@ -1467,7 +1547,7 @@ function trafficPoints(d, sc, hf) {
   g.setAttribute('aInfo', new T.Float32BufferAttribute(I, 3));
   const pts = new T.Points(g, trafficMat);
   pts.frustumCulled = false;
-  pts.visible = NIGHT.value > 0;
+  pts.visible = DARK;
   pts.userData.lamp = true;
   return pts;
 }
@@ -1608,13 +1688,14 @@ function withWater(sh, mode) {
   sh.uniforms.uTime = ENV.time;
   sh.uniforms.uWaterRef = { value: WATER_REF };
   sh.uniforms.uSnow = ENV.snow;
+  cloudUniforms(sh);
   sh.uniforms.uNight = NIGHT;
   sh.uniforms.uSeaRef = { value: DAY.sea };
   sh.uniforms.uHill = { value: col(0.3, 0.52, 0.26) };
   sh.uniforms.uSkyTop = sky.material.uniforms.top;
   sh.uniforms.uSkyBot = sky.material.uniforms.bottom;
   sh.vertexShader = 'varying vec3 vWaterP;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vWaterP = (modelMatrix * vec4(transformed, 1.0)).xyz;');
-  sh.fragmentShader = 'uniform float uTime;\nuniform float uSnow;\nuniform float uNight;\nuniform vec3 uSeaRef;\nuniform vec3 uHill;\nfloat roadGlow = 0.0;\nuniform vec3 uWaterRef;\nuniform vec3 uSkyTop;\nuniform vec3 uSkyBot;\nvarying vec3 vWaterP;\nfloat waterMask = 0.0;\nvec3 waterN = vec3(0.0, 1.0, 0.0);\n' + NOISE_GLSL + `
+  sh.fragmentShader = 'uniform float uTime;\nuniform float uSnow;\nuniform float uNight;\nuniform vec3 uSeaRef;\nuniform vec3 uHill;\nfloat roadGlow = 0.0;\nuniform vec3 uWaterRef;\nuniform vec3 uSkyTop;\nuniform vec3 uSkyBot;\nvarying vec3 vWaterP;\nfloat waterMask = 0.0;\nvec3 waterN = vec3(0.0, 1.0, 0.0);\n' + NOISE_GLSL + CLOUD_GLSL + `
 float waveH(vec2 p) {
   return vN(p * 1.3 + vec2(uTime * 0.32, uTime * 0.18)) * 0.6 + vN(p * 3.4 - vec2(uTime * 0.45, -uTime * 0.3)) * 0.3 + vN(p * 8.0 + vec2(-uTime * 0.6, uTime * 0.7)) * 0.1;
 }
@@ -1664,7 +1745,7 @@ float waveH(vec2 p) {
           diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.9, 0.93, 0.95), foam * 0.6);
         }
       }`)
-    .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = mix(roughnessFactor, 0.22, waterMask);')
+    .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = mix(roughnessFactor, 0.22, waterMask);\n diffuseColor.rgb *= cloudShade(vWaterP);')
     .replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\n totalEmissiveRadiance += roadGlow * vec3(1.0, 0.6, 0.26) * (0.16 + 0.08 * vN(vWaterP.xz * 0.35));')
     .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>\n if (waterMask > 0.01) normal = normalize(mix(normal, normalize(mat3(viewMatrix) * waterN), waterMask));')
     .replace('#include <opaque_fragment>', `if (waterMask > 0.01) {
@@ -1682,7 +1763,7 @@ float waveH(vec2 p) {
 function groundMaterial(tex, masked) {
   // 夜晚用同一張貼圖當微弱的自發光，地面才不會全黑
   const m = new T.MeshStandardMaterial({ map: tex, roughness: 1, emissiveMap: tex, emissive: new T.Color(0, 0, 0) });
-  if (NIGHT.value > 0) m.emissive.setRGB(0.05, 0.055, 0.08);
+  if (DARK) m.emissive.setRGB(0.05, 0.055, 0.08);
   m.userData.ground = true;
   m.onBeforeCompile = (sh) => { withWater(sh, 'tex'); if (masked) withMask(sh); };
   m.customProgramCacheKey = () => (masked ? 'ground-masked' : 'ground');
@@ -1710,27 +1791,69 @@ function applyQuality(q, save) {
 
 // 日夜與天氣一起決定天空、光線、霧與雲的顏色
 const GREY_DAY = col(0.62, 0.66, 0.7), GREY_NIGHT = col(0.06, 0.07, 0.09), FOG_DAY = col(0.8, 0.82, 0.84), tmpC = new T.Color();
+// 時間（0~24 時）決定太陽的位置與高度，再由太陽高度決定是白天、黃昏還是夜晚。
+// 太陽從東邊升起、經過南方的天空、在西邊落下；日出日落固定在 6 點與 18 點。
+let HOUR = 13.5, SUN_E = 1, PLAY = false;
+const DUSK = { sky: col(0.98, 0.64, 0.4), top: col(0.3, 0.37, 0.62) }, MOON_DIR = new T.Vector3(-0.45, 0.7, 0.55).normalize();
+const HAZE_DAY = col(0.56, 0.67, 0.82), tmpD = new T.Color();
 function applyEnv() {
-  const on = NIGHT.value > 0, C = on ? NIGHTC : DAY, W = WEATHERS[weather];
-  const grey = on ? GREY_NIGHT : (weather === 'fog' ? FOG_DAY : GREY_DAY);
-  scene.background.copy(C.sky).lerp(grey, W.g);
-  scene.fog.color.copy(scene.background);
-  sky.material.uniforms.top.value.copy(C.top).lerp(tmpC.copy(grey).multiplyScalar(on ? 0.6 : 0.82), W.g);
+  const W = WEATHERS[weather], e = SUN_E;
+  const n = 1 - sstep(-0.16, 0.05, e);                  // 夜晚的程度
+  const dk = (1 - sstep(0.06, 0.42, e)) * (1 - n);      // 黃昏／清晨的程度（太陽貼近地平線）
+  NIGHT.value = n; NIGHT_U.value = n;
+  const grey = tmpD.copy(weather === 'fog' ? FOG_DAY : GREY_DAY).lerp(GREY_NIGHT, n).clone();
+  scene.background.copy(DAY.sky).lerp(DUSK.sky, dk).lerp(NIGHTC.sky, n).lerp(grey, W.g);
+  sky.material.uniforms.top.value.copy(DAY.top).lerp(DUSK.top, dk).lerp(NIGHTC.top, n).lerp(tmpC.copy(grey).multiplyScalar(0.82 - 0.22 * n), W.g);
   sky.material.uniforms.bottom.value.copy(scene.background);
-  hemi.intensity = (on ? 0.21 : 1.0) * W.hemi;
-  hemi.color.copy(on ? col(0.35, 0.45, 0.8) : col(0.8, 0.88, 1.0)).lerp(on ? col(0.4, 0.45, 0.6) : col(0.86, 0.88, 0.9), W.g);
-  sun.intensity = (on ? 0.35 : 4.5) * W.sun;            // 夜晚把太陽當成月光
-  sun.color.copy(on ? col(0.6, 0.72, 1.0) : col(1.0, 0.95, 0.86));
+  // 遠景的霧色：晴天偏藍灰，遠山一層層淡進去；黃昏帶暖色，陰天與夜晚就跟天空同色
+  const hz = (1 - W.g) * (1 - n);
+  scene.fog.color.copy(scene.background).lerp(tmpC.copy(HAZE_DAY).lerp(DUSK.sky, dk * 0.6), 0.55 * hz);
+  ENV.haze.value.copy(scene.fog.color);
+  hemi.intensity = (1.0 - 0.3 * dk + (0.21 - 1.0) * n) * W.hemi;
+  hemi.color.copy(col(0.8, 0.88, 1.0)).lerp(col(0.95, 0.8, 0.72), dk * 0.6).lerp(col(0.35, 0.45, 0.8), n).lerp(tmpC.copy(col(0.86, 0.88, 0.9)).lerp(col(0.4, 0.45, 0.6), n), W.g);
+  // 太陽越低越弱、越偏橘；入夜後改成微弱的月光
+  sun.intensity = (4.5 * (0.3 + 0.7 * sstep(0.0, 0.32, e)) * (1 - n) + 0.35 * n) * W.sun;
+  sun.color.copy(col(1.0, 0.95, 0.86)).lerp(col(1.0, 0.56, 0.26), dk).lerp(col(0.6, 0.72, 1.0), n);
   ENV.cover.value = W.cloud;
   ENV.clear.value = 1 - W.g;
-  NIGHT_U.value = NIGHT.value;
   ENV.fogK = W.fog;
-  // 雲的顏色：晴天是白的，越陰越灰；夜晚只剩一點點亮度
-  ENV.cloudCol.value.copy(on ? col(0.1, 0.11, 0.15) : col(1, 1, 1)).lerp(on ? col(0.05, 0.055, 0.07) : col(0.5, 0.53, 0.57), W.g * 0.85);
+  ENV.csK.value = 0.42 * (1 - W.g) * (1 - n);           // 雲影只在有直射陽光時明顯
+  ENV.csSun.value.set(SUN_DIR.x / SUN_DIR.y, SUN_DIR.z / SUN_DIR.y).clampLength(0, 3.5);
+  // 雲的顏色：晴天是白的，黃昏染上暖色，越陰越灰；夜晚只剩一點點亮度
+  ENV.cloudCol.value.copy(col(1, 1, 1)).lerp(col(1.0, 0.78, 0.62), dk * 0.7).lerp(col(0.1, 0.11, 0.15), n).lerp(tmpC.copy(col(0.5, 0.53, 0.57)).lerp(col(0.05, 0.055, 0.07), n), W.g * 0.85);
   rain.visible = W.rain > 0;
   snowfall.visible = !!W.snow;
   ENV.snow.value = W.snow ? 1 : 0;
-  rain.material.uniforms.uCol.value.copy(on ? col(0.4, 0.45, 0.55) : col(0.8, 0.85, 0.92));
+  rain.material.uniforms.uCol.value.copy(col(0.8, 0.85, 0.92)).lerp(col(0.4, 0.45, 0.55), n);
+  // 跨過白天與夜晚的分界時，開關路燈、車燈、地標的燈
+  const dark = n > 0.5;
+  if (dark !== DARK) {
+    DARK = dark;
+    scene.traverse((o) => {
+      if (o.userData.lamp) o.visible = dark && (o !== farLamps);
+      if (o.material && o.material.userData && o.material.userData.ground) o.material.emissive.setRGB(dark ? 0.05 : 0, dark ? 0.055 : 0, dark ? 0.08 : 0);
+    });
+    for (const [m, c] of nightMats) m.emissive.copy(dark ? c : new T.Color(0, 0, 0));
+    $('night').textContent = dark ? '切換為白天' : '切換為夜景';
+    $('night').classList.toggle('on', dark);
+  }
+}
+function setTime(h) {
+  HOUR = ((h % 24) + 24) % 24;
+  const a = Math.PI * (HOUR - 6) / 12, e = Math.sin(a);
+  SUN_E = e;
+  if (e > -0.1) {
+    // 仰角最高約 67 度；貼近地平線時不讓它低於 4 度左右，影子才不會無限長
+    const y = clamp(e * 0.92, 0.07, 1), hx = Math.cos(a), hz = 0.5, k = Math.sqrt(1 - y * y) / Math.hypot(hx, hz);
+    SUN_DIR.set(hx * k, y, hz * k);
+  } else SUN_DIR.copy(MOON_DIR);
+  shadowState.dirty = true;
+  applyEnv();
+  if ($('time')) {
+    $('time').value = HOUR;
+    const hh = Math.floor(HOUR), mm = Math.floor((HOUR - hh) * 60 + 0.5) % 60;
+    $('clock').textContent = String(hh).padStart(2, '0') + ':' + String(mm).padStart(2, '0');
+  }
 }
 function setWeather(w) {
   if (!WEATHERS[w]) return;
@@ -1738,17 +1861,7 @@ function setWeather(w) {
   applyEnv();
   if ($('weather')) $('weather').value = w;
 }
-function setNight(on) {
-  NIGHT.value = on ? 1 : 0;
-  applyEnv();
-  scene.traverse((o) => {
-    if (o.userData.lamp) o.visible = on && (o !== farLamps);
-    if (o.material && o.material.userData && o.material.userData.ground) o.material.emissive.setRGB(on ? 0.05 : 0, on ? 0.055 : 0, on ? 0.08 : 0);
-  });
-  for (const [m, c] of nightMats) m.emissive.copy(on ? c : new T.Color(0, 0, 0));
-  $('night').textContent = on ? '切換為白天' : '切換為夜景';
-  $('night').classList.toggle('on', on);
-}
+function setNight(on) { setTime(on ? 21 : 13.5); }
 
 // ---------------------------------------------------------------- 後製：環境光遮蔽與泛光
 // 場景先畫進一張高動態範圍的貼圖（連同深度），再做兩件事：
@@ -1837,9 +1950,9 @@ function renderFrame() {
   aoMat.uniforms.uAspect.value = camera.aspect;
   postPass(aoMat, POST.ao);
   // 泛光：白天只有真的很亮的東西才發光（水面反光、太陽），夜晚門檻放低，窗戶與路燈都有光暈
-  const night = NIGHT.value;
+  const night = NIGHT.value;                            // 0 白天 ~ 1 夜晚，黃昏時介於中間
   brightMat.uniforms.tColor.value = POST.rt.texture;
-  brightMat.uniforms.uThr.value = night ? 0.5 : 2.8;
+  brightMat.uniforms.uThr.value = 2.8 + (0.5 - 2.8) * night;
   postPass(brightMat, POST.lv[0]);
   for (let k = 0; k < 3; k++) {
     const a = POST.lv[k * 2], b = POST.lv[k * 2 + 1];
@@ -1851,8 +1964,8 @@ function renderFrame() {
   u.tColor.value = POST.rt.texture; u.tAo.value = POST.ao.texture;
   u.tB1.value = POST.lv[0].texture; u.tB2.value = POST.lv[2].texture; u.tB3.value = POST.lv[4].texture;
   u.uAoPx.value.set(1 / POST.ao.width, 1 / POST.ao.height);
-  u.uAoK.value = night ? 0.6 : 0.85;
-  u.uBloom.value = night ? 0.85 : 0.35;
+  u.uAoK.value = 0.85 - 0.25 * night;
+  u.uBloom.value = 0.35 + 0.5 * night;
   postPass(finalMat, null);
 }
 
@@ -2125,7 +2238,7 @@ function footprintBox(p) {
 
 function stdMat(r, g, b, opt, glow) {
   const m = new T.MeshStandardMaterial(Object.assign({ color: col(r, g, b), roughness: 0.7 }, opt || {}));
-  if (glow) { nightMats.push([m, col(glow[0], glow[1], glow[2])]); if (NIGHT.value > 0) m.emissive.copy(col(glow[0], glow[1], glow[2])); }
+  if (glow) { nightMats.push([m, col(glow[0], glow[1], glow[2])]); if (DARK) m.emissive.copy(col(glow[0], glow[1], glow[2])); }
   return m;
 }
 function part(group, geom, material, x, y, z) {
@@ -2380,6 +2493,7 @@ function buildTile(key, d) {
   if (d.b.length) {
     entry.b = d.b; entry.hf = hf;
     entry.blk = blockIndex(d.b.map((b) => b[2].map((v) => v * sc)));
+    entry.over = roadOverlap(d, sc, ox, oz);
   }
 
   // 山林：大片的森林範圍只存在遠景資料裡，這裡在區塊內照固定的格點撒樹（位置由座標決定，每次載入都一樣）
@@ -2510,7 +2624,7 @@ function* buildingsJob(t, simple) {
   const bg = new Geo(t.b.length * (simple ? 40 : 90), true), ctx = { self: 0, blocked: t.blk, simple };
   for (let i = 0; i < t.b.length; i++) {
     const b = t.b[i];
-    if (!isBridgeTower(t.ox + b[2][0] * 0.01, t.oz + b[2][1] * 0.01)) { ctx.self = i; addBuilding(bg, b[0] * 0.01, b[1], b[2], 0.01, 0, 0, t.hf, ctx); }
+    if (!isBridgeTower(t.ox + b[2][0] * 0.01, t.oz + b[2][1] * 0.01)) { ctx.self = i; ctx.over = t.over[i]; addBuilding(bg, b[0] * 0.01, b[1], b[2], 0.01, 0, 0, t.hf, ctx); }
     if ((i & 15) === 15) { yield; if (tiles.get(t.key) !== t) return; }   // 區塊在途中被卸載就放棄
   }
   // 新的網格做好才換掉舊的，中間不會有空窗
@@ -2540,7 +2654,7 @@ function* detailJob(t) {
   const det = new Geo(8192, true), ctx = { self: 0, blocked: t.blk, det, OX: t.ox, OZ: t.oz };
   for (let i = 0; i < t.b.length; i++) {
     const b = t.b[i];
-    if (!isBridgeTower(t.ox + b[2][0] * 0.01, t.oz + b[2][1] * 0.01)) { ctx.self = i; addBuilding(null, b[0] * 0.01, b[1], b[2], 0.01, 0, 0, t.hf, ctx); }
+    if (!isBridgeTower(t.ox + b[2][0] * 0.01, t.oz + b[2][1] * 0.01)) { ctx.self = i; ctx.over = t.over[i]; addBuilding(null, b[0] * 0.01, b[1], b[2], 0.01, 0, 0, t.hf, ctx); }
     if ((i & 15) === 15) { yield; if (tiles.get(t.key) !== t) return; }
   }
   const m = det.mesh(buildingMat);
@@ -2669,10 +2783,13 @@ function buildUi() {
   const qs = $('quality');
   for (const k in QUALITIES) { const o = document.createElement('option'); o.value = k; o.textContent = '畫質：' + QUALITIES[k].label; qs.appendChild(o); }
   qs.addEventListener('change', () => { applyQuality(qs.value, true); qs.blur(); });
+  $('time').addEventListener('input', () => setTime(parseFloat($('time').value)));
+  $('time').addEventListener('change', () => $('time').blur());
+  $('play').addEventListener('click', () => { PLAY = !PLAY; $('play').textContent = PLAY ? '❚❚' : '▶'; $('play').classList.toggle('on', PLAY); $('play').blur(); });
   const ws = $('weather');
   for (const k of Object.keys(WEATHERS)) { const o = document.createElement('option'); o.value = k; o.textContent = '天氣：' + WEATHERS[k].label; ws.appendChild(o); }
   ws.addEventListener('change', () => { setWeather(ws.value); ws.blur(); });
-  $('night').addEventListener('click', () => { setNight(NIGHT.value === 0); $('night').blur(); });
+  $('night').addEventListener('click', () => { setNight(!DARK); $('night').blur(); });
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
   canvas.addEventListener('mousedown', (e) => { mouse.drag = e.button === 0 ? 1 : 2; canvas.classList.add('drag'); e.preventDefault(); if (document.activeElement) document.activeElement.blur(); });
   window.addEventListener('mouseup', () => { mouse.drag = 0; canvas.classList.remove('drag'); });
@@ -2726,7 +2843,7 @@ function buildUi() {
   window.addEventListener('keydown', (e) => {
     if (e.target === $('search')) return;
     keys.add(e.code);
-    if (e.code === 'KeyN' && !e.repeat) setNight(NIGHT.value === 0);
+    if (e.code === 'KeyN' && !e.repeat) setNight(!DARK);
   });
   window.addEventListener('keyup', (e) => keys.delete(e.code));
   window.addEventListener('blur', () => { keys.clear(); mouse.drag = 0; });
@@ -2750,6 +2867,7 @@ function work() {
 }
 function frame(dt) {
   ENV.time.value += dt;
+  if (PLAY && dt > 0) setTime(HOUR + dt * 0.5);          // 自動播放：48 秒走完一天
   updateCamera(dt);
   tileTimer -= dt;
   if (tileTimer <= 0) { tileTimer = 0.15; updateTiles(); }
@@ -2760,7 +2878,7 @@ function frame(dt) {
   updateSprites();
   if (ovGroup) {
     ovGroup.userData.lines.visible = view.dist > 250;
-    if (farLamps) farLamps.visible = NIGHT.value > 0 && view.dist > 300;
+    if (farLamps) farLamps.visible = DARK && view.dist > 300;
   }
   renderFrame();
 }
@@ -2800,13 +2918,13 @@ function start() {
   view.y = heightAt(view.x, view.z);
   buildUi();
   applyQuality(quality, false);
-  if (params.get('night') === '1') setNight(true);
+  setTime(params.get('night') === '1' ? 21 : parseFloat(params.get('time')) || 13.5);
   setWeather(WEATHERS[params.get('weather')] ? params.get('weather') : 'clear');
   console.log('[MAP] overview built in ' + Math.round(performance.now() - t0) + ' ms, tiles available: ' + tileSet.size + ', terrain: ' + (OV.terrain ? 'yes' : 'no') + ', landmarks: ' + (OV.sp || []).length);
   if (TEST) {
     // 自動測試：不啟動繪圖迴圈，由外部控制
     window.__map = {
-      view, tiles, labels, sprites, INDEX, OV, failed, setNight, setWeather, ENV, heightAt, TREES,
+      view, tiles, labels, sprites, INDEX, OV, failed, setNight, setTime, setWeather, ENV, heightAt, TREES,
       render: () => frame(0),
       work: () => { updateCamera(0); updateTiles(); const t0 = performance.now(); work(); return performance.now() - t0; },
       // 反覆推進直到該載入的區塊都載入並建立完成
