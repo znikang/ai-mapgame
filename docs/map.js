@@ -300,7 +300,7 @@ float band(float x, float a, float b) { return step(a, x) * step(x, b); }
         float fade = clamp(1.0 - (length(vWp - cameraPosition) - 220.0) / 260.0, 0.0, 1.0);
         vec3 warm = vec3(1.0, 0.72, 0.38);
         vec3 cool = vec3(0.7, 0.85, 1.0);
-        if (abs(vWn.y) < 0.5) {
+        if (abs(vWn.y) < 0.02) {
           vec3 tang = normalize(cross(vec3(0.0, 1.0, 0.0), vWn));
           float u = dot(vWp, tang) + seed * 0.37;
           float v = vWp.y - vH.x;                              // 相對於該棟地面的高度
@@ -400,7 +400,9 @@ float band(float x, float a, float b) { return step(a, x) * step(x, b); }
           float n = h2(floor(vWp.xz * 6.0));                   // 屋頂：一點細碎的明暗
           float pxr = fwidth(vWp.x) + fwidth(vWp.z);
           fade = min(fade, clamp(1.0 - (pxr - 0.06) / 0.12, 0.0, 1.0));
-          diffuseColor.rgb = base * mix(1.0, 0.9 + n * 0.2, fade);
+          // 牆頂的倒角（法線介於水平與朝上之間）跟牆頂收邊同色、不加雜點
+          if (style < 6.5 && vWn.y < 0.98) diffuseColor.rgb = base * 1.12;
+          else diffuseColor.rgb = base * mix(1.0, 0.9 + n * 0.2, fade);
         }
       }`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = mix(roughnessFactor, 0.18, winMask);')
@@ -775,13 +777,12 @@ function addBuilding(geo, h, c, p, sc, ox, oz, hf, ctx) {
     return;
   }
   geo.seed = seed; geo.base = g0;
-  const capCol = lite(wall, 1.12);
   tiers.forEach((t, k) => {
     geo.style = style;
     geo.top = t.y1;                                    // 著色器把牆頂往下 1 公尺畫成收邊，倒角的下半也落在這一段
     const tops = wallsN(geo, t.o, s, t.y0, t.y1 - t.bev, wall);
     let rim = t.o.q;
-    if (t.bev > 0) { rim = insetOutline(t.o, t.bev); chamfer(geo, tops, rim, s, t.y1, capCol); rim = dedupe(rim); }
+    if (t.bev > 0) { rim = insetOutline(t.o, t.bev); chamfer(geo, tops, rim, s, t.y1, wall); rim = dedupe(rim); }
     geo.style = 7;                                     // 屋面不畫窗
     if (flat) flatRoof(geo, rim, t.y1, style === 2 ? CROWN : roofCol);
   });
@@ -827,11 +828,48 @@ function addBuilding(geo, h, c, p, sc, ox, oz, hf, ctx) {
   }
 }
 
-const treeBall = new T.SphereGeometry(0.36, 6, 4);
-const treeTrunk = new T.CylinderGeometry(0.04, 0.06, 0.4, 5);
-const treeMat = new T.MeshStandardMaterial({ roughness: 0.95 });
+// ---- 樹 ----
+// 樹冠是一顆捏過的球：表面有點凹凸、底部壓平，頂點顏色由下往上變亮（樹冠底下比較暗），
+// 法線用球面的，所以打光很柔和。三種樹形共用同一套做法，每棵只有 42 個頂點。
+function icoSphere() {
+  const t = (1 + Math.sqrt(5)) / 2, v = [[-1, t, 0], [1, t, 0], [-1, -t, 0], [1, -t, 0], [0, -1, t], [0, 1, t], [0, -1, -t], [0, 1, -t], [t, 0, -1], [t, 0, 1], [-t, 0, -1], [-t, 0, 1]];
+  const f = [[0, 11, 5], [0, 5, 1], [0, 1, 7], [0, 7, 10], [0, 10, 11], [1, 5, 9], [5, 11, 4], [11, 10, 2], [10, 7, 6], [7, 1, 8], [3, 9, 4], [3, 4, 2], [3, 2, 6], [3, 6, 8], [3, 8, 9], [4, 9, 5], [2, 4, 11], [6, 2, 10], [8, 6, 7], [9, 8, 1]];
+  const norm = (p) => { const L = Math.hypot(p[0], p[1], p[2]); return [p[0] / L, p[1] / L, p[2] / L]; };
+  const verts = v.map(norm), mids = new Map(), idx = [];
+  const mid = (a, b) => {
+    const key = a < b ? a + '_' + b : b + '_' + a;
+    if (!mids.has(key)) { mids.set(key, verts.length); verts.push(norm([verts[a][0] + verts[b][0], verts[a][1] + verts[b][1], verts[a][2] + verts[b][2]])); }
+    return mids.get(key);
+  };
+  for (const [a, b, c] of f) { const ab = mid(a, b), bc = mid(b, c), ca = mid(c, a); idx.push(a, ab, ca, b, bc, ab, c, ca, bc, ab, bc, ca); }
+  return { verts, idx };
+}
+function canopy(sx, sy, sz, lump, ph) {
+  const { verts, idx } = icoSphere(), n = verts.length, pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), colr = new Float32Array(n * 3);
+  verts.forEach((p, i) => {
+    const r = 1 + lump * (Math.sin(p[0] * 3.1 + ph) * Math.sin(p[2] * 2.7 + ph * 1.7) + 0.6 * Math.sin(p[1] * 4.3 + ph * 0.6));
+    let y = p[1] * r;
+    if (y < -0.3) y = -0.3 + (y + 0.3) * 0.35;           // 底部壓平
+    pos[i * 3] = p[0] * r * sx; pos[i * 3 + 1] = y * sy; pos[i * 3 + 2] = p[2] * r * sz;
+    nor[i * 3] = p[0]; nor[i * 3 + 1] = p[1]; nor[i * 3 + 2] = p[2];
+    const k = 0.5 + 0.62 * Math.pow((p[1] + 1) / 2, 0.8);  // 下暗上亮
+    colr[i * 3] = k; colr[i * 3 + 1] = k; colr[i * 3 + 2] = k * 0.96;
+  });
+  const g = new T.BufferGeometry();
+  g.setAttribute('position', new T.BufferAttribute(pos, 3));
+  g.setAttribute('normal', new T.BufferAttribute(nor, 3));
+  g.setAttribute('color', new T.BufferAttribute(colr, 3));
+  g.setIndex(idx);
+  return g;
+}
+// 圓的（行道樹）、瘦高的、寬扁的（榕樹那種大傘）
+const treeShapes = [canopy(0.36, 0.34, 0.36, 0.13, 0.4), canopy(0.27, 0.47, 0.27, 0.1, 2.1), canopy(0.46, 0.27, 0.46, 0.15, 4.2)];
+const treeTrunk = new T.CylinderGeometry(0.035, 0.06, 0.4, 5, 1, true);
+const sharedGeo = new Set([...treeShapes, treeTrunk]);  // 所有區塊共用，卸載區塊時不能釋放
+const treeMat = new T.MeshStandardMaterial({ roughness: 0.95, vertexColors: true });
 const trunkMat = new T.MeshStandardMaterial({ color: col(0.36, 0.26, 0.17), roughness: 0.9 });
-const TREE_COLS = [col(0.2, 0.45, 0.18), col(0.26, 0.52, 0.2), col(0.17, 0.4, 0.2), col(0.34, 0.55, 0.2)];
+const TREE_COLS = [col(0.2, 0.45, 0.18), col(0.26, 0.52, 0.2), col(0.17, 0.4, 0.2), col(0.34, 0.55, 0.2), col(0.22, 0.48, 0.26), col(0.3, 0.5, 0.16)];
+const BLOSSOM = [col(0.86, 0.5, 0.6), col(0.88, 0.72, 0.2), col(0.8, 0.36, 0.5)];   // 少數開花的樹：櫻花、風鈴木
 const pillarGeo = new T.BoxGeometry(0.22, 1, 0.22);
 const pillarMat = new T.MeshStandardMaterial({ color: col(0.66, 0.66, 0.64), roughness: 0.9 });
 
@@ -1528,21 +1566,34 @@ function buildTile(key, d) {
     if (bm) { bm.castShadow = true; bm.receiveShadow = true; group.add(bm); }
   }
 
-  // 5. 樹
+  // 5. 樹：每棵依位置決定樹形、大小、方向與顏色，所以同一棵每次載入都一樣
   const nt = d.t.length / 3;
   if (nt) {
-    const balls = new T.InstancedMesh(treeBall, treeMat, nt), trunks = new T.InstancedMesh(treeTrunk, trunkMat, nt), m4 = new T.Matrix4();
+    const kind = new Uint8Array(nt), hash = new Uint32Array(nt), cntK = [0, 0, 0];
     for (let i = 0; i < nt; i++) {
-      const x = d.t[i * 3] * sc, z = d.t[i * 3 + 1] * sc, s = d.t[i * 3 + 2] * sc, y = hf(x, z);
-      m4.makeScale(s, s * (0.8 + (i % 5) * 0.06), s).setPosition(x, y + 0.55 * s, z);
-      balls.setMatrixAt(i, m4);
-      balls.setColorAt(i, TREE_COLS[i % 4]);
+      const hh = (Math.imul(d.t[i * 3], 73856093) ^ Math.imul(d.t[i * 3 + 1], 19349663)) >>> 0;
+      hash[i] = hh;
+      const r = hh % 10;
+      kind[i] = r < 6 ? 0 : r < 8 ? 1 : 2;
+      cntK[kind[i]]++;
+    }
+    const meshes = cntK.map((c, k) => (c ? new T.InstancedMesh(treeShapes[k], treeMat, c) : null)), at = [0, 0, 0];
+    const trunks = new T.InstancedMesh(treeTrunk, trunkMat, nt), m4 = new T.Matrix4(), rot = new T.Matrix4(), tc = new T.Color();
+    for (let i = 0; i < nt; i++) {
+      const hh = hash[i], k = kind[i];
+      const x = d.t[i * 3] * sc, z = d.t[i * 3 + 1] * sc, s = d.t[i * 3 + 2] * sc * (0.88 + ((hh >>> 8) % 100) / 400), y = hf(x, z);
+      m4.makeScale(s, s * (0.9 + ((hh >>> 16) % 100) / 400), s);
+      rot.makeRotationY(((hh >>> 4) % 628) / 100);
+      m4.premultiply(rot).setPosition(x, y + (k === 1 ? 0.6 : 0.52) * s, z);
+      meshes[k].setMatrixAt(at[k], m4);
+      tc.copy((hh >>> 12) % 40 === 0 ? BLOSSOM[(hh >>> 20) % 3] : TREE_COLS[(hh >>> 20) % 6]).multiplyScalar(0.9 + ((hh >>> 24) % 100) / 500);
+      meshes[k].setColorAt(at[k]++, tc);
       m4.makeScale(s, s, s).setPosition(x, y + 0.2 * s, z);
       trunks.setMatrixAt(i, m4);
     }
-    balls.castShadow = true;
-    balls.receiveShadow = true;
-    group.add(balls, trunks);
+    for (const m of meshes) if (m) { m.castShadow = true; m.receiveShadow = true; group.add(m); }
+    group.add(trunks);
+    entry.trunks = trunks;                               // 遠處看不到樹幹，離遠了就不畫
   }
 
   // 6. 路燈（夜晚才顯示）：沿一般道路以上的路每 40 公尺一顆
@@ -1572,6 +1623,7 @@ function detailStep() {
   let best = null, bd = 1e9;
   for (const t of tiles.values()) {
     const d = Math.hypot(t.x - view.x, t.z - view.z);
+    if (t.trunks) t.trunks.visible = view.dist < 260 && d < 320;
     if (t.det) {
       if (!Q.det || view.dist > 250 || d > Q.det + 40) {
         if (t.det.isMesh) { t.group.remove(t.det); t.det.geometry.dispose(); }
@@ -1600,7 +1652,7 @@ function dropTile(key) {
   const t = tiles.get(key);
   if (!t) return;
   t.group.traverse((o) => {
-    if (o.geometry && o.geometry !== treeBall && o.geometry !== treeTrunk && o.geometry !== pillarGeo) o.geometry.dispose();
+    if (o.geometry && !sharedGeo.has(o.geometry) && o.geometry !== pillarGeo) o.geometry.dispose();
     if (o.isInstancedMesh) o.dispose();
     if (o.material && o.material.userData && o.material.userData.ground) o.material.dispose();
   });
