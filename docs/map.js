@@ -491,6 +491,104 @@ function addDanjiangBridge() {
   addSprite('淡江大橋', tp.x, tp.z, 'place', 1);
 }
 
+// ---- 其他有專屬造型的橋 ----
+// 橋面本身用資料裡的高架道路；這裡只補上讓人一眼認得出來的結構（拱、橋塔、鋼索）。
+// a / b：橋面中心線的兩端（取自資料），lev：資料裡的層數（決定橋面高度），hw：結構離中心線多遠
+const BRIDGES = [
+  { name: '關渡大橋', kind: 'arch', a: [-1417.7, -1402.5], b: [-1462.9, -1374.0], lev: 2, hw: 0.85, arches: [0.3, 0.4, 0.3], rise: 0.2, col: [0.72, 0.1, 0.08] },
+  { name: '麥帥二橋', kind: 'arch', a: [-272.5, -665.1], b: [-300.6, -606.7], lev: 3, hw: 0.6, arches: [1], rise: 0.17, col: [0.74, 0.12, 0.1] },
+  { name: '大直橋', kind: 'stay', a: [-562.5, -807.4], b: [-561.4, -876.5], lev: 2, hw: 0.8, col: [0.92, 0.93, 0.94] },
+  { name: '碧潭吊橋', kind: 'susp', a: [-636.1, 481.6], b: [-655.3, 483.3], lev: 1, hw: 0.14, col: [0.9, 0.9, 0.88] },
+];
+// 橋面中心線上哪一段在水面上：沿線取樣，找出落在大片水域裡最長的一段。回傳 [起點, 終點]（離 a 的距離）
+function waterSpan(B, L, dx, dz) {
+  const hit = (x, z) => { for (const w of WATER_BB) if (x >= w.x0 && x <= w.x1 && z >= w.z0 && z <= w.z1 && inPoly(x, z, w.q)) return true; return false; };
+  let best = null, start = -1;
+  const N = Math.ceil(L / 0.25);
+  for (let i = 0; i <= N + 1; i++) {
+    const s = i / N * L, wet = i <= N && hit(B.a[0] + dx * s, B.a[1] + dz * s);
+    if (wet && start < 0) start = s;
+    if (!wet && start >= 0) { if (!best || s - start > best[1] - best[0]) best = [start, s]; start = -1; }
+  }
+  return best && best[1] - best[0] > 3 ? best : [L * 0.2, L * 0.8];
+}
+let WATER_BB = [];
+const rodGeo = new T.CylinderGeometry(1, 1, 1, 6, 1, true);
+// 一批細桿（吊索、鋼索、橫撐）合成一次繪製。list：[起點, 終點, 半徑]
+function rods(group, list, mat) {
+  if (!list.length) return;
+  const im = new T.InstancedMesh(rodGeo, mat, list.length), m4 = new T.Matrix4(), q = new T.Quaternion(), up = new T.Vector3(0, 1, 0), d = new T.Vector3(), mid = new T.Vector3(), sc = new T.Vector3();
+  list.forEach(([a, b, r], i) => {
+    d.subVectors(b, a);
+    const len = d.length() || 1e-6;
+    q.setFromUnitVectors(up, d.divideScalar(len));
+    m4.compose(mid.addVectors(a, b).multiplyScalar(0.5), q, sc.set(r, len, r));
+    im.setMatrixAt(i, m4);
+  });
+  im.castShadow = true;
+  group.add(im);
+}
+function addBridges() {
+  WATER_BB = (OV.w || []).map((q) => {
+    let x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9;
+    for (let i = 0; i < q.length; i += 2) { x0 = Math.min(x0, q[i]); x1 = Math.max(x1, q[i]); z0 = Math.min(z0, q[i + 1]); z1 = Math.max(z1, q[i + 1]); }
+    return { q, x0, z0, x1, z1 };
+  });
+  for (const B of BRIDGES) {
+    if (!tileSet.has(Math.floor(B.a[0] / TS) + '_' + Math.floor(B.a[1] / TS))) continue;
+    const g = new T.Group(), L = Math.hypot(B.b[0] - B.a[0], B.b[1] - B.a[1]), dx = (B.b[0] - B.a[0]) / L, dz = (B.b[1] - B.a[1]) / L;
+    const hA = Math.max(coarseH(B.a[0], B.a[1]), 0), hB = Math.max(coarseH(B.b[0], B.b[1]), 0);
+    const deckY = (s) => hA + (hB - hA) * s / L + B.lev * 0.7 + 0.08;
+    const P = (s, side, y) => new T.Vector3(B.a[0] + dx * s + dz * side, y, B.a[1] + dz * s - dx * side);
+    const mat = stdMat(B.col[0], B.col[1], B.col[2], { roughness: 0.6 }, [B.col[0] * 0.45, B.col[1] * 0.45 + 0.04, B.col[2] * 0.45 + 0.06]);
+    const [s0, s1] = waterSpan(B, L, dx, dz), list = [];
+    const tube = (pts, r) => { const m = part(g, new T.TubeGeometry(new T.CatmullRomCurve3(pts), pts.length * 3, r, 6), mat, 0, 0, 0); return m; };
+    if (B.kind === 'arch') {
+      // 鋼拱：橋面兩側各一道拱肋，中間用吊桿吊住橋面，頂上有橫撐
+      let at = s0;
+      for (const f of B.arches) {
+        const span = (s1 - s0) * f, rise = span * B.rise, N = 14;
+        for (const side of [-B.hw, B.hw]) tube(Array.from({ length: N + 1 }, (_, i) => { const t = i / N; return P(at + span * t, side, deckY(at + span * t) - 0.1 + rise * 4 * t * (1 - t)); }), 0.1);
+        for (let i = 1; i < N; i++) {
+          const t = i / N, sa = at + span * t, y = deckY(sa) - 0.1 + rise * 4 * t * (1 - t);
+          for (const side of [-B.hw, B.hw]) list.push([P(sa, side, deckY(sa)), P(sa, side, y), 0.025]);
+          if (y - deckY(sa) > 0.75) list.push([P(sa, -B.hw, y), P(sa, B.hw, y), 0.05]);
+        }
+        at += span;
+      }
+    } else if (B.kind === 'stay') {
+      // 單塔斜張：橋塔立在水面一端、往岸上後仰，鋼索成扇形拉住橋面
+      const base = P(s0, 0, deckY(s0) - 0.6), top = P(s0 - 2.2, 0, deckY(s0) + 7.2);
+      const tower = part(g, new T.CylinderGeometry(0.16, 0.42, base.distanceTo(top), 8), mat, 0, 0, 0);
+      tower.position.copy(base).add(top).multiplyScalar(0.5);
+      tower.quaternion.setFromUnitVectors(new T.Vector3(0, 1, 0), top.clone().sub(base).normalize());
+      for (let i = 0; i < 11; i++) {
+        const t = i / 10, s = s0 + 2 + (s1 - s0 - 2.5) * t, anchor = base.clone().lerp(top, 0.5 + 0.48 * t);
+        for (const side of [-B.hw, B.hw]) list.push([P(s, side, deckY(s)), anchor, 0.028]);
+      }
+      for (let i = 0; i < 5; i++) list.push([P(s0 - 2.5 - i * 1.3, 0, deckY(Math.max(s0 - 2.5 - i * 1.3, 0))), base.clone().lerp(top, 0.6 + 0.09 * i), 0.035]);
+    } else {
+      // 吊橋：兩端各一座門型橋塔，主纜在中間垂下去，再用吊索吊住橋面
+      const ta = Math.max(s0 - 0.4, 0.3), tb = Math.min(s1 + 0.4, L - 0.3), th = 1.7;
+      for (const s of [ta, tb]) {
+        for (const side of [-B.hw - 0.05, B.hw + 0.05]) list.push([P(s, side, deckY(s) - 0.7), P(s, side, deckY(s) + th), 0.06]);
+        list.push([P(s, -B.hw - 0.05, deckY(s) + th), P(s, B.hw + 0.05, deckY(s) + th), 0.05]);
+      }
+      const N = 24;
+      for (const side of [-B.hw, B.hw]) {
+        const yc = (t) => { const s = ta + (tb - ta) * t; return deckY(s) + 0.22 + (th - 0.22) * (2 * t - 1) * (2 * t - 1); };
+        tube(Array.from({ length: N + 1 }, (_, i) => P(ta + (tb - ta) * i / N, side, yc(i / N))), 0.03);
+        for (let i = 1; i < N; i++) { const s = ta + (tb - ta) * i / N; list.push([P(s, side, deckY(s)), P(s, side, yc(i / N)), 0.012]); }
+        list.push([P(ta, side, deckY(ta) + th), P(Math.max(ta - 2.2, 0), side, deckY(0) - 0.1), 0.03], [P(tb, side, deckY(tb) + th), P(Math.min(tb + 2.2, L), side, deckY(L) - 0.1), 0.03]);
+      }
+    }
+    rods(g, list, mat);
+    scene.add(g);
+    const c = P((s0 + s1) / 2, 0, 0);
+    addSprite(B.name, c.x, c.z, 'place', 2);
+  }
+}
+
 function deck(geo, p, sc, w, lev, th, pillars, hf, ox, oz, topCol, offA, offB) {
   const hw = w * 0.5, cnt = p.length >> 1;
   if (cnt < 2) return;
@@ -1534,7 +1632,7 @@ float waveH(vec2 p) {
         }
         // 水的顏色出現在陡坡上（水域範圍的資料畫過了山頭）：水不可能掛在陡坡上，改畫成山坡
         float wny = dot(vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]), normalize(vNormal));
-        float steep = (1.0 - smoothstep(0.8, 0.92, wny)) * smoothstep(0.3, 0.6, vWaterP.y) * waterMask;
+        float steep = (1.0 - smoothstep(0.7, 0.82, wny)) * smoothstep(0.3, 0.6, vWaterP.y) * waterMask;
         if (steep > 0.0) { diffuseColor.rgb = mix(diffuseColor.rgb, uHill, steep); waterMask *= 1.0 - steep; }
         // 森林的地面：畫上一團團深淺不一的樹冠紋理，遠處不畫樹的時候山看起來仍然是樹林
         float forest = 1.0 - smoothstep(0.02, 0.06, distance(diffuseColor.rgb, uHill));
@@ -1956,6 +2054,7 @@ function buildOverview() {
   if (lmesh) { lmesh.castShadow = true; lmesh.receiveShadow = true; ovGroup.add(lmesh); }
   DECK_OX = 0; DECK_OZ = 0;
   if (tileSet.has('-19_-20')) { try { addDanjiangBridge(); } catch (e) { console.warn('[MAP] danjiang bridge failed: ' + e.message); } }
+  try { addBridges(); } catch (e) { console.warn('[MAP] bridges failed: ' + e.message); }
   for (const sp of OV.sp || []) { try { addSpecial(sp[0], sp[1], sp[2]); } catch (e) { console.warn('[MAP] landmark ' + sp[0] + ' failed: ' + e.message); } }
   for (const p of OV.pl) addSprite(p[0], p[1], p[2], 'place', p[3]);
   for (const s of OV.st) addSprite(s[0], s[1], s[2], s[3] ? 'subway' : 'rail', 0);
