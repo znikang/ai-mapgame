@@ -10,15 +10,17 @@
 window.TT_ELECTION = function (M) {
 'use strict';
 const T = M.T, $ = (id) => document.getElementById(id), clamp = M.clamp;
-const ISSUES = ['交通', '房價', '綠地', '治安', '防災'];
+const ISSUES = ['交通', '房價', '綠地', '治安', '防災', '停車', '都更', '托育', '長照', '攤販', '噪音', '單車'];
+const NI = ISSUES.length, PICK = 6;                 // 議題庫十二個，每一場抽六個當這個選區的議題
 // 每個議題有兩種相反的立場，每戶人家偏向其中一邊。講對立場才加分；
 // 同一位候選人對不同的人講相反的立場就是「說謊」，兩種說法靠口碑傳到同一個地方時會穿幫。
-const STANCE = [['拓寬道路', '人行優先'], ['壓低房價', '保住房價'], ['多蓋公園', '多蓋住宅'], ['多裝監視器', '保護隱私'], ['加高堤防', '疏洪還地']];
+const STANCE = [['拓寬道路', '人行優先'], ['壓低房價', '保住房價'], ['多蓋公園', '多蓋住宅'], ['多裝監視器', '保護隱私'], ['加高堤防', '疏洪還地'],
+  ['多蓋停車場', '收費管制'], ['加速改建', '保留老屋'], ['多設公托', '發放津貼'], ['社區據點', '居家補助'], ['開放擺攤', '嚴格管理'], ['嚴格取締', '彈性處理'], ['多畫車道', '保留車位']];
 // 最多四位候選人：第一位是玩家，其餘是電腦。名字、隊伍與顏色都是虛構的
 const NAMES = ['橘隊', '紫隊', '粉隊', '棕隊'], COLS = [M.col(0.95, 0.5, 0.1), M.col(0.55, 0.3, 0.85), M.col(0.93, 0.4, 0.62), M.col(0.5, 0.33, 0.2)], CSS = ['#f08a1c', '#9a62e0', '#ee66a0', '#86562f'];
 const Z = () => new Array(E.n).fill(0);
 const ROUND = 600, COST = { walk: 30, truck: 80 }, CELL = 25, RADIUS = 55;   // 選區半徑 550 公尺       // 一輪 600 秒；「里」用 250 公尺見方的格子代替
-const E = { on: false, running: false, t: 0, houses: [], units: [], trucks: [], n: 3, money: [100, 100, 100], issues: [[0, 1], [2, 3], [1, 4], [0, 3]], place: null, cx: 0, cz: 0, groups: [], ai: [0, 4, 6, 8], trust: [1, 1, 1, 1], said: [], caught: [0, 0, 0, 0], rumor: 0, lastToast: 0, tick: 0, fund: 0, flag: 0, saved: null, truckMesh: null, log: '' };
+const E = { on: false, running: false, t: 0, houses: [], units: [], trucks: [], n: 3, money: [100, 100, 100], act: [0, 1, 2, 3, 4, 5], place: null, cx: 0, cz: 0, groups: [], ai: [0, 4, 6, 8], trust: [1, 1, 1, 1], said: [], caught: [0, 0, 0, 0], rumor: 0, lastToast: 0, tick: 0, fund: 0, flag: 0, saved: null, truckMesh: null, log: '' };
 
 // ---- 選民：把戰場範圍內的房子整理成一份名單 ----
 function buildHouses() {
@@ -45,15 +47,23 @@ function buildHouses() {
         clamp(1 - (t.treeKinds ? 0.3 : 0) - (M.heightAt(x, z) > 3 ? 0.4 : 0), 0, 1) * 0.5 + j(3),   // 綠地：密集的平地市區
         (old ? 0.7 : 0.2) + j(4),                                                         // 治安：巷弄裡的老社區
         (M.inWater(x + 6, z) || M.inWater(x - 6, z) || M.inWater(x, z + 6) || M.inWater(x, z - 6) ? 0.8 : M.heightAt(x, z) > 4 ? 0.6 : 0.1) + j(5),   // 防災：河邊與山坡
-      ].map((v) => clamp(v, 0, 1));
+        (old ? 0.65 : floors >= 8 ? 0.2 : 0.4) + j(7),                                    // 停車：沒有地下室的老公寓
+        (old ? 0.75 : floors <= 7 ? 0.35 : 0.05) + j(8),                                  // 都更：老房子
+        (floors >= 6 && cls !== 2 ? 0.6 : 0.2) + j(9),                                    // 托育：電梯大樓的年輕家庭
+        (old ? 0.6 : 0.25) + j(10) * 1.3,                                                 // 長照：老社區
+        clamp(1 - (ds - 15) / 50, 0, 1) * 0.7 + j(11),                                    // 攤販：車站商圈附近
+        (ds < 45 ? 0.55 : 0.15) + (cls === 2 ? 0.2 : 0) + j(12),                          // 噪音：熱鬧的地方
+        clamp(1 - Math.abs(ds - 70) / 60, 0, 1) * 0.55 + j(13),                           // 單車：離車站騎車剛好的距離
+      ].map((v, k) => (E.act.includes(k) ? clamp(v, 0, 1) : 0));                          // 這一場沒抽到的議題沒人在意
       // 立場：由房子本身與地段決定，再讓兩成的住戶跟鄰居不一樣
       const flip = (k) => ((seed * 53 + k * 29) % 10) < 2 ? 1 : 0, wet = w[4] > 0.75;
-      const pref = [ds > 60 ? 0 : 1, old ? 0 : floors >= 8 ? 1 : seed & 1, floors <= 5 ? 0 : 1, old ? 0 : (seed >> 1) & 1, wet ? 0 : M.heightAt(x, z) > 4 ? 1 : (seed >> 2) & 1].map((v, k) => v ^ flip(k));
+      const pref = [ds > 60 ? 0 : 1, old ? 0 : floors >= 8 ? 1 : seed & 1, floors <= 5 ? 0 : 1, old ? 0 : (seed >> 1) & 1, wet ? 0 : M.heightAt(x, z) > 4 ? 1 : (seed >> 2) & 1,
+        old ? 0 : (seed >> 3) & 1, old ? (seed >> 4) & 1 : 0, floors >= 8 ? 0 : seed & 1, old ? 0 : (seed >> 1) & 1, cls === 2 || ds < 30 ? 0 : 1, floors >= 6 ? 0 : (seed >> 2) & 1, ds > 50 ? 0 : (seed >> 5) & 1].map((v, k) => v ^ flip(k));
       H.push({ pref, heard: null, burn: null, nb: [], key: t.key + ':' + i, x, z, r, pop, w, old, turnout: 0.5 + (old ? 0.18 : 0) + j(6) * 0.4, aware: Z(), like: Z(), visits: Z(), claim: Z(), cell: Math.floor((x - E.cx + 500) / CELL) + ',' + Math.floor((z - E.cz + 500) / CELL), flag: 0 });
     }
   }
   // 鄰居（22 公尺內最多六戶）：口碑就是沿著這些關係傳的
-  for (const h of H) { h.heard = Z().map(() => [-1, -1, -1, -1, -1]); h.burn = Z(); }
+  for (const h of H) { h.heard = Z().map(() => new Array(NI).fill(-1)); h.burn = Z(); }
   for (let a = 0; a < H.length; a++) for (let b = a + 1; b < H.length; b++) {
     if (Math.abs(H[a].x - H[b].x) > 2.2 || Math.abs(H[a].z - H[b].z) > 2.2) continue;
     if (H[a].nb.length < 6) H[a].nb.push(H[b]);
@@ -184,7 +194,7 @@ function step(dt) {
     E.rumor = 0;
     for (const h of E.houses) {
       if (!h.nb.length) continue;
-      for (let tm = 0; tm < E.n; tm++) for (let i = 0; i < 5; i++) {
+      for (let tm = 0; tm < E.n; tm++) for (let i = 0; i < NI; i++) {
         const v = h.heard[tm][i];
         if (v < 0 || Math.random() > 0.3) continue;
         const nb = h.nb[Math.floor(Math.random() * h.nb.length)], w = nb.heard[tm][i];
@@ -194,7 +204,7 @@ function step(dt) {
       }
     }
     // 最後衝刺：媒體查核。講過兩種立場的隊伍，每次有一半機率被抽中一戶聽過他說法的人家
-    if (sprint) for (let tm = 0; tm < E.n; tm++) for (let i = 0; i < 5; i++) if (E.said[tm][i] === 3 && Math.random() < 0.12) {
+    if (sprint) for (let tm = 0; tm < E.n; tm++) for (let i = 0; i < NI; i++) if (E.said[tm][i] === 3 && Math.random() < 0.12) {
       const c = E.houses.filter((h) => h.heard[tm][i] === 0 || h.heard[tm][i] === 1);
       if (c.length) expose(tm, c[Math.floor(Math.random() * c.length)], i);
     }
@@ -215,8 +225,8 @@ function step(dt) {
     for (let k = 0; k < 40; k++) { const h = E.houses[Math.floor(Math.random() * E.houses.length)]; if (!h) break; const sc = Math.sqrt(h.pop) * (1 - h.like[tm]) * (0.6 + Math.max(...h.like)); if (sc > bs) { bs = sc; best = h; } }
     if (!best) continue;
     // 先「聽」那一帶的人在意什麼（周圍 80 公尺內各議題的平均），再決定這一批要講哪個議題
-    const sum = [0, 0, 0, 0, 0];
-    for (const h of E.houses) if (Math.abs(h.x - best.x) < 8 && Math.abs(h.z - best.z) < 8) for (let i = 0; i < 5; i++) sum[i] += h.w[i] * h.pop;
+    const sum = new Array(NI).fill(0);
+    for (const h of E.houses) if (Math.abs(h.x - best.x) < 8 && Math.abs(h.z - best.z) < 8) for (let i = 0; i < NI; i++) sum[i] += h.w[i] * h.pop;
     const issue = sum.indexOf(Math.max(...sum));
     // 立場也是聽來的：那一帶多數人偏哪邊就講哪邊。如果跟自己以前講的相反，有四成機率照說（說謊），六成堅持原本的立場
     let a = 0, b = 0;
@@ -385,16 +395,21 @@ function setup() {
   E.cx = M.view.x; E.cz = M.view.z;
   E.n = clamp(+$('elecN').value || 3, 2, 4);
   for (let tm = 0; tm < E.n; tm++) M.TEAM_COL[tm] = COLS[tm].clone();
+  // 抽這一場的議題
+  const pool = ISSUES.map((n, i) => i);
+  for (let i = NI - 1; i > 0; i--) { const k = Math.floor(Math.random() * (i + 1)), t = pool[i]; pool[i] = pool[k]; pool[k] = t; }
+  E.act = pool.slice(0, PICK).sort((a, b) => a - b);
+  issueUi();
   E.houses = buildHouses();
   clearLabels();
   E.units = []; E.trucks = []; E.money = Z().map(() => 100); E.t = 0; E.tick = 0; E.fund = 0; E.ai = [0, 4, 6, 8]; E.place = null; E.log = '';
-  E.trust = Z().map(() => 1); E.said = Z().map(() => [0, 0, 0, 0, 0]); E.caught = Z(); E.rumor = 0; E.lastToast = -99;
+  E.trust = Z().map(() => 1); E.said = Z().map(() => new Array(NI).fill(0)); E.caught = Z(); E.rumor = 0; E.lastToast = -99;
   M.OWN.clear(); M.CAP.clear(); M.FLAGS.dirty = true;
   M.ARMY.units = E.units;
   if (E.houses.length < 30) { M.toast('這附近房子太少，請拉近到市區再開始'); E.running = false; hud(); return; }
   drawBorder(true);
   E.running = true;
-  M.toast('選區：畫面中央周圍 ' + E.houses.length + ' 戶，共 ' + E.n + ' 位候選人');
+  M.toast('選區 ' + E.houses.length + ' 戶，' + E.n + ' 位候選人。這一場的議題：' + E.act.map((i) => ISSUES[i]).join('、'));
   hud();
 }
 function toggle(on) {
@@ -416,9 +431,10 @@ M.onClick = (x, z) => {
   return true;
 };
 M.onFrame.push(step);
-const stanceUi = () => { const i = +(document.querySelector('#elecIssues input:checked') || { value: 0 }).value; $('elecStance').innerHTML = STANCE[i].map((n, k) => '<label><input type="radio" name="elecSt" value="' + k + '"' + (k === 0 ? ' checked' : '') + '>' + n + '</label>').join(''); };
+const stanceUi = () => { const i = +(document.querySelector('#elecIssues input:checked') || { value: E.act[0] }).value; $('elecStance').innerHTML = STANCE[i].map((n, k) => '<label><input type="radio" name="elecSt" value="' + k + '"' + (k === 0 ? ' checked' : '') + '>' + n + '</label>').join(''); };
 $('elecIssues').addEventListener('change', stanceUi);
-$('elecIssues').innerHTML = ISSUES.map((n, i) => '<label><input type="radio" name="elecIssue" value="' + i + '"' + (i === 0 ? ' checked' : '') + '>' + n + '</label>').join('');
+function issueUi() { $('elecIssues').innerHTML = E.act.map((i, k) => '<label><input type="radio" name="elecIssue" value="' + i + '"' + (k === 0 ? ' checked' : '') + '>' + ISSUES[i] + '</label>').join(''); stanceUi(); }
+issueUi();
 stanceUi();
 $('elecToggle').addEventListener('click', () => { toggle(!E.on); $('elecToggle').blur(); });
 $('elecStart').addEventListener('click', () => { setup(); $('elecStart').blur(); });
