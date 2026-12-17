@@ -844,32 +844,85 @@ function icoSphere() {
   for (const [a, b, c] of f) { const ab = mid(a, b), bc = mid(b, c), ca = mid(c, a); idx.push(a, ab, ca, b, bc, ab, c, ca, bc, ab, bc, ca); }
   return { verts, idx };
 }
-function canopy(sx, sy, sz, lump, ph) {
-  const { verts, idx } = icoSphere(), n = verts.length, pos = new Float32Array(n * 3), nor = new Float32Array(n * 3), colr = new Float32Array(n * 3);
-  verts.forEach((p, i) => {
-    const r = 1 + lump * (Math.sin(p[0] * 3.1 + ph) * Math.sin(p[2] * 2.7 + ph * 1.7) + 0.6 * Math.sin(p[1] * 4.3 + ph * 0.6));
-    let y = p[1] * r;
-    if (y < -0.3) y = -0.3 + (y + 0.3) * 0.35;           // 底部壓平
-    pos[i * 3] = p[0] * r * sx; pos[i * 3 + 1] = y * sy; pos[i * 3 + 2] = p[2] * r * sz;
-    nor[i * 3] = p[0]; nor[i * 3 + 1] = p[1]; nor[i * 3 + 2] = p[2];
-    const k = 0.5 + 0.62 * Math.pow((p[1] + 1) / 2, 0.8);  // 下暗上亮
-    colr[i * 3] = k; colr[i * 3 + 1] = k; colr[i * 3 + 2] = k * 0.96;
-  });
+// 樹冠由幾種零件拼成：捏過的球（blob）、圓錐（cone）、葉片（frond）。
+// 拼完後依高度上色（下暗上亮），所以每種樹都只有一個網格、可以大量複製。
+function treeGeo(build, lo = 0.5) {
+  const ico = icoSphere(), pos = [], nor = [], idx = [];
+  const api = {
+    blob(cx, cy, cz, sx, sy, sz, lump, ph) {
+      const base = pos.length / 3;
+      for (const p of ico.verts) {
+        const r = 1 + lump * (Math.sin(p[0] * 3.1 + ph) * Math.sin(p[2] * 2.7 + ph * 1.7) + 0.6 * Math.sin(p[1] * 4.3 + ph * 0.6));
+        let y = p[1] * r;
+        if (y < -0.3) y = -0.3 + (y + 0.3) * 0.35;         // 底部壓平
+        pos.push(cx + p[0] * r * sx, cy + y * sy, cz + p[2] * r * sz);
+        nor.push(p[0], p[1], p[2]);
+      }
+      for (const i of ico.idx) idx.push(base + i);
+    },
+    cone(y0, r, h, seg) {
+      const base = pos.length / 3, L = Math.hypot(r, h);
+      for (let i = 0; i < seg; i++) {
+        const a = i / seg * Math.PI * 2, c = Math.cos(a), sn = Math.sin(a);
+        pos.push(c * r, y0, sn * r); nor.push(c * h / L, r / L, sn * h / L);
+      }
+      pos.push(0, y0 + h, 0); nor.push(0, 1, 0);
+      for (let i = 0; i < seg; i++) idx.push(base + i, base + seg, base + (i + 1) % seg);
+    },
+    frond(ang, len, rise, droop, width) {
+      const base = pos.length / 3, c = Math.cos(ang), sn = Math.sin(ang), N = 4;
+      for (let k = 0; k <= N; k++) {
+        const t = k / N, d = len * t, y = rise * Math.sin(t * 2.2) - droop * t * t, w = width * (1 - t * 0.75) * (k ? 1 : 0.4);
+        pos.push(c * d - sn * w, y, sn * d + c * w, c * d + sn * w, y, sn * d - c * w);
+        nor.push(c * 0.35, 0.94, sn * 0.35, c * 0.35, 0.94, sn * 0.35);
+      }
+      for (let k = 0; k < N; k++) { const o = base + k * 2; idx.push(o, o + 1, o + 2, o + 1, o + 3, o + 2); }
+    },
+  };
+  build(api);
+  let y0 = 1e9, y1 = -1e9;
+  for (let i = 1; i < pos.length; i += 3) { y0 = Math.min(y0, pos[i]); y1 = Math.max(y1, pos[i]); }
+  const colr = new Float32Array(pos.length);
+  for (let i = 0; i < pos.length; i += 3) {
+    const k = lo + (1.12 - lo) * Math.pow((pos[i + 1] - y0) / (y1 - y0 || 1), 0.8);
+    colr[i] = k; colr[i + 1] = k; colr[i + 2] = k * 0.96;
+  }
   const g = new T.BufferGeometry();
-  g.setAttribute('position', new T.BufferAttribute(pos, 3));
-  g.setAttribute('normal', new T.BufferAttribute(nor, 3));
+  g.setAttribute('position', new T.BufferAttribute(new Float32Array(pos), 3));
+  g.setAttribute('normal', new T.BufferAttribute(new Float32Array(nor), 3));
   g.setAttribute('color', new T.BufferAttribute(colr, 3));
   g.setIndex(idx);
   return g;
 }
-// 圓的（行道樹）、瘦高的、寬扁的（榕樹那種大傘）
-const treeShapes = [canopy(0.36, 0.34, 0.36, 0.13, 0.4), canopy(0.27, 0.47, 0.27, 0.1, 2.1), canopy(0.46, 0.27, 0.46, 0.15, 4.2)];
+const GREENS = [col(0.2, 0.45, 0.18), col(0.26, 0.52, 0.2), col(0.17, 0.4, 0.2), col(0.34, 0.55, 0.2), col(0.22, 0.48, 0.26), col(0.3, 0.5, 0.16)];
+const DARKS = [col(0.1, 0.3, 0.17), col(0.13, 0.34, 0.2), col(0.09, 0.27, 0.2)];
+const PALMS = [col(0.3, 0.56, 0.2), col(0.36, 0.62, 0.22), col(0.26, 0.52, 0.26)];
+const PINKS = [col(0.86, 0.5, 0.6), col(0.9, 0.62, 0.7), col(0.8, 0.36, 0.5), col(0.3, 0.52, 0.22)];
+const GOLDS = [col(0.88, 0.72, 0.2), col(0.3, 0.5, 0.16), col(0.36, 0.56, 0.2), col(0.8, 0.45, 0.14)];
+// 十種樹。th：樹幹高、tr：樹幹粗細倍率、cy：樹冠中心高度（都會再乘上每棵的大小）、w：出現的比重
+const TREES = [
+  { name: '圓形行道樹', w: 20, th: 0.4, tr: 1, cy: 0.52, cols: GREENS, geo: treeGeo((g) => g.blob(0, 0, 0, 0.36, 0.34, 0.36, 0.13, 0.4)) },
+  { name: '瘦高的樹', w: 9, th: 0.4, tr: 0.9, cy: 0.62, cols: GREENS, geo: treeGeo((g) => g.blob(0, 0, 0, 0.26, 0.48, 0.26, 0.1, 2.1)) },
+  { name: '榕樹', w: 11, th: 0.36, tr: 1.8, cy: 0.5, cols: DARKS.concat(GREENS[0], GREENS[2]), geo: treeGeo((g) => g.blob(0, 0, 0, 0.5, 0.27, 0.5, 0.15, 4.2)) },
+  { name: '樟樹（一團一團）', w: 13, th: 0.42, tr: 1.2, cy: 0.56, cols: GREENS, geo: treeGeo((g) => { g.blob(-0.17, -0.03, 0.05, 0.25, 0.22, 0.25, 0.1, 1); g.blob(0.17, 0, -0.07, 0.24, 0.21, 0.24, 0.1, 2.5); g.blob(0, 0.17, 0.03, 0.26, 0.22, 0.26, 0.1, 4); }) },
+  { name: '針葉樹', w: 6, th: 0.2, tr: 0.9, cy: 0.5, cols: DARKS, geo: treeGeo((g) => { g.cone(-0.32, 0.3, 0.4, 8); g.cone(-0.06, 0.23, 0.38, 8); g.cone(0.2, 0.15, 0.36, 8); }) },
+  { name: '龍柏（細長柱狀）', w: 5, th: 0.12, tr: 0.8, cy: 0.55, cols: DARKS, geo: treeGeo((g) => g.blob(0, 0, 0, 0.13, 0.52, 0.13, 0.06, 3.3)) },
+  { name: '椰子樹', w: 8, th: 1.1, tr: 0.55, cy: 1.1, cols: PALMS, geo: treeGeo((g) => { for (let i = 0; i < 9; i++) g.frond(i * 0.698 + (i % 2) * 0.15, 0.46, i % 2 ? 0.1 : 0.17, i % 2 ? 0.28 : 0.18, 0.1); g.blob(0, 0, 0, 0.07, 0.07, 0.07, 0, 0); }, 0.9) },
+  { name: '小葉欖仁（一層一層）', w: 11, th: 0.86, tr: 0.6, cy: 0.42, cols: GREENS.slice(1, 5), geo: treeGeo((g) => { g.blob(0, 0, 0, 0.42, 0.075, 0.42, 0.12, 0.7); g.blob(0, 0.2, 0, 0.31, 0.065, 0.31, 0.12, 2.9); g.blob(0, 0.38, 0, 0.2, 0.06, 0.2, 0.1, 5.1); g.blob(0, 0.52, 0, 0.1, 0.05, 0.1, 0.05, 1.3); }) },
+  { name: '櫻花', w: 7, th: 0.34, tr: 1, cy: 0.5, cols: PINKS, geo: treeGeo((g) => { g.blob(0, 0.06, 0, 0.42, 0.23, 0.42, 0.17, 5.5); g.blob(0.04, -0.1, -0.03, 0.26, 0.2, 0.26, 0.1, 0.9); }) },
+  { name: '風鈴木', w: 4, th: 0.5, tr: 0.8, cy: 0.66, cols: GOLDS, geo: treeGeo((g) => { g.blob(-0.1, 0, 0.06, 0.24, 0.26, 0.24, 0.14, 2); g.blob(0.12, 0.08, -0.05, 0.22, 0.28, 0.22, 0.14, 4.4); }) },
+  { name: '灌木', w: 6, th: 0.06, tr: 1, cy: 0.16, cols: GREENS, geo: treeGeo((g) => { g.blob(-0.1, 0, 0, 0.26, 0.2, 0.24, 0.16, 1.6); g.blob(0.14, -0.02, 0.05, 0.2, 0.16, 0.2, 0.14, 3.7); }) },
+];
+const TREE_W = TREES.reduce((a, t) => a + t.w, 0);
+function pickTree(h) {
+  let r = h % TREE_W;
+  for (let k = 0; k < TREES.length; k++) { r -= TREES[k].w; if (r < 0) return k; }
+  return 0;
+}
 const treeTrunk = new T.CylinderGeometry(0.035, 0.06, 0.4, 5, 1, true);
-const sharedGeo = new Set([...treeShapes, treeTrunk]);  // 所有區塊共用，卸載區塊時不能釋放
-const treeMat = new T.MeshStandardMaterial({ roughness: 0.95, vertexColors: true });
+const sharedGeo = new Set([...TREES.map((t) => t.geo), treeTrunk]);   // 所有區塊共用，卸載區塊時不能釋放
+const treeMat = new T.MeshStandardMaterial({ roughness: 0.95, vertexColors: true, side: T.DoubleSide });   // 椰子葉是薄片，兩面都要畫
 const trunkMat = new T.MeshStandardMaterial({ color: col(0.36, 0.26, 0.17), roughness: 0.9 });
-const TREE_COLS = [col(0.2, 0.45, 0.18), col(0.26, 0.52, 0.2), col(0.17, 0.4, 0.2), col(0.34, 0.55, 0.2), col(0.22, 0.48, 0.26), col(0.3, 0.5, 0.16)];
-const BLOSSOM = [col(0.86, 0.5, 0.6), col(0.88, 0.72, 0.2), col(0.8, 0.36, 0.5)];   // 少數開花的樹：櫻花、風鈴木
 const pillarGeo = new T.BoxGeometry(0.22, 1, 0.22);
 const pillarMat = new T.MeshStandardMaterial({ color: col(0.66, 0.66, 0.64), roughness: 0.9 });
 
@@ -1566,29 +1619,31 @@ function buildTile(key, d) {
     if (bm) { bm.castShadow = true; bm.receiveShadow = true; group.add(bm); }
   }
 
-  // 5. 樹：每棵依位置決定樹形、大小、方向與顏色，所以同一棵每次載入都一樣
+  // 5. 樹：每棵依位置決定樹種、大小、方向與顏色，所以同一棵每次載入都一樣。
+  // 行道樹（比較小的那些）大多跟著所在的 80 公尺方格選樹種，同一段路看起來才是同一種樹。
   const nt = d.t.length / 3;
   if (nt) {
-    const kind = new Uint8Array(nt), hash = new Uint32Array(nt), cntK = [0, 0, 0];
+    const kind = new Uint8Array(nt), hash = new Uint32Array(nt), cntK = TREES.map(() => 0);
     for (let i = 0; i < nt; i++) {
-      const hh = (Math.imul(d.t[i * 3], 73856093) ^ Math.imul(d.t[i * 3 + 1], 19349663)) >>> 0;
+      const tx2 = d.t[i * 3], tz2 = d.t[i * 3 + 1];
+      const hh = (Math.imul(tx2, 73856093) ^ Math.imul(tz2, 19349663)) >>> 0;
+      const cell = (Math.imul((tx2 >> 13) + tx * 13 + 7, 83492791) ^ Math.imul((tz2 >> 13) + tz * 13 + 3, 2654435761)) >>> 0;
       hash[i] = hh;
-      const r = hh % 10;
-      kind[i] = r < 6 ? 0 : r < 8 ? 1 : 2;
+      kind[i] = pickTree(d.t[i * 3 + 2] < 105 && hh % 10 < 7 ? cell >>> 5 : hh >>> 3);
       cntK[kind[i]]++;
     }
-    const meshes = cntK.map((c, k) => (c ? new T.InstancedMesh(treeShapes[k], treeMat, c) : null)), at = [0, 0, 0];
+    const meshes = cntK.map((c, k) => (c ? new T.InstancedMesh(TREES[k].geo, treeMat, c) : null)), at = TREES.map(() => 0);
     const trunks = new T.InstancedMesh(treeTrunk, trunkMat, nt), m4 = new T.Matrix4(), rot = new T.Matrix4(), tc = new T.Color();
     for (let i = 0; i < nt; i++) {
-      const hh = hash[i], k = kind[i];
+      const hh = hash[i], k = kind[i], tr = TREES[k];
       const x = d.t[i * 3] * sc, z = d.t[i * 3 + 1] * sc, s = d.t[i * 3 + 2] * sc * (0.88 + ((hh >>> 8) % 100) / 400), y = hf(x, z);
-      m4.makeScale(s, s * (0.9 + ((hh >>> 16) % 100) / 400), s);
+      m4.makeScale(s, s * (0.92 + ((hh >>> 16) % 100) / 500), s);
       rot.makeRotationY(((hh >>> 4) % 628) / 100);
-      m4.premultiply(rot).setPosition(x, y + (k === 1 ? 0.6 : 0.52) * s, z);
+      m4.premultiply(rot).setPosition(x, y + tr.cy * s, z);
       meshes[k].setMatrixAt(at[k], m4);
-      tc.copy((hh >>> 12) % 40 === 0 ? BLOSSOM[(hh >>> 20) % 3] : TREE_COLS[(hh >>> 20) % 6]).multiplyScalar(0.9 + ((hh >>> 24) % 100) / 500);
+      tc.copy(tr.cols[(hh >>> 20) % tr.cols.length]).multiplyScalar(0.9 + ((hh >>> 24) % 100) / 500);
       meshes[k].setColorAt(at[k]++, tc);
-      m4.makeScale(s, s, s).setPosition(x, y + 0.2 * s, z);
+      m4.makeScale(s * tr.tr, s * tr.th / 0.4, s * tr.tr).setPosition(x, y + tr.th * s / 2, z);
       trunks.setMatrixAt(i, m4);
     }
     for (const m of meshes) if (m) { m.castShadow = true; m.receiveShadow = true; group.add(m); }
