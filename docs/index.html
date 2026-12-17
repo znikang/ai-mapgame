@@ -71,7 +71,7 @@
   <span id="stat"></span>
 </div>
 <div id="help" class="panel">左鍵拖曳：平移　右鍵拖曳：旋轉與俯仰　滾輪：縮放　WASD：平移　Q/E：旋轉　N：日夜切換</div>
-<div id="credit">v37　地圖資料 © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors　建築 © <a href="https://overturemaps.org" target="_blank" rel="noopener">Overture Maps Foundation</a></div>
+<div id="credit">v38　地圖資料 © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors　建築 © <a href="https://overturemaps.org" target="_blank" rel="noopener">Overture Maps Foundation</a></div>
 <div id="army" class="panel"><span id="armyInfo">紅 0 人 0 屋　藍 0 人 0 屋</span> <button id="dropRed" title="按下後點地圖放紅隊，再按一次取消">放紅隊</button> <button id="dropBlue" title="按下後點地圖放藍隊，再按一次取消">放藍隊</button> <button id="armyClear">清空</button></div>
 <div id="walk" class="panel"><span id="walkInfo">小人</span> <button id="walkGo" title="直接飛到他附近">偷看位置</button> <button id="walkFollow">跟著他</button></div>
 <div id="elec" class="panel">
@@ -84,7 +84,7 @@
   <div id="elecLie" class="hint" style="color:#ffb86b"></div>
   <div id="elecMine"></div>
   <div class="row">候選人數：<select id="elecN"><option value="2">2 位</option><option value="3" selected>3 位</option><option value="4">4 位</option></select><span class="hint">（含你自己，其餘是電腦）</span></div>
-  <div class="row"><button id="elecStart" title="以畫面中央為選區，重新開始一輪">開始十分鐘選戰</button><button id="elec_walk" title="按下後點地圖放一隊助選員">助選員 30</button><button id="elec_truck" title="按下後點地圖放一輛宣傳車">宣傳車 80</button><button id="elecHelp">怎麼玩？</button></div>
+  <div class="row"><button id="elecStart" title="以畫面中央為選區，重新開始一輪">開始十分鐘選戰</button><button id="elec_walk" title="按下後點地圖放一位助選員">助選員 10</button><button id="elec_truck" title="按下後點地圖放一輛宣傳車">宣傳車 80</button><button id="elecHelp">怎麼玩？</button></div>
   <div class="hint">你是橘隊。選議題和立場 → 按助選員或宣傳車 → 點地圖放下去。沒按按鈕時點房子可以傾聽。</div>
 </div>
 <div id="elecResult"></div>
@@ -100,7 +100,7 @@
   <h4>二、兩種可以放的東西</h4>
   <table>
     <tr><th></th><th>花費</th><th>時效</th><th>特性</th></tr>
-    <tr><td>助選員</td><td>30</td><td>90 秒</td><td>一隊五人，一戶一戶拜票。慢，但拉到的好感很實在，每拜一戶有小額捐款。</td></tr>
+    <tr><td>助選員</td><td>10</td><td>90 秒</td><td>一次放一位，一戶一戶拜票。慢，但拉到的好感很實在，每拜一戶有小額捐款。</td></tr>
     <tr><td>宣傳車</td><td>80</td><td>60 秒</td><td>沿著大馬路開，兩旁三十公尺內都聽得到。知名度衝得快，好感只加一點點。</td></tr>
   </table>
   <p>時效快到時小人會閃白，到了就收工離開。</p>
@@ -139,7 +139,7 @@
 <div id="toast"></div>
 <div id="err"></div>
 <script src="three.global.js"></script>
-<script src="map.js?v=37"></script>
-<script src="election.js?v=8"></script>
+<script src="map.js?v=38"></script>
+<script src="election.js?v=9"></script>
 </body>
 </html>
