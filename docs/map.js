@@ -697,9 +697,16 @@ function addBridges() {
   }
 }
 
-function deck(geo, p, sc, w, lev, th, pillars, hf, ox, oz, topCol, offA, offB) {
+function deck(geo, p0, sc, w, lev, th, pillars, hf, ox, oz, topCol, offA, offB) {
+  if (p0.length < 4) return;
+  // 先把太長的直線段切細（每 20 公尺左右一個點）：坡度與貼地都是逐點算的，
+  // 點太少的話，一整段幾百公尺的高架會變成一條從頭斜到尾的直線，或直接切過地面的起伏
+  const p = [p0[0], p0[1]];
+  for (let i = 2; i < p0.length; i += 2) {
+    const ax = p0[i - 2], az = p0[i - 1], bx = p0[i], bz = p0[i + 1], n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) * sc / 2));
+    for (let k = 1; k <= n; k++) p.push(ax + (bx - ax) * k / n, az + (bz - az) * k / n);
+  }
   const hw = w * 0.5, cnt = p.length >> 1;
-  if (cnt < 2) return;
   const cum = [0];
   for (let i = 1; i < cnt; i++) cum.push(cum[i - 1] + Math.hypot((p[i * 2] - p[i * 2 - 2]) * sc, (p[i * 2 + 1] - p[i * 2 - 1]) * sc));
   const total = cum[cnt - 1] || 1;
@@ -708,10 +715,13 @@ function deck(geo, p, sc, w, lev, th, pillars, hf, ox, oz, topCol, offA, offB) {
   // 中段回到這一層該有的高度，中間用緩坡過渡；所以相接的高架不會斷開，接回平面道路的地方是斜坡。
   // 寬的橋面再略高一點點：同一層重疊的車道才不會互相閃爍。
   const full = lev * 0.7, o0 = offA === undefined ? full : offA, o1 = offB === undefined ? full : offB, R = Math.min(12, total * 0.4);
+  const gAt = new Float32Array(cnt);                     // 每個點的地面高度
   const yAt = (i) => {
     const g = hf(p[i * 2] * sc, p[i * 2 + 1] * sc), sA = cum[i], sB = total - cum[i];
+    gAt[i] = g;
     const off = full + (o0 - full) * (1 - sstep(0, R, sA)) + (o1 - full) * (1 - sstep(0, R, sB));
-    const y = Math.max(g, hA + (hB - hA) * cum[i] / total) + off + w * 0.05;
+    // 貼近地面時不再墊高（否則落地處會比路面高出一階），只留一點點避免跟地面重疊閃爍
+    const y = Math.max(g, hA + (hB - hA) * cum[i] / total) + off + w * 0.05 * clamp(off / 0.3, 0, 1) + 0.012;
     const bt = bridgeTarget(DECK_OX + p[i * 2] * sc, DECK_OZ + p[i * 2 + 1] * sc);
     return bt[0] > 0 ? y + (Math.max(g, 0) + bt[1] + w * 0.05 - y) * bt[0] : y;
   };
@@ -728,13 +738,15 @@ function deck(geo, p, sc, w, lev, th, pillars, hf, ox, oz, topCol, offA, offB) {
     for (const s of [-1, 1]) {
       const sx = nx * s, sz = nz * s;
       a = geo.v(ax + sx, ya + 0.04, az + sz, ux * s, 0, uz * s, DECK); b = geo.v(bx + sx, yb + 0.04, bz + sz, ux * s, 0, uz * s, DECK);
-      d = geo.v(bx + sx, yb - th, bz + sz, ux * s, 0, uz * s, DECK); e = geo.v(ax + sx, ya - th, az + sz, ux * s, 0, uz * s, DECK);
+      // 離地不到 5 公尺的地方，側牆一路封到地面：引道是實心的擋土牆，不是懸空的橋
+      const ba = ya - th - gAt[i] < 0.5 ? Math.min(gAt[i], ya - th) - 0.06 : ya - th, bb = yb - th - gAt[i + 1] < 0.5 ? Math.min(gAt[i + 1], yb - th) - 0.06 : yb - th;
+      d = geo.v(bx + sx, bb, bz + sz, ux * s, 0, uz * s, DECK); e = geo.v(ax + sx, ba, az + sz, ux * s, 0, uz * s, DECK);
       if (s > 0) { geo.tri(a, d, b); geo.tri(a, e, d); } else { geo.tri(a, b, d); geo.tri(a, d, e); }
     }
     while (acc < L) {
       const t = acc / L, px = ax + dx * t, pz = az + dz * t, top = ya + (yb - ya) * t - th, ground = hf(px, pz);
       const bt = bridgeTarget(DECK_OX + px, DECK_OZ + pz);
-      if (top - ground > 0.15 && !(bt[0] > 0.5 && bt[1] > 1.75 && ground < 0.3)) pillars.push(ox + px, ground, oz + pz, top - ground);   // 淡江大橋跨河段靠鋼索吊著，不立橋墩
+      if (top - ground > 0.5 && !(bt[0] > 0.5 && bt[1] > 1.75 && ground < 0.3)) pillars.push(ox + px, ground, oz + pz, top - ground);   // 淡江大橋跨河段靠鋼索吊著，不立橋墩
       acc += 3.5;
     }
     acc -= L;
@@ -2568,13 +2580,15 @@ function buildTile(key, d) {
   const dk = new Geo(256), pillars = [];
   DECK_OX = ox; DECK_OZ = oz;
   // 接點的離地高：只要有平面道路經過這個點就是 0（高架在這裡落地）；否則取相接各段層數的平均
-  const nkey = (x, z) => (x + 30000) * 100000 + (z + 30000), ground0 = new Set(), nodeLev = new Map();
+  const nkey = (x, z) => (x + 30000) * 100000 + (z + 30000), ground0 = new Set(), nodeLev = new Map(), midLev = new Map();
   for (const r of d.r) {
     const q = r[3];
     if (r[2] === 0) { for (let i = 0; i < q.length; i += 2) ground0.add(nkey(q[i], q[i + 1])); continue; }
     for (const k of [nkey(q[0], q[1]), nkey(q[q.length - 2], q[q.length - 1])]) { const e = nodeLev.get(k) || [0, 0]; e[0] += r[2]; e[1]++; nodeLev.set(k, e); }
+    // 匝道常常接在另一條高架的中間（不是端點）：記下每條高架中間各點的層數，匝道的端點才知道要接到多高
+    for (let i = 2; i < q.length - 2; i += 2) { const k = nkey(q[i], q[i + 1]); midLev.set(k, Math.max(midLev.get(k) || 0, r[2])); }
   }
-  const nodeOff = (x, z) => { const k = nkey(x, z); if (ground0.has(k)) return 0; const e = nodeLev.get(k); return e[0] / e[1] * 0.7; };
+  const nodeOff = (x, z) => { const k = nkey(x, z); if (ground0.has(k)) return 0; if (midLev.has(k)) return midLev.get(k) * 0.7; const e = nodeLev.get(k); return e[0] / e[1] * 0.7; };
   d.r.forEach((r, i) => {
     if (r[2] <= 0) return;
     const q = r[3];
