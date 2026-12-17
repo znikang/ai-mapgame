@@ -1210,7 +1210,8 @@ function blockIndex(polys) {
 
 // 找出「蓋在路上」的建築。資料裡有些建築的位置就在大馬路或高架道路的正中央，
 // 實際上它們是跨在路上方的車站、天橋，或是在高架橋下的停車場、店面；全部從地面蓋起來就會像房子擋在路中間。
-// 回傳每棟的處理方式：0 照常；正數 = 壓低到這個高度以下（在高架橋下）；-1 = 架高（跨在平面道路上方）
+// 回傳每棟的處理方式：0 照常；正數 = 壓低到這個高度以下（在高架橋下）；-1 = 架高（跨在高架軌道上的車站）；
+// -2 = 不畫（整棟落在平面幹道的路面上：多半是資料的位置有誤，或是已經拆掉的建築）
 function roadOverlap(d, sc, ox, oz) {
   const C = 4, N = Math.ceil(TS / C), cells = new Array(N * N), segs = [];
   const cl = (v) => Math.max(0, Math.min(N - 1, Math.floor(v / C)));
@@ -1237,24 +1238,51 @@ function roadOverlap(d, sc, ox, oz) {
   }
   const out = new Float32Array(d.b.length);
   if (!segs.length) return out;
+  // 幹道的中心線有多長一段是從建築的輪廓裡穿過去的：沿著每條平面幹道每 5 公尺取一點，
+  // 看它落在哪一棟裡。路邊的房子不會被中心線穿過；被穿過一長段的，就是整棟壓在路上。
+  const B = 4, BN = Math.ceil(TS / B), bcells = new Array(BN * BN), bcl = (v) => Math.max(0, Math.min(BN - 1, Math.floor(v / B)));
+  const polys = d.b.map((b) => b[2].map((v) => v * sc)), bb = polys.map((q, k) => {
+    let x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9;
+    for (let i = 0; i < q.length; i += 2) { x0 = Math.min(x0, q[i]); x1 = Math.max(x1, q[i]); z0 = Math.min(z0, q[i + 1]); z1 = Math.max(z1, q[i + 1]); }
+    for (let j = bcl(z0); j <= bcl(z1); j++) for (let i = bcl(x0); i <= bcl(x1); i++) (bcells[j * BN + i] || (bcells[j * BN + i] = [])).push(k);
+    return [x0, z0, x1, z1];
+  });
+  const through = new Float32Array(d.b.length);
+  for (const g of segs) {
+    if (g[5] !== 0) continue;
+    const L = Math.hypot(g[2] - g[0], g[3] - g[1]), n = Math.max(1, Math.round(L / 0.5));
+    for (let k = 0; k < n; k++) {
+      const x = g[0] + (g[2] - g[0]) * (k + 0.5) / n, z = g[1] + (g[3] - g[1]) * (k + 0.5) / n, list = bcells[bcl(z) * BN + bcl(x)];
+      if (list) for (const bi of list) { const q = bb[bi]; if (x >= q[0] && x <= q[2] && z >= q[1] && z <= q[3] && inPoly(x, z, polys[bi])) through[bi] += L / n; }
+    }
+  }
   d.b.forEach((b, bi) => {
-    const p = b[2];
+    const p = b[2], n = p.length / 2;
     let cx = 0, cz = 0;
     for (let i = 0; i < p.length; i += 2) { cx += p[i]; cz += p[i + 1]; }
-    cx = cx / (p.length / 2) * sc; cz = cz / (p.length / 2) * sc;
+    cx = cx / n * sc; cz = cz / n * sc;
     const list = cells[cl(cz) * N + cl(cx)];
-    if (!list) return;
     let lev = -1, rail = false;
-    for (const k of list) {
+    if (list) for (const k of list) {
       const g = segs[k], ex = g[2] - g[0], ez = g[3] - g[1], t = clamp(((cx - g[0]) * ex + (cz - g[1]) * ez) / (ex * ex + ez * ez || 1), 0, 1);
       // 建築的中心要落在路面上才算：高架橋下只要在橋面範圍內，平面道路則要在路中間那一段（只是貼著路邊的不算）
       const dist = Math.hypot(cx - g[0] - ex * t, cz - g[1] - ez * t);
       if (g[5] === -2) { if (dist < 0.75) rail = true; }
       else if (dist < g[4] * (g[5] > 0 ? 0.92 : 0.6)) lev = Math.max(lev, g[5]);
     }
+    // 幹道的中心線從輪廓裡穿過一長段（至少 15 公尺，而且超過建築長邊的三分之一），就當成整棟在路上
+    const longDim = Math.max(bb[bi][2] - bb[bi][0], bb[bi][3] - bb[bi][1]);
+    let span = false;
+    if (lev < 0 && !rail && through[bi] >= Math.max(1.5, 0.35 * longDim)) {
+      lev = 0;
+      // 很大的建築只被路穿過一部分：比較可能是真的跨在路上的大樓（商場、轉運站），改成架高而不是拿掉
+      let A = 0;
+      for (let i = 0; i < p.length; i += 2) { const j = (i + 2) % p.length; A += p[i] * p[j + 1] - p[j] * p[i + 1]; }
+      span = Math.abs(A) / 2 * sc * sc * 100 >= 3500 && through[bi] < 0.7 * longDim;
+    }
     if (rail) out[bi] = -1;
     else if (lev > 0) out[bi] = lev * 0.7 - 0.22;
-    else if (lev === 0) out[bi] = -1;
+    else if (lev === 0) out[bi] = span ? -1 : -2;
   });
   return out;
 }
@@ -1330,6 +1358,7 @@ function facade(det, o, s, g0, vLo, vHi, style, seed, wall, blocked, OX, OZ, gro
 // 不蓋建築本體，只把立體的立面細節加進 det。
 function addBuilding(geo, h, c, p, sc, ox, oz, hf, ctx) {
   const cnt = p.length >> 1, over = ctx && ctx.over ? ctx.over : 0;
+  if (over === -2) return;
   if (over) {
     if (ctx.det) return;                                 // 路上的建築不加陽台
     if (over > 0) h = Math.min(h, over);                 // 高架橋下：壓到橋面以下
