@@ -641,7 +641,7 @@
     const K = Kit(c), gh = S.gh || (() => 0), HL = S.hu - 0.3;
     const red = c.stdMat(0.78, 0.16, 0.12, { roughness: 0.5, metalness: 0.2 }, [0.22, 0.04, 0.03]);
     const conc = c.stdMat(0.72, 0.72, 0.7, { roughness: 0.85 }, [0.12, 0.12, 0.11]);
-    const D = Math.max(gh(-HL, 0), gh(HL, 0), 0) + 0.35, A = 2.6;
+    const D = Math.max(gh(-HL, 0), gh(HL, 0), 0) + 0.35 + (S.dd || 0), A = S.archH || 2.6;
     K.box(conc, HL * 2, 0.16, 0.95, 0, D - 0.08, 0);
     for (const sz of [-1, 1]) { K.box(red, HL * 2, 0.08, 0.05, 0, D + 0.05, sz * 0.46); K.box(red, HL * 2, 0.14, 0.12, 0, D - 0.2, sz * 0.44); }
     const arch = (t, sz) => V3(L(-HL, HL, t), D + A * Math.sin(Math.PI * t) - 0.25 * (1 - Math.sin(Math.PI * t)), sz * 0.5);
@@ -786,7 +786,7 @@
   // 海岸上一片片被海水切割的砂岩：豆腐岩、蜂窩岩、蕈狀岩，土黃色的岩層一層層斜斜地伸進海裡。
   LM.xiaoyeliu = (c, S) => {
     const K = Kit(c), r = rng(19), gh = S.gh || (() => 0);
-    const sand = [c.stdMat(0.72, 0.62, 0.46, { roughness: 0.95, flatShading: true }), c.stdMat(0.62, 0.53, 0.4, { roughness: 0.95, flatShading: true }), c.stdMat(0.55, 0.5, 0.42, { roughness: 0.95, flatShading: true })];
+    const sand = S.grey ? [c.stdMat(0.5, 0.5, 0.48, { roughness: 0.95, flatShading: true }), c.stdMat(0.4, 0.4, 0.39, { roughness: 0.95, flatShading: true }), c.stdMat(0.62, 0.6, 0.56, { roughness: 0.95, flatShading: true })] : [c.stdMat(0.72, 0.62, 0.46, { roughness: 0.95, flatShading: true }), c.stdMat(0.62, 0.53, 0.4, { roughness: 0.95, flatShading: true }), c.stdMat(0.55, 0.5, 0.42, { roughness: 0.95, flatShading: true })];
     for (let i = 0; i < 140; i++) {
       const x = L(-S.hu, S.hu, r()), z = L(-S.hv, S.hv, r()), y = Math.max(gh(x, z), -0.15), m = sand[i % 3], k = r();
       if (k < 0.6) {                                                                   // 豆腐岩：方方正正的厚板
@@ -798,6 +798,157 @@
         K.add(sand[(i + 1) % 3], rockGeo(i, 1, 0.25), x, y + s * 2.2, z, { sx: s * 1.6, sy: s * 0.7, sz: s * 1.4 });
       } else K.add(m, rockGeo(i + 50, 1, 0.3), x, y, z, { sx: 0.3 + r() * 0.5, sy: 0.2 + r() * 0.3, sz: 0.3 + r() * 0.4, ry: r() * 3 });
     }
+    K.done();
+  };
+
+  // ---------------------------------------------------------------- 天祥：天峰塔與祥德寺（太魯閣）
+  // 立霧溪畔小山頭上的祥德寺，寺後山頂立著七層八角的天峰塔，是天祥最醒目的地標。
+  LM.tianfeng = (c) => {
+    const K = Kit(c);
+    const white = c.stdMat(0.94, 0.92, 0.86, { roughness: 0.7 }, [0.35, 0.33, 0.28]);
+    const eave = c.stdMat(0.62, 0.3, 0.16, { roughness: 0.55 }, [0.18, 0.08, 0.03]);
+    const gold = c.stdMat(0.9, 0.7, 0.25, { roughness: 0.35, metalness: 0.5 }, [0.6, 0.45, 0.12]);
+    const stone = c.stdMat(0.6, 0.58, 0.54, { roughness: 0.9 }, [0.1, 0.1, 0.09]);
+    const dark = c.stdMat(0.2, 0.15, 0.12, { roughness: 0.6 }, [0.5, 0.35, 0.15]);
+    K.cyl(stone, 0.75, 0.85, 1.6, 8, 0, -0.65, 0, { flat: true });                       // 臺基（往下多做一截）
+    let y = 0.15, r = 0.48;
+    for (let f = 0; f < 7; f++) {
+      const h = f ? 0.3 : 0.42;
+      K.cyl(white, r * 0.92, r, h, 8, 0, y + h / 2, 0, { flat: true });
+      for (let k = 0; k < 8; k += 2) { const a = k / 8 * Math.PI * 2 + Math.PI / 8; K.box(dark, 0.1, h * 0.5, 0.02, Math.sin(a) * r * 0.93, y + h * 0.45, Math.cos(a) * r * 0.93, { ry: a }); }
+      y += h;
+      K.lathe(eave, [[r * 1.45, 0], [r * 1.38, 0.04], [r * 0.95, 0.1], [r * 0.8, 0.12]], 8, 0, y, 0, { flat: true });
+      y += 0.1; r *= 0.88;
+    }
+    K.cyl(gold, 0.02, 0.07, 0.5, 8, 0, y + 0.25, 0);
+    for (let i = 0; i < 4; i++) K.add(gold, new T.SphereGeometry(0.05 - i * 0.008, 8, 6), 0, y + 0.1 + i * 0.1, 0);
+    K.done();
+  };
+  LM.xiangde = (c, S) => {
+    const K = Kit(c), tt = tileTex();
+    const m = {
+      base: c.stdMat(0.72, 0.7, 0.65, { roughness: 0.85 }, [0.2, 0.18, 0.15]),
+      wall: c.stdMat(0.94, 0.92, 0.86, { roughness: 0.7 }, [0.4, 0.37, 0.3]),
+      col: c.stdMat(0.66, 0.16, 0.1, { roughness: 0.65 }, [0.45, 0.12, 0.05]),
+      beam: c.stdMat(0.16, 0.38, 0.36, { roughness: 0.6 }, [0.06, 0.16, 0.14]),
+      tile: c.stdMat(0.92, 0.66, 0.2, { roughness: 0.45, map: tt }, [0.28, 0.18, 0.04]),
+      tileD: c.stdMat(0.7, 0.46, 0.12, { side: T.DoubleSide, roughness: 0.5 }, [0.2, 0.12, 0.02]),
+      ridge: c.stdMat(0.85, 0.55, 0.15, { roughness: 0.45 }, [0.3, 0.18, 0.03]),
+    };
+    K.box(m.base, S.hu * 2, 2, S.hv * 2, 0, -0.95, 0);
+    K.at(0, 0.05, -S.hv * 0.45, 0);
+    hall(K, m, { hu: 1.0, hv: 0.75, y0: 0.12, H: 0.5, nu: 5, nv: 4, r: 0.035, ov: 0.3, gh: 0.35, dbl: true, H2: 0.15 });      // 大雄寶殿
+    K.at(0, 0.05, S.hv * 0.55, 0);
+    hall(K, m, { hu: 0.85, hv: 0.5, y0: 0.08, H: 0.4, nu: 4, nv: 2, r: 0.03, ov: 0.24, gh: 0.25 });                             // 前殿
+    K.at(0, 0, 0, 0);
+    K.done();
+  };
+
+  // ---------------------------------------------------------------- 卑南文化公園的月形石柱（臺東）
+  // 卑南遺址最早被記錄的遺跡：一根高約五公尺的板岩石柱，上端缺了一塊，看起來像一彎新月。
+  LM.beinan = (c) => {
+    const K = Kit(c);
+    const slate = c.stdMat(0.42, 0.42, 0.4, { roughness: 0.9, flatShading: true }, [0.06, 0.06, 0.06]);
+    const grass = c.stdMat(0.5, 0.62, 0.36, { roughness: 0.95 });
+    const sh = new T.Shape();
+    sh.moveTo(-0.16, 0); sh.lineTo(0.16, 0); sh.lineTo(0.18, 0.3); sh.lineTo(0.15, 0.5);
+    sh.absarc(0.0, 0.5, 0.15, 0, Math.PI * 0.95, false); sh.lineTo(-0.2, 0.42); sh.lineTo(-0.18, 0.25); sh.lineTo(-0.16, 0);
+    const hole = new T.Path(); hole.absarc(0.02, 0.5, 0.08, 0, Math.PI * 2, true); sh.holes.push(hole);
+    K.add(slate, new T.ExtrudeGeometry(sh, { depth: 0.05, bevelEnabled: false }), 0, 0, -0.025, { flat: true });
+    K.cyl(grass, 0.6, 0.65, 0.04, 20, 0, 0.02, 0);
+    K.cyl(slate, 0.3, 0.32, 0.06, 12, 0, 0.03, 0);
+    K.done();
+  };
+
+  // ---------------------------------------------------------------- 鐵花村音樂聚落（臺東）
+  // 舊台東火車站旁的音樂聚落：草地上空拉滿一串串熱氣球造型的彩色燈籠，晚上亮起來最漂亮。
+  LM.tiehua = (c) => {
+    const K = Kit(c), r = rng(91);
+    const pole = c.stdMat(0.3, 0.28, 0.25, { roughness: 0.8 });
+    const wire = c.stdMat(0.2, 0.2, 0.2, { roughness: 0.8 });
+    const cols = [[1, 0.45, 0.3], [1, 0.82, 0.3], [0.45, 0.75, 1], [0.6, 0.95, 0.5], [1, 0.55, 0.8]];
+    const M = cols.map((q) => c.stdMat(q[0], q[1], q[2], { roughness: 0.5, transparent: true, opacity: 0.92 }, [q[0] * 0.9, q[1] * 0.9, q[2] * 0.9]));
+    const stage = c.stdMat(0.45, 0.32, 0.22, { roughness: 0.8 }, [0.1, 0.06, 0.03]);
+    const P = [];
+    for (let i = 0; i < 4; i++) for (let j = 0; j < 3; j++) P.push(V3(-3 + i * 2, 0, -2 + j * 2));
+    for (const p of P) K.rod(pole, p, V3(p.x, 0.75, p.z), 0.025);
+    const lanterns = (a, b) => { K.rod(wire, a, b, 0.005); for (let t = 0.1; t < 0.95; t += 0.16) { const p = a.clone().lerp(b, t); p.y -= Math.sin(t * Math.PI) * 0.12 + 0.08; K.lathe(M[(r() * 5) | 0], [[0.001, -0.1], [0.05, -0.06], [0.09, 0.02], [0.08, 0.09], [0.001, 0.13]], 8, p.x, p.y, p.z); } };
+    for (let i = 0; i < 4; i++) for (let j = 0; j < 3; j++) {
+      const a = V3(-3 + i * 2, 0.75, -2 + j * 2);
+      if (i < 3) lanterns(a, V3(-1 + i * 2, 0.75, -2 + j * 2));
+      if (j < 2) lanterns(a, V3(-3 + i * 2, 0.75, j * 2));
+    }
+    K.box(stage, 2, 0.12, 1, 0, 0.06, -3);                                                   // 小舞台
+    K.box(stage, 2.1, 0.05, 1.1, 0, 0.7, -3); for (const sx of [-1, 1]) K.rod(pole, V3(sx, 0.12, -3.45), V3(sx, 0.7, -3.45), 0.03);
+    K.done();
+  };
+
+  // ---------------------------------------------------------------- 海濱公園的漂流木地標（臺東）
+  // 臺東海濱公園面海的大型地景裝置（風格化）：用漂流木與鋼架交織成一座拱形的大棚。
+  LM.haibin = (c) => {
+    const K = Kit(c), r = rng(33);
+    const woods = [c.stdMat(0.62, 0.5, 0.38, { roughness: 0.95 }), c.stdMat(0.72, 0.62, 0.5, { roughness: 0.95 }), c.stdMat(0.5, 0.4, 0.3, { roughness: 0.95 })];
+    const steel = c.stdMat(0.35, 0.36, 0.38, { roughness: 0.5, metalness: 0.4 });
+    const R = 2.4, H = 1.6, N = 9;
+    for (let i = 0; i < N; i++) {                                                                 // 一道道拱肋
+      const z = L(-2, 2, i / (N - 1)), sc = 1 - Math.abs(z) * 0.12, P = [];
+      for (let k = 0; k <= 14; k++) { const a = k / 14 * Math.PI; P.push(V3(-Math.cos(a) * R * sc, Math.sin(a) * H * sc, z)); }
+      for (let k = 0; k < 14; k++) K.rod(steel, P[k], P[k + 1], 0.025);
+      for (let k = 0; k < 14; k++) { const a = P[k], b = P[k + 1], m = a.clone().lerp(b, 0.5), len = a.distanceTo(b) * (1.4 + r()), ang = Math.atan2(b.y - a.y, b.x - a.x); K.cyl(woods[(i + k) % 3], 0.05, 0.06, len, 6, m.x, m.y + 0.04, m.z + (r() - 0.5) * 0.2, { rz: ang - Math.PI / 2, ry: (r() - 0.5) * 0.5 }); }
+    }
+    for (let i = 0; i < 18; i++) { const x = (r() - 0.5) * 5, z = (r() - 0.5) * 5; K.cyl(woods[i % 3], 0.06, 0.08, 0.8 + r(), 6, x, 0.07, z, { rz: Math.PI / 2, ry: r() * 3 }); }   // 散在地上的漂流木
+    K.done();
+  };
+
+  // ---------------------------------------------------------------- 烏石港遊客中心（宜蘭頭城）
+  // 港邊的遊客中心（風格化）：幾個方盒子錯位堆疊，頂上是看海與龜山島的觀景台。
+  LM.wushi = (c, S) => {
+    const K = Kit(c), hu = S.hu, hv = S.hv;
+    const gw = winTex('e_wushi', { nx: 10, ny: 2, frame: '#e9eaea', glass: ['#5d7f92', '#6c8ea0', '#4f7083'], gx: 0.1, gy: 0.25, lit: 0.5, seed: 77 });
+    const glass = c.stdMat(1, 1, 1, { roughness: 0.3, metalness: 0.2, map: gw.map, emissiveMap: gw.emis }, LIT);
+    const white = c.stdMat(0.94, 0.94, 0.92, { roughness: 0.6 }, [0.3, 0.3, 0.29]);
+    const rail = c.stdMat(0.4, 0.42, 0.45, { roughness: 0.5, metalness: 0.4 });
+    K.box(white, hu * 2, 0.08, hv * 2, 0, 0.04, 0);
+    K.box(glass, hu * 1.8, 0.7, hv * 1.7, 0, 0.43, 0, { cell: [1.2, 0.7] });
+    K.box(white, hu * 1.9, 0.08, hv * 1.8, 0, 0.82, 0);
+    K.box(glass, hu * 1.4, 0.65, hv * 1.3, 0.25, 1.18, 0.6, { ry: 0.12, cell: [1.2, 0.65] });
+    K.box(white, hu * 1.5, 0.08, hv * 1.4, 0.25, 1.54, 0.6, { ry: 0.12 });
+    K.box(glass, hu * 1.0, 0.6, hv * 0.9, -0.2, 1.88, -0.5, { ry: -0.1, cell: [1.2, 0.6] });
+    K.box(white, hu * 1.1, 0.06, hv * 1.0, -0.2, 2.21, -0.5, { ry: -0.1 });
+    K.at(-0.2, 2.24, -0.5, -0.1);
+    K.ring(rail, hu * 0.53, hv * 0.48, 0, 0.12, 0.015);
+    K.at(0, 0, 0, 0);
+    K.done();
+  };
+
+  // ---------------------------------------------------------------- 東大門夜市（花蓮，風格化）
+  // 舊鐵道旁的大型夜市：入口一座亮燈的大招牌門，裡面是一排排紅白帆布攤位，上空拉著燈串。
+  LM.dongdamen = (c, S) => {
+    const K = Kit(c), hu = S.hu - 0.3, hv = S.hv - 0.3, r = rng(5);
+    const red = c.stdMat(0.82, 0.18, 0.14, { roughness: 0.6 }, [0.5, 0.08, 0.05]);
+    const white = c.stdMat(0.95, 0.94, 0.9, { roughness: 0.6 }, [0.5, 0.48, 0.42]);
+    const yel = c.stdMat(1, 0.8, 0.25, { roughness: 0.5 }, [0.9, 0.6, 0.15]);
+    const pole = c.stdMat(0.25, 0.25, 0.27, { roughness: 0.6 });
+    const bulb = c.stdMat(1, 0.85, 0.5, { roughness: 0.4 }, [1, 0.8, 0.4]);
+    const cols = [red, white, yel, c.stdMat(0.2, 0.5, 0.75, { roughness: 0.6 }, [0.05, 0.15, 0.3])];
+    // 一排排攤位
+    for (let row = 0; row < 4; row++) {
+      const z = L(-hv + 0.5, hv - 1.2, row / 3);
+      for (let x = -hu + 0.3; x < hu - 0.3; x += 0.42) {
+        const m = cols[(r() * 4) | 0];
+        K.box(white, 0.38, 0.22, 0.32, x, 0.11, z);
+        K.box(m, 0.42, 0.03, 0.42, x, 0.27, z + 0.04, { rx: -0.12 });
+        K.rod(pole, V3(x - 0.18, 0, z + 0.22), V3(x - 0.18, 0.27, z + 0.22), 0.01);
+      }
+      for (let k = 0; k < 6; k++) { const x0 = L(-hu, hu, k / 6), x1 = L(-hu, hu, (k + 1) / 6), zz = z + 0.5; for (let t = 0; t < 1; t += 0.2) K.add(bulb, new T.SphereGeometry(0.025, 6, 4), L(x0, x1, t), 0.42 - Math.sin(t * Math.PI) * 0.06, zz); }
+    }
+    // 入口大招牌門
+    K.at(0, 0, hv, 0);
+    for (const sx of [-1, 1]) K.box(red, 0.14, 0.75, 0.14, sx * 0.9, 0.375, 0);
+    K.box(red, 2.1, 0.32, 0.14, 0, 0.88, 0);
+    K.box(yel, 1.8, 0.2, 0.16, 0, 0.88, 0);
+    K.box(white, 2.2, 0.04, 0.18, 0, 1.06, 0);
+    K.at(0, 0, 0, 0);
     K.done();
   };
 
@@ -886,6 +1037,23 @@
       [0.32, 0.3, [2145.2,-3041.1,2144.8,-3041.7,2143.5,-3040.8,2143.9,-3040.2]],
       [0.32, 0.3, [2145.3,-3037,2144,-3036.1,2144.3,-3035.7,2145.6,-3036.6]]], skip: [[2143.72, -3040.27], [2146.34, -3039.04], [2145.23, -3041.11], [2145.34, -3037.03], [2142.36, -3040.83]] },
     { region: 'east', key: 'xiaoyeliu', name: '小野柳', x: -2036.8, z: 9995, angle: 0, hu: 4, hv: 12, zone: [-2036.8, 9995, 0.3, 0.3], skip: [] },
+    { region: 'east', key: 'tianfeng', name: '天峰塔', x: 977.03, z: -5311.89, angle: 0, hu: 0.9, hv: 0.9, skip: [[976.92, -5312.24]] },
+    { region: 'east', key: 'xiangde', name: '天祥祥德寺', x: 978.8, z: -5301.5, angle: 0.41, hu: 1.25, hv: 3.4, skip: [[980.8, -5299.8]] },
+    { region: 'east', key: 'tianhou', name: '花蓮港天宮', x: 1908.6, z: -3401.6, angle: 1.044, hu: 3.4, hv: 2.6, skip: [[1912.92, -3402.94]] },
+    { region: 'east', key: 'gvillage', name: '都蘭新東糖廠', style: 'white', x: -1772.5, z: 9147, angle: 0, hu: 6, hv: 6, houses: [
+      [1.6, [-1777.1,9146.1,-1774.5,9148.2,-1773,9146.3,-1775.7,9144.3]],
+      [1.4, [-1768.3,9143.1,-1767.6,9144,-1767.8,9144.1,-1768.4,9143.3,-1769.2,9143.8,-1768.4,9144.9,-1764,9141.8,-1764.9,9140.6]],
+      [0.5, [-1777.5,9159.4,-1776.6,9158.3,-1780.6,9155.1,-1781.5,9156.1]],
+      [1.0, [-1764.9,9147.9,-1763.5,9146.5,-1764,9145.9,-1765,9147,-1766.9,9145,-1767.7,9145.9,-1766.6,9147,-1766.2,9146.6]],
+      [1.4, [-1773.4,9138.4,-1774.4,9139.7,-1772.9,9140.9,-1771.9,9139.6]],
+      [1.0, [-1774,9141.8,-1775,9140.9,-1776,9142.2,-1774.5,9143.5,-1773.9,9142.8,-1774.5,9142.4]]], skip: [[-1777.14, 9146.15], [-1768.29, 9143.06], [-1777.46, 9159.35], [-1764.93, 9147.9], [-1773.37, 9138.39], [-1773.99, 9141.8]] },
+    { region: 'east', key: 'beinan', name: '卑南遺址月形石柱', x: -2882.6, z: 10037.9, angle: 0.3, hu: 0.7, hv: 0.7, skip: [] },
+    { region: 'east', key: 'tiehua', name: '鐵花村音樂聚落', x: -2566.6, z: 10465.8, angle: 0, hu: 3.4, hv: 3.6, skip: [] },
+    { region: 'east', key: 'haibin', name: '臺東海濱公園地標', x: -2425, z: 10500, angle: 0.7, hu: 2.6, hv: 2.6, skip: [] },
+    { region: 'east', key: 'wushi', name: '烏石港遊客中心', x: 4433.08, z: -12930.61, angle: -0.63, hu: 1.0, hv: 3.3, skip: [[4434.41, -12932.84]] },
+    { region: 'east', key: 'changhong', name: '東河橋', x: -944.75, z: 8009, angle: 1.312, hu: 11.6, hv: 0.6, archH: 3.2, dd: 0.45, zone: [-944.75, 8009, 1, 1], skip: [] },
+    { region: 'east', key: 'dongdamen', name: '東大門夜市', x: 2143.4, z: -3026.8, angle: 0.6, hu: 3.2, hv: 2.8, skip: [] },
+    { region: 'east', key: 'xiaoyeliu', name: '石梯坪', grey: true, x: 1157.5, z: 2348, angle: 0, hu: 3.5, hv: 10, zone: [1157.5, 2348, 0.3, 0.3], skip: [] },
     { region: 'east', key: 'jcwtree', name: '金城武樹', x: -1993.34, z: 6663.71, angle: 0, hu: 0.8, hv: 0.8, skip: [] },
   );
 })();
