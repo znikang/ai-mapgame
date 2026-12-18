@@ -16,8 +16,8 @@ const TEST = params.get('test') === '1';
 const DATA = (params.get('region') || params.get('data') || 'north').replace(/[^a-z0-9_-]/gi, '');
 const IS_NORTH = DATA === 'north';             // 地標、專屬造型的橋都寫死在北區的座標上，別區不能套用
 window.TT_REGION = DATA;
-// [資料夾, 選單上的名字, 網頁標題]；做好一區就加一行
-const REGIONS = [['north', '北區', '北北基桃實景地圖'], ['central', '中區', '竹苗中彰投實景地圖']];
+// [資料夾, 選單上的名字, 網頁標題, 一開始看哪裡（經度, 緯度）]；做好一區就加一行
+const REGIONS = [['north', '北區', '北北基桃實景地圖'], ['central', '中區', '竹苗中彰投實景地圖', [120.685, 24.137]], ['south', '南區', '雲嘉南高屏實景地圖', [120.302, 22.64]], ['east', '東區', '宜花東實景地圖', [121.605, 23.977]]];
 const FONT = '"Microsoft JhengHei UI","Microsoft JhengHei","PingFang TC","Noto Sans TC","Noto Sans CJK TC",sans-serif';
 function fail(msg) { const e = $('err'); e.style.display = 'flex'; e.textContent = msg; }
 if (!T) { fail('載入失敗：找不到 three.global.js。'); return; }
@@ -3687,6 +3687,7 @@ function start() {
   MAX_DIST = Math.max(600, Math.max(b[2] - b[0], b[3] - b[1]) * 1.6);
   view.x = INDEX.start[0];
   view.z = INDEX.start[1];
+  { const me = REGIONS.find((r) => r[0] === DATA); if (me && me[3]) { view.x = (me[3][0] - INDEX.lon0) * INDEX.kx; view.z = (INDEX.lat0 - me[3][1]) * INDEX.kz; } }
   const t0 = performance.now();
   buildOverview();
   view.y = heightAt(view.x, view.z);
