@@ -526,18 +526,30 @@ def build_land(coast, bbox):
         if e == 2: return (E_ - W_) + (N_ - S_) + (E_ - lon), (N_, lon)
         return 2 * (E_ - W_) + (N_ - S_) + (N_ - lat), (lat, W_)
     corners = [(0.0, (S_, W_)), (E_ - W_, (S_, E_)), ((E_ - W_) + (N_ - S_), (N_, E_)), (2 * (E_ - W_) + (N_ - S_), (N_, W_))]
-    polys = []
+    polys = []; opens = []
     for ch in chains:
         if key(ch[0]) == key(ch[-1]):
             if len(ch) > 3: polys.append(ch[:-1])
             continue
         if len(ch) < 20: continue
         t_exit, p_exit = tparam(ch[-1]); t_entry, p_entry = tparam(ch[0])
-        ring = list(ch) + [p_exit]
-        span_t = (t_entry - t_exit) % per
-        for ct, cp in sorted(corners, key=lambda c: (c[0] - t_exit) % per):
-            if 0 < (ct - t_exit) % per < span_t: ring.append(cp)
-        ring.append(p_entry)
+        opens.append([ch, t_exit, p_exit, t_entry, p_entry, False])
+    # 同一塊陸地的海岸線可能分成好幾段進出範圍（例如東區同時包到東海岸和新竹的西海岸）：
+    # 從一段的出口沿外框逆時針走，遇到的第一個入口不一定是自己的，要接上那一段繼續走，直到繞回起點
+    for o in opens:
+        if o[5]: continue
+        ring = []; cur = o
+        for _ in range(len(opens) + 1):
+            cur[5] = True
+            ring += list(cur[0]) + [cur[2]]
+            nxt = min(opens, key=lambda q: ((q[3] - cur[1]) % per) or per)
+            span_t = (nxt[3] - cur[1]) % per
+            for ct, cp in sorted(corners, key=lambda c: (c[0] - cur[1]) % per):
+                if 0 < (ct - cur[1]) % per < span_t: ring.append(cp)
+            ring.append(nxt[4])
+            if nxt is o: break
+            if nxt[5]: break
+            cur = nxt
         polys.append(ring)
     return polys
 

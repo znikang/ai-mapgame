@@ -479,10 +479,10 @@ const CITY_GATES = [
 // 有專屬造型、要略過原本方塊的建築（用輪廓的第一個點判斷）
 // landmarks.js 另外補上的地標：把資料裡原本那幾棟拿掉
 const SITE_SKIP = [];
-for (const S of window.TT_LM_SITES || []) if (window.TT_LM && window.TT_LM[S.key]) for (const q of S.skip || []) SITE_SKIP.push(q);
+for (const S of window.TT_LM_SITES || []) if ((S.region || 'north') === DATA && window.TT_LM && window.TT_LM[S.key]) for (const q of S.skip || []) SITE_SKIP.push(q);
 const isBridgeTower = (x, z) => {
-  if (!IS_NORTH) return false;
   for (const q of SITE_SKIP) if (Math.abs(x - q[0]) + Math.abs(z - q[1]) < 0.06) return true;
+  if (!IS_NORTH) return false;
   if (Math.hypot(x - (DJ.ax + DJ.dx * DJ.tower), z - (DJ.az + DJ.dz * DJ.tower)) < 4) return true;
   for (const P of PALACES) if (Math.abs(x - P.first[0]) + Math.abs(z - P.first[1]) < 0.3) return true;
   for (const G of CITY_GATES) if (Math.abs(x - G.first[0]) + Math.abs(z - G.first[1]) < 0.3) return true;
@@ -506,6 +506,57 @@ function lmClearTrees(TL, ox, oz) {
     if (!hit) out.push(TL[i], TL[i + 1], TL[i + 2]);
   }
   return out;
+}
+// ---------------------------------------------------------------- 風力發電機
+// 位置來自 OSM（tools/extras.py 產生 <資料夾>/extra.js），陸上、離岸都有。全部用三個 InstancedMesh 畫：塔、機艙、葉片；
+// 葉片每一幀改矩陣讓它轉。機頭一律朝東北（冬天的季風方向），大小約為實物：塔高 90 公尺、葉片 50 公尺。
+const WIND = { n: 0, rotor: null, pos: null, ph: null, yaw: null, t: 0 };
+function mergeGeo(list) {
+  const P = [], N = [], I = []; let base = 0;
+  for (const g of list) {
+    const gp = g.attributes.position, gn = g.attributes.normal, gi = g.index;
+    for (let i = 0; i < gp.count; i++) { P.push(gp.getX(i), gp.getY(i), gp.getZ(i)); N.push(gn.getX(i), gn.getY(i), gn.getZ(i)); }
+    if (gi) for (let i = 0; i < gi.count; i++) I.push(base + gi.getX(i)); else for (let i = 0; i < gp.count; i++) I.push(base + i);
+    base += gp.count;
+  }
+  const o = new T.BufferGeometry();
+  o.setAttribute('position', new T.Float32BufferAttribute(P, 3)); o.setAttribute('normal', new T.Float32BufferAttribute(N, 3)); o.setIndex(I);
+  return o;
+}
+function addWind() {
+  const L = window.TT_EXTRA && window.TT_EXTRA.wind;
+  if (!L || !L.length) return;
+  const n = L.length / 2, HUB = 9, BL = 5;
+  const white = stdMat(0.93, 0.94, 0.95, { roughness: 0.45 });
+  const tower = new T.InstancedMesh(new T.CylinderGeometry(0.16, 0.3, HUB + 1.5, 10).translate(0, (HUB + 1.5) / 2 - 1.5, 0), white, n);
+  const nac = new T.InstancedMesh(mergeGeo([new T.BoxGeometry(0.5, 0.45, 1.5).translate(0, HUB, -0.25), new T.SphereGeometry(0.3, 10, 8).scale(1, 1, 1.5).translate(0, HUB, 0.6)]), white, n);
+  const blades = [];
+  for (let k = 0; k < 3; k++) blades.push(new T.CylinderGeometry(0.05, 0.24, BL, 6).scale(1, 1, 0.3).rotateY(0.25).translate(0, BL / 2 + 0.15, 0).rotateZ(k * Math.PI * 2 / 3));
+  const rotor = new T.InstancedMesh(mergeGeo(blades), white, n);
+  const m4 = new T.Matrix4();
+  WIND.pos = new Float32Array(n * 3); WIND.ph = new Float32Array(n); WIND.yaw = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const x = L[i * 2], z = L[i * 2 + 1], y = Math.max(coarseH(x, z), 0), r = Math.abs(Math.sin(x * 12.9898 + z * 78.233) * 43758.5453) % 1, yaw = Math.PI * 0.75 + (r - 0.5) * 0.3;
+    m4.makeRotationY(yaw).setPosition(x, y, z);
+    tower.setMatrixAt(i, m4); nac.setMatrixAt(i, m4);
+    WIND.pos[i * 3] = x + Math.sin(yaw) * 0.72; WIND.pos[i * 3 + 1] = y + HUB; WIND.pos[i * 3 + 2] = z + Math.cos(yaw) * 0.72;
+    WIND.ph[i] = r * 6.283; WIND.yaw[i] = yaw;
+  }
+  for (const m of [tower, nac, rotor]) { m.frustumCulled = false; m.castShadow = true; scene.add(m); }
+  rotor.instanceMatrix.setUsage(T.DynamicDrawUsage);
+  WIND.n = n; WIND.rotor = rotor;
+  windStep(0);
+}
+const _wm = new T.Matrix4(), _wr = new T.Matrix4();
+function windStep(dt) {
+  if (!WIND.n) return;
+  WIND.t += dt;
+  for (let i = 0; i < WIND.n; i++) {
+    _wm.makeRotationY(WIND.yaw[i]); _wr.makeRotationZ(WIND.ph[i] + WIND.t * (1.1 + (WIND.ph[i] % 1) * 0.3));
+    _wm.multiply(_wr).setPosition(WIND.pos[i * 3], WIND.pos[i * 3 + 1], WIND.pos[i * 3 + 2]);
+    WIND.rotor.setMatrixAt(i, _wm);
+  }
+  WIND.rotor.instanceMatrix.needsUpdate = true;
 }
 const LM_TRACK = [];
 function lmTrack(g, r) { LM_TRACK.push([g, r * 130]); }
@@ -596,18 +647,18 @@ function addCityGates() {
 }
 function addSites() {
   for (const S of window.TT_LM_SITES || []) {
-    if (!(window.TT_LM && window.TT_LM[S.key]) || !tileSet.has(Math.floor(S.x / TS) + '_' + Math.floor(S.z / TS))) continue;
+    if ((S.region || 'north') !== DATA || !(window.TT_LM && window.TT_LM[S.key]) || !tileSet.has(Math.floor(S.x / TS) + '_' + Math.floor(S.z / TS))) continue;
     const g = new T.Group();
     g.position.set(S.x, coarseH(S.x, S.z) - 0.02, S.z);
     g.rotation.y = S.angle;
     if (S.sc) g.scale.setScalar(S.sc);
+    { const cs = Math.cos(S.angle), sn = Math.sin(S.angle), y0 = g.position.y; S.gh = (lx, lz) => coarseH(S.x + lx * cs + lz * sn, S.z - lx * sn + lz * cs) - 0.02 - y0; }   // 斜坡上的園區用：模型座標 → 相對地面高
     if (lmDetail(S.key, g, S)) { scene.add(g); addSprite(S.name, S.x, S.z, 'place', 2); if (S.zone) lmZone(S.zone[0], S.zone[1], 0, S.zone[2], S.zone[3]); else lmZone(S.x, S.z, S.angle, S.hu + (S.pad || 0.3), S.hv + (S.pad || 0.3)); }
   }
 }
 function addPalaces() {
   addGate();
   addCityGates();
-  addSites();
   for (const P of PALACES) {
     if (!tileSet.has(Math.floor(P.x / TS) + '_' + Math.floor(P.z / TS))) continue;
     const g = new T.Group(), box = (sx, sy, sz) => new T.BoxGeometry(sx, sy, sz);
@@ -2896,6 +2947,8 @@ function buildOverview() {
   if (lmesh) { lmesh.castShadow = true; lmesh.receiveShadow = true; ovGroup.add(lmesh); }
   DECK_OX = 0; DECK_OZ = 0;
   if (IS_NORTH && tileSet.has('-19_-20')) { try { addDanjiangBridge(); } catch (e) { console.warn('[MAP] danjiang bridge failed: ' + e.message); } }
+  try { addSites(); } catch (e) { console.warn('[MAP] sites failed: ' + e.message); }
+  try { addWind(); } catch (e) { console.warn('[MAP] wind failed: ' + e.message); }
   if (IS_NORTH) {
     try { addPalaces(); } catch (e) { console.warn('[MAP] palaces failed: ' + e.message); }
     try { addBridges(); } catch (e) { console.warn('[MAP] bridges failed: ' + e.message); }
@@ -3638,6 +3691,7 @@ function work() {
 function frame(dt) {
   ENV.time.value += dt;
   walkerStep(dt);
+  windStep(dt);
   if (window.TTMAP) for (const f of window.TTMAP.onFrame) f(dt);
   armyStep(dt);
   if (PLAY && dt > 0) setTime(HOUR + dt * 0.5);          // 自動播放：48 秒走完一天
@@ -3733,5 +3787,5 @@ function start() {
   }
 }
 
-loadScript(DATA + '/index.js', () => loadScript(DATA + '/overview.js', start));
+loadScript(DATA + '/index.js', () => loadScript(DATA + '/overview.js', () => loadScript(DATA + '/extra.js', start)));
 })();
