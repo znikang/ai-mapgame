@@ -274,8 +274,27 @@ LM.t101 = (c) => {
   K.box(podium, c.hu * 2, 2.5, c.hv * 2, 0, 1.25, 0, { cell: [2.4, 1.25] });
   K.box(stone, c.hu * 2 + 0.1, 0.14, c.hv * 2 + 0.1, 0, 2.57, 0);
   K.box(stone, c.hu * 2 + 0.06, 0.3, c.hv * 2 + 0.06, 0, 0.15, 0);
+  for (let i = 1; i < 5; i++) K.box(stone, c.hu * 2 + 0.05, 0.05, c.hv * 2 + 0.05, 0, i * 0.52, 0);          // 裙樓各層的橫帶
   const t = c.toLocal(bb.x1 - 3.7, bb.z1 - 4.6), m = c.toLocal(bb.x0 + 4.6, (bb.z0 + bb.z1) / 2);
-  K.at(m[0], 2.64, m[1], -c.angle);
+  {
+    // 購物中心上面內縮的一層，四周是屋頂花園的矮牆
+    const u = c.toLocal(bb.x0 + 5.2, (bb.z0 + bb.z1) / 2);
+    K.at(u[0], 2.64, u[1], -c.angle);
+    K.box(podium, 8.6, 0.9, 12.2, 0, 0.45, 0, { cell: [2.4, 1.25] });
+    K.box(stone, 8.8, 0.1, 12.4, 0, 0.95, 0);
+    K.at(0, 0, 0, 0);
+    K.ring(stone, c.hu - 0.15, c.hv - 0.15, 2.64, 0.16, 0.08);
+    // 塔的南面與東面：挑高的入口門廳與雨遮
+    K.at(t[0], 0, t[1], -c.angle);
+    for (const a of [0, Math.PI / 2]) {
+      const sx = Math.sin(a), cz = Math.cos(a);
+      K.box(trim, 3.2, 0.12, 1.5, sx * 3.9, 1.5, cz * 3.9, { ry: a });
+      K.box(dark, 2.6, 1.3, 0.2, sx * 3.25, 0.8, cz * 3.25, { ry: a });
+      for (const q of [-1.4, 1.4]) K.rod(trim, V3(sx * 4.5 + cz * q, 0.3, cz * 4.5 - sx * q), V3(sx * 4.5 + cz * q, 1.45, cz * 4.5 - sx * q), 0.07);
+    }
+    K.at(0, 0, 0, 0);
+  }
+  K.at(m[0], 3.64, m[1], -c.angle);
   K.add(sky, new T.SphereGeometry(1, 20, 8, 0, Math.PI * 2, 0, Math.PI / 2), 0, 0, 0, { sx: 2.2, sy: 0.7, sz: 4.2 });
   K.box(stone, 4.8, 0.12, 9, 0, 0.02, 0);
   // 塔
@@ -801,7 +820,8 @@ const SITES = [
   { key: 'tpe2', name: '桃園機場第二航廈', x: -3710.7, z: -854.9, angle: -0.853, hu: 10.0, hv: 6.7, skip: [[-3699.06, -851.59]] },
   { key: 'gym', name: '桃園巨蛋', x: -2794.1, z: 53.35, angle: 0, hu: 6.9, hv: 6.9, skip: [[-2793.35, 60.2]] },
   { key: 'thsr', name: '高鐵桃園站', x: -3885.9, z: -144.1, angle: -0.724, hu: 7.4, hv: 7.4, skip: [[-3890.0, -144.52]] },
-  { key: 'ballpark', name: '樂天桃園棒球場', x: -4026.3, z: -4.6, angle: 0, hu: 7, hv: 7, zone: [-4032.3, -10.6, 6.6, 6.6], skip: [] },
+  { key: 'ballpark', name: '樂天桃園棒球場', x: -4026.3, z: -4.6, angle: 0, hu: 7, hv: 7, zone: [-4030.3, -8.6, 9.2, 9.2], skip: [[-4037.35, -6.76], [-4034.41, -3.13]] },
+  { key: 'agora', name: '陶朱隱園', x: -279.3, z: -381.4, angle: 0.2, hu: 3.0, hv: 3.0, skip: [[-282.25, -382.56]] },
   { key: 'xingtian', name: '行天宮', x: -666.83, z: -697.5, angle: -0.04, hu: 2.5, hv: 2.9, skip: [[-669.52, -694.71]] },
 ];
 
@@ -1693,6 +1713,57 @@ LM.ballpark = (c) => {
     K.rod(wall, V3(Math.sin(a0) * r, 0.3, Math.cos(a0) * r), V3(Math.sin(a1) * r, 0.3, Math.cos(a1) * r), 0.16);
   }
   for (const [x, z] of [[-12.3, 0], [0, -12.3]]) K.cyl(c.stdMat(0.95, 0.85, 0.2, {}, [0.8, 0.7, 0.1]), 0.03, 0.03, 1.6, 6, x, 0.9, z);   // 全壘打標竿
+  // 看台：沿一壘側（南）與三壘側（東）兩道階梯座位，本壘後方轉角相接；最上面是包廂層與遮棚
+  const seat = [c.stdMat(0.16, 0.34, 0.62, { roughness: 0.8 }, [0.06, 0.12, 0.22]), c.stdMat(0.72, 0.16, 0.2, { roughness: 0.8 }, [0.26, 0.06, 0.07])];
+  const conc = c.stdMat(0.74, 0.73, 0.7, { roughness: 0.85 }, [0.24, 0.23, 0.2]);
+  const sw = winTex('stand', { nx: 8, ny: 2, frame: '#b9b4a8', glass: ['#3a4650', '#44505a'], gx: 0.3, gy: 0.4, lit: 0.6, seed: 111 });
+  const fac = c.stdMat(1, 1, 1, { roughness: 0.7, map: sw.map, emissiveMap: sw.emis }, LIT);
+  const roofW = c.stdMat(0.93, 0.94, 0.95, { roughness: 0.5 }, [0.4, 0.4, 0.42]);
+  const NR = 7, d0 = 1.0, dd = 0.38, len = 11.5;
+  for (let k = 0; k < NR; k++) {
+    const off = d0 + k * dd + dd / 2, h = 0.35 + k * 0.33, m = seat[k < 4 ? 0 : 1];
+    K.box(m, len + off, h, dd, -len / 2 + off / 2, h / 2, off);                                    // 南側（沿 x）
+    K.box(m, dd, h, len + off - dd, off, h / 2, -len / 2 + off / 2 - dd / 2);                      // 東側（沿 z）
+  }
+  const back = d0 + NR * dd, top = 0.35 + NR * 0.33;
+  K.box(fac, len + back + 0.9, top + 0.9, 0.9, -len / 2 + back / 2 + 0.45, (top + 0.9) / 2, back + 0.45, { cell: [1.6, 1.0] });
+  K.box(fac, 0.9, top + 0.9, len + back, back + 0.45, (top + 0.9) / 2, -len / 2 + back / 2, { cell: [1.6, 1.0] });
+  K.box(roofW, len + back + 1.0, 0.08, 1.4, -len / 2 + back / 2 + 0.4, top + 1.5, back + 0.05, { rx: -0.1 });      // 遮棚
+  K.box(roofW, 1.4, 0.08, len + back, back + 0.05, top + 1.5, -len / 2 + back / 2, { rz: 0.1 });
+  for (let i = 0; i <= 8; i++) { K.rod(roofW, V3(L(-len, back, i / 8), top + 0.9, back + 0.3), V3(L(-len, back, i / 8), top + 1.45, back + 0.3), 0.04); K.rod(roofW, V3(back + 0.3, top + 0.9, L(-len, back, i / 8)), V3(back + 0.3, top + 1.45, L(-len, back, i / 8)), 0.04); }
+  K.box(conc, 1.6, 0.5, 1.6, 0.3, 0.25, 0.3);                                                     // 本壘後方的擋網基座
+  // 四座照明塔
+  for (const [x, z] of [[-len, back + 1.2], [-len * 0.4, back + 1.2], [back + 1.2, -len], [back + 1.2, -len * 0.4]]) { K.cyl(conc, 0.05, 0.08, 4.6, 8, x, 2.3, z); K.box(roofW, x > 0 ? 0.1 : 1.0, 0.6, x > 0 ? 1.0 : 0.1, x, 4.7, z); }
+  K.done();
+};
+
+// ---------------------------------------------------------------- 陶朱隱園
+// 信義區的住宅大樓（約 93 公尺、21 層）：每一層比下一層多轉 4.5 度，整棟扭了 90 度，像 DNA 的雙螺旋；每層陽台都種滿樹。
+LM.agora = (c) => {
+  const K = Kit(c);
+  const white = c.stdMat(0.93, 0.93, 0.91, { roughness: 0.55 }, [0.36, 0.36, 0.34]);
+  const gw = winTex('agora', { nx: 12, ny: 1, frame: '#d8dcd9', glass: ['#3f5f6c', '#486976', '#375662'], gx: 0.12, gy: 0.1, lit: 0.5, seed: 121 });
+  const glass = c.stdMat(1, 1, 1, { roughness: 0.25, metalness: 0.2, map: gw.map, emissiveMap: gw.emis }, LIT);
+  const green = [c.stdMat(0.22, 0.48, 0.2, { roughness: 0.9 }, [0.05, 0.12, 0.05]), c.stdMat(0.3, 0.55, 0.22, { roughness: 0.9 }, [0.07, 0.14, 0.05])];
+  const stone = c.stdMat(0.7, 0.7, 0.68, { roughness: 0.8 }, [0.22, 0.22, 0.2]);
+  K.cyl(stone, 3.2, 3.3, 0.3, 32, 0, 0.15, 0);
+  K.cyl(green[0], 3.0, 3.0, 0.06, 32, 0, 0.33, 0);
+  K.cyl(white, 0.62, 0.62, 9.4, 16, 0, 4.7, 0);                                                    // 中央的核心筒
+  const FH = 0.43, N = 21;
+  for (let i = 0; i < N; i++) {
+    const a = i * 4.5 * Math.PI / 180, y = 0.36 + i * FH, cs = Math.cos(a), sn = Math.sin(a);
+    K.box(white, 5.3, 0.09, 2.1, 0, y + FH - 0.045, 0, { ry: a });                                 // 樓板
+    K.box(glass, 4.5, FH - 0.09, 1.5, 0, y + (FH - 0.09) / 2, 0, { ry: a, cell: [4.5, FH] });
+    // 兩端與兩側陽台上的樹
+    for (const [u, v, r] of [[2.4, 0.6, 0.2], [2.4, -0.6, 0.17], [-2.4, 0.6, 0.17], [-2.4, -0.6, 0.2], [1.2, 0.9, 0.13], [-1.2, -0.9, 0.13]]) {
+      const x = u * cs + v * sn, z = -u * sn + v * cs;
+      K.add(green[(i + (u > 0 ? 0 : 1)) % 2], new T.IcosahedronGeometry(r, 0), x, y + FH + r * 0.7, z, { sy: 1.2, flat: true });
+    }
+  }
+  const yt = 0.36 + N * FH, at = N * 4.5 * Math.PI / 180;
+  K.box(white, 5.3, 0.12, 2.1, 0, yt + 0.06, 0, { ry: at });
+  K.box(c.stdMat(0.12, 0.16, 0.24, { roughness: 0.3, metalness: 0.4 }, [0.04, 0.05, 0.08]), 4.2, 0.05, 1.7, 0, yt + 0.5, 0, { ry: at });   // 屋頂的太陽能棚
+  for (const u of [-1.8, 0, 1.8]) for (const v of [-0.7, 0.7]) K.cyl(white, 0.03, 0.03, 0.4, 6, u * Math.cos(at) + v * Math.sin(at), yt + 0.3, -u * Math.sin(at) + v * Math.cos(at));
   K.done();
 };
 
