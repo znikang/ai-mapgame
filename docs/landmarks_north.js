@@ -805,4 +805,263 @@
     }
     K.done();
   };
+  // ================================================================ 第二批
+  // 日式木造屋的共用材質：深色木板牆、白灰泥、黑瓦
+  const wafu = (c) => ({
+    wood: c.stdMat(0.42, 0.3, 0.2, { roughness: 0.8, map: lineTex('n_wfw', 24, 1, '#6e4c30', '#4a3220', 2) }, [0.12, 0.08, 0.05]),
+    plaster: c.stdMat(0.92, 0.9, 0.84, { roughness: 0.8 }, [0.4, 0.38, 0.33]),
+    stone: c.stdMat(0.6, 0.58, 0.54, { roughness: 0.9 }, [0.18, 0.17, 0.15]),
+    win: c.stdMat(0.85, 0.82, 0.7, { roughness: 0.5 }, [0.9, 0.75, 0.45]),
+    m: { tile: c.stdMat(0.26, 0.27, 0.29, { roughness: 0.55, map: tileTex() }, [0.04, 0.04, 0.05]), tileD: c.stdMat(0.2, 0.2, 0.22, { roughness: 0.6, side: T.DoubleSide }, [0.03, 0.03, 0.04]), ridge: c.stdMat(0.18, 0.18, 0.2, { roughness: 0.5 }, [0.03, 0.03, 0.03]), gableWall: c.stdMat(0.42, 0.3, 0.2, { roughness: 0.8 }, [0.12, 0.08, 0.05]) },
+  });
+  // 一棟日式平房：石臺基、木牆、一圈拉門窗、入母屋造（或寄棟）屋頂
+  const wahouse = (K, W, o) => {
+    const y0 = o.y0 || 0.08, H = o.H || 0.3;
+    K.box(W.stone, o.hu * 2 + 0.1, y0 + 0.3, o.hv * 2 + 0.1, 0, y0 / 2 - 0.15, 0);
+    K.box(W.wood, o.hu * 2, H, o.hv * 2, 0, y0 + H / 2, 0, { cell: [0.5, H] });
+    for (const sz of [-1, 1]) K.box(W.win, o.hu * 1.6, H * 0.55, 0.02, 0, y0 + H * 0.5, sz * (o.hv + 0.005));
+    if (o.hip) hip(K, W.m, { hu: o.hu, hv: o.hv, y: y0 + H, ov: o.ov || 0.14, h: o.rh || 0.32 });
+    else irimoya(K, W.m, { hu: o.hu, hv: o.hv, y: y0 + H, ov: o.ov || 0.14, h1: o.rh ? o.rh * 0.5 : 0.18, h2: o.rh ? o.rh * 0.6 : 0.22 });
+  };
+
+  // ---------------------------------------------------------------- 基隆 KEELUNG 地標
+  // 虎仔山上仿好萊塢標誌的白色大字「KEELUNG」，面向東邊的基隆港，晚上會亮燈。
+  SITES.push({ region: 'north', key: 'kllogo', name: 'KEELUNG地標', x: 1385.76, z: -1494.32, angle: 0.97, hu: 2.1, hv: 0.3, skip: [] });
+  LM.kllogo = (c, S) => {
+    const K = Kit(c), gh = S.gh || (() => 0);
+    const white = c.stdMat(0.97, 0.97, 0.97, { roughness: 0.5 }, [1, 1, 0.95]);
+    const steel = c.stdMat(0.4, 0.42, 0.44, { roughness: 0.6 }, [0.05, 0.05, 0.05]);
+    // 每個字母用筆畫（x0, y0, x1, y1）組成，字格 0~1 寬、0~1 高
+    const F = {
+      K: [[0, 0, 0, 1], [0, 0.5, 0.9, 1], [0.25, 0.62, 0.9, 0]],
+      E: [[0, 0, 0, 1], [0, 1, 0.85, 1], [0, 0.5, 0.7, 0.5], [0, 0, 0.85, 0]],
+      L: [[0, 0, 0, 1], [0, 0, 0.85, 0]],
+      U: [[0, 0.15, 0, 1], [0.85, 0.15, 0.85, 1], [0, 0.15, 0.2, 0], [0.2, 0, 0.65, 0], [0.65, 0, 0.85, 0.15]],
+      N: [[0, 0, 0, 1], [0, 1, 0.85, 0], [0.85, 0, 0.85, 1]],
+      G: [[0.85, 0.85, 0.6, 1], [0.6, 1, 0.2, 1], [0.2, 1, 0, 0.75], [0, 0.75, 0, 0.25], [0, 0.25, 0.2, 0], [0.2, 0, 0.7, 0], [0.7, 0, 0.85, 0.2], [0.85, 0.2, 0.85, 0.45], [0.85, 0.45, 0.45, 0.45]],
+    };
+    const word = 'KEELUNG', sz = 0.55, gap = 0.62, w0 = -(word.length - 1) * gap / 2 - sz * 0.42, th = 0.09;
+    for (let i = 0; i < word.length; i++) {
+      const bx = w0 + i * gap, base = gh(bx + sz * 0.4, 0) + 0.12;
+      for (const [x0, y0, x1, y1] of F[word[i]]) {
+        const ax = bx + x0 * sz, ay = base + y0 * sz, bx2 = bx + x1 * sz, by = base + y1 * sz, l = Math.hypot(bx2 - ax, by - ay);
+        K.box(white, l + th, th, 0.06, (ax + bx2) / 2, (ay + by) / 2, 0, { rz: Math.atan2(by - ay, bx2 - ax) });
+      }
+      K.box(steel, 0.04, 0.3, 0.04, bx + sz * 0.4, base - 0.05, -0.1);   // 背後的支腳
+    }
+    K.done();
+  };
+
+  // ---------------------------------------------------------------- 北投地熱谷
+  // 北投溪源頭的硫磺泉池：青綠色的熱水池終年冒著白煙，池邊有步道環繞。
+  SITES.push({ region: 'north', key: 'drgu', name: '北投地熱谷', x: -889.0, z: -1526.7, angle: 0, hu: 3.3, hv: 3.3, skip: [] });
+  LM.drgu = (c, S) => {
+    const K = Kit(c), gh = S.gh || (() => 0), r = rng(23);
+    const pool = c.stdMat(0.55, 0.82, 0.78, { roughness: 0.15, metalness: 0.1 }, [0.1, 0.2, 0.18]);
+    const steam = c.stdMat(1, 1, 1, { roughness: 1, transparent: true, opacity: 0.38, depthWrite: false }, [0.3, 0.3, 0.3]);
+    const wood = c.stdMat(0.55, 0.38, 0.24, { roughness: 0.8 }, [0.15, 0.1, 0.06]);
+    const y = gh(0, 0) + 0.04;
+    // 一團團往上飄的蒸氣
+    for (let i = 0; i < 26; i++) {
+      const a = r() * Math.PI * 2, d = Math.sqrt(r()), x = Math.cos(a) * d * 2.0, z = Math.sin(a) * d * 1.3, h = r();
+      K.add(steam, new T.SphereGeometry(0.3 + h * 0.35, 10, 8), x + h * 0.4, gh(x, z) + 0.3 + h * 1.3, z, { sy: 0.7 });
+    }
+    K.done();
+  };
+
+  // ---------------------------------------------------------------- 九份昇平戲院
+  // 1934 年的老戲院：灰白洗石子的正面，上緣是弧形的山牆，掛著「昇平戲院」的招牌；後面是長條的放映廳。
+  SITES.push({ region: 'north', key: 'shengping', name: '昇平戲院', x: 2454.14, z: -1199.94, angle: 0.569, hu: 1.48, hv: 0.76, skip: [[2455.01, -1201.31]] });
+  LM.shengping = (c, S) => {
+    const K = Kit(c), gh = S.gh || (() => 0);
+    const wall = c.stdMat(0.82, 0.8, 0.75, { roughness: 0.85 }, [0.3, 0.29, 0.26]);
+    const roof = c.stdMat(0.35, 0.37, 0.38, { roughness: 0.6, map: tileTex() }, [0.05, 0.05, 0.06]);
+    const red = c.stdMat(0.65, 0.12, 0.1, { roughness: 0.6 }, [0.7, 0.15, 0.08]);
+    const gold = c.stdMat(0.95, 0.82, 0.4, { roughness: 0.4 }, [0.9, 0.7, 0.3]);
+    const dark = c.stdMat(0.15, 0.13, 0.12, { roughness: 0.6 }, [0.5, 0.35, 0.2]);
+    const lo = Math.min(gh(-1.4, 0), gh(1.4, 0), gh(0, -0.7), gh(0, 0.7), 0);
+    K.box(wall, 2.9, 0.5 - lo, 1.45, 0, (0.5 + lo) / 2, 0);
+    K.gable(roof, wall, { hu: 1.45, hv: 0.78, h: 0.3, y: 0.5, p: 1, over: 0.05, cell: 0.16 });
+    // 正面：西南端的山牆立面
+    const fx = -1.48;
+    K.box(wall, 0.12, 0.95, 1.5, fx, 0.475, 0);
+    K.add(wall, new T.CylinderGeometry(0.75, 0.75, 0.12, 20, 1, false, 0, Math.PI), fx, 0.95, 0, { rz: Math.PI / 2, sx: 0.4 });
+    K.box(red, 0.04, 0.2, 0.95, fx - 0.07, 0.72, 0);                                                     // 招牌
+    for (let i = 0; i < 4; i++) K.box(gold, 0.02, 0.12, 0.14, fx - 0.095, 0.72, L(-0.33, 0.33, i / 3));
+    K.box(dark, 0.03, 0.32, 0.5, fx - 0.07, 0.16, 0);
+    K.done();
+  };
+
+  // ---------------------------------------------------------------- 平溪菁桐車站
+  // 1931 年的木造小站：日式木構、黑瓦的寄棟屋頂，月台邊是一排掛滿許願竹筒的木柵。
+  SITES.push({ region: 'north', key: 'jingtong', name: '菁桐車站', x: 1250.29, z: -264.09, angle: 0.219, hu: 0.73, hv: 0.46, skip: [[1250.89, -264.67]] });
+  LM.jingtong = (c, S) => {
+    const K = Kit(c), W = wafu(c);
+    wahouse(K, W, { hu: 0.68, hv: 0.4, y0: 0.06, H: 0.32, hip: true, ov: 0.16, rh: 0.26 });
+    const sign = c.stdMat(0.95, 0.93, 0.85, { roughness: 0.6 }, [0.4, 0.4, 0.35]);
+    K.box(sign, 0.4, 0.08, 0.02, 0, 0.3, 0.42);
+    K.box(W.stone, 1.8, 0.1, 0.35, 0, 0.0, -0.75);                                                       // 月台
+    K.done();
+  };
+
+  // ---------------------------------------------------------------- 陽明山草山行館
+  // 1920 年代的日式木造招待所，後來是蔣中正的第一個官邸：深色木牆、黑瓦，沿著山坡一字排開。
+  SITES.push({ region: 'north', key: 'caoshan', name: '草山行館', x: -625.25, z: -1707.3, angle: -0.785, hu: 2.09, hv: 0.95, skip: [[-624.11, -1705.49]] });
+  LM.caoshan = (c, S) => {
+    const K = Kit(c), W = wafu(c), gh = S.gh || (() => 0);
+    const lo = Math.min(gh(-1.9, 0), gh(1.9, 0), gh(0, 0), 0);
+    K.at(0, lo, 0, 0);
+    K.box(W.stone, 4.0, -lo + 0.08, 1.2, 0, -lo / 2 + 0.04, 0);
+    K.at(0, 0, 0, 0);
+    wahouse(K, W, { hu: 1.9, hv: 0.48, y0: 0.1, H: 0.3, ov: 0.14, rh: 0.36 });
+    K.at(0.6, 0, -0.55, 0); wahouse(K, W, { hu: 0.5, hv: 0.35, y0: 0.1, H: 0.3, ov: 0.1, rh: 0.28 }); K.at(0, 0, 0, 0);
+    K.done();
+  };
+
+  // ---------------------------------------------------------------- 臺北市長官邸（市長官邸藝文沙龍）
+  // 1940 年的日式木造宿舍：黑瓦、雨淋板的木牆，L 形的平面圍著一方日式庭園。
+  SITES.push({ region: 'north', key: 'mayorres', name: '臺北市長官邸', x: -763.2, z: -445.79, angle: -0.233, hu: 1.96, hv: 1.28, skip: [[-761.23, -445.69]] });
+  LM.mayorres = (c, S) => {
+    const K = Kit(c), W = wafu(c);
+    K.at(-0.3, 0, -0.5, 0); wahouse(K, W, { hu: 1.6, hv: 0.6, y0: 0.08, H: 0.3, ov: 0.14, rh: 0.36 }); K.at(0, 0, 0, 0);
+    K.at(1.35, 0, 0.45, 0); wahouse(K, W, { hu: 0.55, hv: 0.6, y0: 0.08, H: 0.28, hip: true, ov: 0.12, rh: 0.28 }); K.at(0, 0, 0, 0);
+    K.done();
+  };
+
+  // ---------------------------------------------------------------- 艋舺清水巖祖師廟
+  // 1787 年建、供奉清水祖師的三川殿廟宇，與龍山寺、青山宮並稱艋舺三大廟門。
+  SITES.push({ region: 'north', key: 'qsyan', name: '艋舺清水巖', x: -980.96, z: -444.42, angle: -0.183, hu: 1.39, hv: 1.05, skip: [[-982.3, -444.84]] });
+  LM.qsyan = (c, S) => {
+    const K = Kit(c), tt = tileTex();
+    const m = {
+      base: c.stdMat(0.72, 0.7, 0.66, { roughness: 0.85 }, [0.22, 0.2, 0.17]),
+      wall: c.stdMat(0.72, 0.24, 0.16, { roughness: 0.75 }, [0.4, 0.1, 0.06]),
+      col: c.stdMat(0.6, 0.58, 0.55, { roughness: 0.7 }, [0.25, 0.23, 0.2]),
+      beam: c.stdMat(0.2, 0.36, 0.34, { roughness: 0.6 }, [0.07, 0.14, 0.13]),
+      tile: c.stdMat(0.86, 0.4, 0.18, { roughness: 0.5, map: tt }, [0.26, 0.11, 0.04]),
+      tileD: c.stdMat(0.64, 0.27, 0.1, { side: T.DoubleSide, roughness: 0.55 }, [0.2, 0.08, 0.02]),
+      ridge: c.stdMat(0.3, 0.52, 0.44, { roughness: 0.5 }, [0.1, 0.18, 0.14]),
+    };
+    temple(K, m, { hu: 1.3, hv: 1.0 });
+    K.done();
+  };
+
+  // ---------------------------------------------------------------- 花博爭豔館
+  // 原本的中山足球場改成的展覽館：橢圓的看臺外殼上，加蓋一整片白色的拱形大屋頂。
+  SITES.push({ region: 'north', key: 'zhengyan', name: '花博爭豔館', x: -794.66, z: -769.76, angle: -1.515, hu: 9.62, hv: 8.23, skip: [[-792.74, -779.45]] });
+  LM.zhengyan = (c, S) => {
+    const K = Kit(c);
+    const P = poly(S, [-792.7, -779.5, -799.2, -779.1, -800.4, -778.7, -801.3, -778.1, -802, -777.4, -802.5, -776.7, -802.9, -775.9, -803, -774.9, -802.6, -764.2, -802.4, -763.1, -802, -762.2, -801.4, -761.5, -800.9, -760.8, -800, -760.2, -798.8, -759.9, -789.8, -760.4, -788.9, -760.5, -788.1, -760.8, -787.4, -761.2, -786.9, -761.9, -786.5, -762.3, -786.3, -763.2, -786.1, -764, -786.2, -764.9, -786.5, -771.4, -786.8, -775.8, -786.8, -776.6, -787.1, -777.6, -787.6, -778.3, -788.2, -778.9, -789, -779.3, -789.8, -779.6, -790.9, -779.6]);
+    const gw = winTex('n_zyg', { nx: 12, ny: 2, frame: '#c9ced2', glass: ['#425866', '#4a6270', '#3b5260'], gx: 0.08, gy: 0.12, lit: 0.6, seed: 91 });
+    const wall = c.stdMat(1, 1, 1, { roughness: 0.4, metalness: 0.2, map: gw.map, emissiveMap: gw.emis }, LIT);
+    const roof = c.stdMat(0.95, 0.96, 0.97, { roughness: 0.45, side: T.DoubleSide, map: lineTex('n_zyr', 1, 20, '#ffffff', '#d6dade', 2) }, [0.4, 0.42, 0.45]);
+    const steel = c.stdMat(0.85, 0.86, 0.88, { roughness: 0.4, metalness: 0.4 }, [0.2, 0.2, 0.22]);
+    K.loft(wall, P, [[-0.2, 1], [0.9, 1]], { cell: [2, 0.9] });
+    K.loft(steel, P, [[0.9, 1.01], [1.0, 1.01]], { cap: false });
+    // 拱形大屋頂：沿著長軸（x）的一道道筒拱
+    const hu = 7.6, hv = 7.2, rise = 1.4;
+    K.grid(roof, (s2, t) => { const x = L(-hu, hu, s2), z = L(-hv, hv, t); return [x, 1.0 + rise * Math.sin(t * Math.PI) * (0.85 + 0.15 * Math.cos(s2 * Math.PI * 2 - Math.PI)), z]; }, 12, 24, [0, 1, 0], (s2, t) => [t, s2 * 8]);
+    for (let i = 0; i <= 8; i++) { const x = L(-hu, hu, i / 8); for (let j = 0; j < 12; j++) { const t0 = j / 12, t1 = (j + 1) / 12; K.rod(steel, V3(x, 1.0 + rise * Math.sin(t0 * Math.PI) * (0.85 + 0.15 * Math.cos(i / 8 * Math.PI * 2 - Math.PI)) + 0.04, L(-hv, hv, t0)), V3(x, 1.0 + rise * Math.sin(t1 * Math.PI) * (0.85 + 0.15 * Math.cos(i / 8 * Math.PI * 2 - Math.PI)) + 0.04, L(-hv, hv, t1)), 0.05); } }
+    K.done();
+  };
+
+  // ---------------------------------------------------------------- 北投普濟寺
+  // 1905 年的日式佛寺（原「鐵真院」）：檜木構造、黑瓦的入母屋造屋頂，前面加一道唐破風的向拜。
+  SITES.push({ region: 'north', key: 'puji', name: '北投普濟寺', x: -896.05, z: -1503.05, angle: 0, hu: 0.7, hv: 0.7, skip: [[-896.52, -1503.63]] });
+  LM.puji = (c, S) => {
+    const K = Kit(c), W = wafu(c), gh = S.gh || (() => 0);
+    const lo = Math.min(gh(-0.6, -0.6), gh(0.6, -0.6), gh(-0.6, 0.6), gh(0.6, 0.6), 0);
+    K.box(W.stone, 1.4, 0.2 - lo, 1.4, 0, (0.2 + lo) / 2 - 0.05, 0);
+    K.at(0, 0.1, 0, 0);
+    K.box(W.wood, 1.0, 0.36, 1.0, 0, 0.18, 0, { cell: [0.5, 0.36] });
+    irimoya(K, W.m, { hu: 0.52, hv: 0.52, y: 0.36, ov: 0.2, h1: 0.24, h2: 0.3, lift: 0.04 });
+    K.at(0, 0.1, 0.65, 0); irimoya(K, W.m, { hu: 0.26, hv: 0.14, y: 0.3, ov: 0.06, h1: 0.06, h2: 0.12 });
+    for (const sx of [-1, 1]) K.box(W.wood, 0.04, 0.3, 0.04, sx * 0.24, 0.15, 0.1);
+    K.at(0, 0, 0, 0);
+    K.done();
+  };
+  // ---------------------------------------------------------------- 石門水庫大壩
+  // 大漢溪上的土石壩（1964 年完工）：壩頂是一條車道，下游面是長滿草的斜坡；溢洪道那一段是混凝土的閘墩與一道道弧形閘門。
+  SITES.push({ region: 'north', key: 'shimen', far: true, name: '石門水庫大壩', x: -3572.0, z: 2088.0, angle: 0, hu: 12, hv: 2, skip: [] });
+  LM.shimen = (c, S) => {
+    const K = Kit(c), gh = S.gh || (() => 0);
+    const W = [-3560.37, 2084.43, -3567.2, 2087.17, -3569.39, 2087.82, -3571.73, 2088.25, -3574.04, 2088.47, -3577.78, 2088.4, -3579.09, 2088.7, -3580.17, 2089.25, -3581.37, 2090.44, -3582.73, 2091.43, -3583.61, 2091.91];
+    const P = poly(S, W);
+    const grass = c.stdMat(0.42, 0.58, 0.32, { roughness: 0.95 }, [0.05, 0.08, 0.04]);
+    const conc = c.stdMat(0.8, 0.79, 0.76, { roughness: 0.85 }, [0.3, 0.3, 0.28]);
+    const road = c.stdMat(0.3, 0.3, 0.31, { roughness: 0.9 }, [0.05, 0.05, 0.05]);
+    const gate = c.stdMat(0.3, 0.45, 0.6, { roughness: 0.5, metalness: 0.3 }, [0.1, 0.15, 0.2]);
+    // 壩頂高度：比上游的水面高 0.5
+    const wl = Math.max(gh(-2, 5), gh(2, 5), gh(0, 6));
+    const crest = wl + 0.5;
+    // 沿壩軸取樣
+    const pts = [];
+    for (let i = 0; i + 1 < P.length; i++) { const a = P[i], b = P[i + 1], n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 0.5)); for (let k = 0; k < n; k++) pts.push([L(a[0], b[0], k / n), L(a[1], b[1], k / n)]); }
+    pts.push(P[P.length - 1]);
+    const N = pts.length, D = 9, NT = 14;
+    const nrm = (i) => { const a = pts[Math.max(0, i - 1)], b = pts[Math.min(N - 1, i + 1)], dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz) || 1; let nx = dz / l, nz = -dx / l; if (nz > 0) { nx = -nx; nz = -nz; } return [nx, nz]; };   // 指向下游（北邊，z 變小）
+    const inGate = (x) => x > -3577.7 - S.x && x < -3567.4 - S.x;
+    // 下游面：從壩頂往北一路往下，碰到地面就停
+    for (const sect of [0]) {
+      const pos = [];
+      for (let i = 0; i + 1 < N; i++) {
+        const g0 = inGate((pts[i][0] + pts[i + 1][0]) / 2);
+        if ((sect === 1) !== g0) continue;
+        for (let j = 0; j < NT; j++) {
+          const q = (ii, t) => { const n = nrm(ii), d = t * D, x = pts[ii][0] + n[0] * (d + 0.4), z = pts[ii][1] + n[1] * (d + 0.4), y = Math.max(crest - d * (sect ? 0.9 : 0.42), gh(x, z) - 0.05); return [x, y, z]; };
+          const a = q(i, j / NT), b = q(i + 1, j / NT), cc = q(i + 1, (j + 1) / NT), d = q(i, (j + 1) / NT);
+          pos.push(a, b, cc, a, cc, d);
+        }
+      }
+      const out = [];
+      for (let k = 0; k < pos.length; k += 3) tri(K, null, out, pos[k], pos[k + 1], pos[k + 2]);
+      K.tris(sect ? conc : grass, out);
+    }
+    // 上游面（往水裡斜下）與壩頂車道
+    for (let i = 0; i + 1 < N; i++) {
+      const a = pts[i], b = pts[i + 1], ln = Math.hypot(b[0] - a[0], b[1] - a[1]), ry = Math.atan2(b[0] - a[0], b[1] - a[1]) + Math.PI / 2;
+      K.at((a[0] + b[0]) / 2, crest, (a[1] + b[1]) / 2, ry);
+      K.box(road, ln + 0.05, 0.06, 0.6, 0, 0, 0);
+      K.box(conc, ln + 0.05, 0.14, 0.06, 0, 0.07, 0.32); K.box(conc, ln + 0.05, 0.14, 0.06, 0, 0.07, -0.32);
+      K.box(conc, ln + 0.05, 0.04, 1.6, 0, -0.5, 0.95, { rx: -0.55 });
+      K.at(0, 0, 0, 0);
+    }
+    // 溢洪道閘門：閘墩與弧形閘門
+    for (let x = -3577.2; x <= -3567.8; x += 1.35) {
+      const lx = x - S.x; let best = pts[0]; for (const p2 of pts) if (Math.abs(p2[0] - lx) < Math.abs(best[0] - lx)) best = p2;
+      K.box(conc, 0.25, 0.9, 1.0, best[0], crest + 0.35, best[1]);
+      if (x + 1.35 <= -3567.8) K.box(gate, 1.05, 0.55, 0.08, best[0] + 0.67, crest + 0.1, best[1] - 0.3);
+    }
+    K.done();
+  };
+  // ---------------------------------------------------------------- 金山朱銘美術館：太極系列
+  // 朱銘的戶外雕塑園區：草坡上一尊尊方方正正、像刀劈出來的青銅「太極」，最有名的是兩人推手的「太極拱門」。
+  SITES.push({ region: 'north', key: 'juming', name: '朱銘美術館', x: 112.0, z: -2702.0, angle: 0.4, hu: 4.5, hv: 4.5, skip: [] });
+  LM.juming = (c, S) => {
+    const K = Kit(c), gh = S.gh || (() => 0), r = rng(57);
+    const bronze = c.stdMat(0.45, 0.36, 0.28, { roughness: 0.8, metalness: 0.3 }, [0.08, 0.06, 0.04]);
+    const lawn = c.stdMat(0.4, 0.6, 0.3, { roughness: 0.95 }, [0.04, 0.07, 0.03]);
+    // 一尊太極：弓步、雙臂往前推，全是粗獷的方塊；sc 是大小，ry 是朝向
+    const taichi = (x, z, ry, sc) => {
+      const y = gh(x, z) - 0.02, j = () => (r() - 0.5) * 0.25;
+      K.at(x, y, z, ry);
+      const b = (w, h, d, px, py, pz, o) => K.box(bronze, w * sc, h * sc, d * sc, px * sc, py * sc, pz * sc, Object.assign({ rx: j() * 0.6, rz: j() * 0.6 }, o || {}));
+      b(0.28, 0.55, 0.3, -0.22, 0.27, -0.15, { rz: 0.35 });        // 後腿
+      b(0.3, 0.5, 0.32, 0.22, 0.25, 0.15, { rz: -0.15 });          // 前腿（弓步）
+      b(0.6, 0.55, 0.45, 0, 0.75, 0, { rz: 0.1 });                 // 軀幹
+      b(0.25, 0.25, 0.24, 0.05, 1.15, 0.02);                       // 頭
+      b(0.55, 0.2, 0.22, 0.4, 0.9, 0.12, { rz: -0.2 });            // 往前推的手臂
+      b(0.5, 0.2, 0.22, 0.32, 0.78, -0.16, { rz: 0.1 });
+      K.at(0, 0, 0, 0);
+    };
+    K.add(lawn, new T.CircleGeometry(1, 24), 0, gh(0, 0) + 0.02, 0, { rx: -Math.PI / 2, sx: 4.2, sy: 3.4 });
+    taichi(-2.2, -1.2, 0.3, 0.9); taichi(-0.6, -2.0, 1.2, 0.7); taichi(1.6, -1.4, -0.5, 0.8); taichi(2.6, 1.0, 2.5, 0.6); taichi(-2.8, 1.4, -1.8, 0.65);
+    // 太極拱門：兩尊對推、手掌相接成一道拱
+    K.at(0.4, gh(0.4, 0.8), 0.8, 0.2);
+    K.box(bronze, 0.5, 0.9, 0.5, -0.75, 0.45, 0, { rz: -0.12 }); K.box(bronze, 0.55, 0.6, 0.5, -0.65, 1.15, 0, { rz: -0.35 });
+    K.box(bronze, 0.5, 0.9, 0.5, 0.75, 0.45, 0, { rz: 0.12 }); K.box(bronze, 0.55, 0.6, 0.5, 0.65, 1.15, 0, { rz: 0.35 });
+    K.box(bronze, 0.9, 0.35, 0.45, 0, 1.5, 0); K.box(bronze, 0.28, 0.28, 0.3, -0.6, 1.62, 0.02); K.box(bronze, 0.28, 0.28, 0.3, 0.6, 1.62, -0.02);
+    K.at(0, 0, 0, 0);
+    K.done();
+  };
 })();
