@@ -642,4 +642,223 @@
     K.done();
   };
 
+  // ================================================================ 第三批
+  const templeMats = (c, o) => {
+    const tt = tileTex();
+    o = o || {};
+    return {
+      base: c.stdMat(0.74, 0.72, 0.68, { roughness: 0.85 }, [0.22, 0.2, 0.17]),
+      wall: c.stdMat(...(o.wall || [0.74, 0.22, 0.15]), { roughness: 0.72 }, [0.4, 0.1, 0.06]),
+      col: c.stdMat(0.68, 0.13, 0.09, { roughness: 0.6 }, [0.5, 0.12, 0.05]),
+      beam: c.stdMat(...(o.beam || [0.16, 0.4, 0.36]), { roughness: 0.55 }, [0.06, 0.15, 0.13]),
+      tile: c.stdMat(...(o.tile || [0.9, 0.48, 0.16]), { roughness: 0.5, map: tt }, [0.26, 0.12, 0.03]),
+      tileD: c.stdMat(...(o.tileD || [0.62, 0.28, 0.1]), { side: T.DoubleSide, roughness: 0.55 }, [0.18, 0.08, 0.02]),
+      ridge: c.stdMat(...(o.ridge || [0.92, 0.66, 0.24]), { roughness: 0.45 }, [0.35, 0.24, 0.06]),
+    };
+  };
+
+  // ---------------------------------------------------------------- 雲林 西螺大橋
+  // 1953 年通車、全長 1,939 公尺的紅色華倫式鋼桁架橋，31 孔，跨過濁水溪；當年是遠東第一長橋。
+  // 橋面是地圖原本的道路，這裡補上兩側的紅色桁架、頂上的橫撐與底下的橋墩。
+  SITES.push({ region: 'south', key: 's2xiluo', name: '西螺大橋', x: -398.5, z: -10104.5, angle: 0, hu: 12, hv: 96, skip: [], pad: 0.1, far: true, zone: [0, 0, 0, 0] });
+  LM.s2xiluo = (c, S) => {
+    const K = Kit(c), gh = S.gh || (() => 0);
+    const red = c.stdMat(0.82, 0.16, 0.12, { roughness: 0.5, metalness: 0.2 }, [0.3, 0.05, 0.03]);
+    const conc = c.stdMat(0.72, 0.7, 0.66, { roughness: 0.85 }, [0.1, 0.1, 0.09]);
+    // 橋的中心線（南端 → 北端，世界座標），中間有兩個小轉折
+    const W = [[-380.7, -10199.2], [-395.0, -10122.45], [-407.5, -10055.85], [-416.15, -10009.8]].map((q) => [q[0] - S.x, q[1] - S.z]);
+    const seg = [], tot = [0];
+    for (let i = 0; i + 1 < W.length; i++) { const l = Math.hypot(W[i + 1][0] - W[i][0], W[i + 1][1] - W[i][1]); seg.push(l); tot.push(tot[i] + l); }
+    const LEN = tot[tot.length - 1];
+    const at = (s) => { let i = 0; while (i < seg.length - 1 && s > tot[i + 1]) i++; const t = (s - tot[i]) / seg[i], a = W[i], b = W[i + 1], dx = (b[0] - a[0]) / seg[i], dz = (b[1] - a[1]) / seg[i]; return { x: a[0] + (b[0] - a[0]) * t, z: a[1] + (b[1] - a[1]) * t, dx, dz }; };
+    const hA = Math.max(gh(W[0][0], W[0][1]), 0), hB = Math.max(gh(W[3][0], W[3][1]), 0);
+    const deck = (s) => hA + (hB - hA) * s / LEN + 0.32;
+    const P = (s, side, y) => { const q = at(s); return V3(q.x - q.dz * side, deck(s) + y, q.z + q.dx * side); };
+    const N = 31, sp = LEN / N, Ht = 0.95, hw = 0.5;
+    for (let k = 0; k < N; k++) {
+      const s0 = k * sp, s1 = (k + 1) * sp, sm = (s0 + s1) / 2;
+      for (const sd of [-hw, hw]) {
+        // 每孔：上弦（兩端往下收）、下弦、W 形斜桿與直桿
+        const nb = 4, xs = Array.from({ length: nb + 1 }, (_, i) => L(s0, s1, i / nb));
+        const top = () => Ht;
+        for (let i = 0; i < nb; i++) {
+          K.rod(red, P(xs[i], sd, 0), P(xs[i + 1], sd, 0), 0.05);
+          K.rod(red, P(xs[i], sd, top(i)), P(xs[i + 1], sd, top(i + 1)), 0.06);
+          if (i % 2 === 0) K.rod(red, P(xs[i], sd, top(i) * (i ? 1 : 0)), P(xs[i + 1], sd, top(i + 1)), 0.04); else K.rod(red, P(xs[i], sd, top(i)), P(xs[i + 1], sd, 0), 0.04);
+          if (i > 0) K.rod(red, P(xs[i], sd, 0), P(xs[i], sd, top(i)), 0.03);
+        }
+        K.rod(red, P(s0, sd, 0), P(s0, sd, Ht), 0.05);
+      }
+      // 頂上的橫撐與交叉
+      for (const t of [0.25, 0.5, 0.75]) K.rod(red, P(L(s0, s1, t), -hw, Ht), P(L(s0, s1, t), hw, Ht), 0.03);
+      K.rod(red, P(L(s0, s1, 0.25), -hw, Ht), P(L(s0, s1, 0.75), hw, Ht), 0.02); K.rod(red, P(L(s0, s1, 0.25), hw, Ht), P(L(s0, s1, 0.75), -hw, Ht), 0.02);
+      // 橋墩（每孔的接頭底下）
+      const q = at(s0), g0 = gh(q.x, q.z);
+      if (k > 0) { K.at(q.x, 0, q.z, Math.atan2(q.dx, q.dz)); K.box(conc, 1.3, deck(s0) - g0 + 0.3, 0.35, 0, (deck(s0) + g0) / 2 - 0.2, 0); K.at(0, 0, 0, 0); }
+    }
+    K.done();
+  };
+
+  // ---------------------------------------------------------------- 屏東 山川琉璃吊橋
+  // 三地門與瑪家之間跨過隘寮溪的人行吊橋（2015 年，長 262 公尺）：兩端各一對門形的橋塔，主纜垂成弧線，
+  // 吊索間掛滿一串串彩色的琉璃珠，是排灣族的工藝。
+  SITES.push({ region: 'south', key: 's2shanchuan', name: '山川琉璃吊橋', x: 1572.55, z: 2108.7, angle: 0, hu: 4.5, hv: 14, skip: [], pad: 0.1, far: true, zone: [0, 0, 0, 0] });
+  LM.s2shanchuan = (c, S) => {
+    const K = Kit(c), gh = S.gh || (() => 0);
+    const white = c.stdMat(0.92, 0.9, 0.86, { roughness: 0.6 }, [0.2, 0.2, 0.18]);
+    const steel = c.stdMat(0.35, 0.38, 0.42, { roughness: 0.4, metalness: 0.6 }, [0.1, 0.1, 0.12]);
+    const deckM = c.stdMat(0.55, 0.45, 0.35, { roughness: 0.8 }, [0.1, 0.08, 0.06]);
+    const beads = [[0.95, 0.75, 0.2], [0.2, 0.55, 0.85], [0.85, 0.25, 0.25], [0.3, 0.7, 0.4]].map((q) => c.stdMat(q[0], q[1], q[2], { roughness: 0.3, metalness: 0.2 }, [q[0] * 0.5, q[1] * 0.5, q[2] * 0.5]));
+    const A = [1568.6 - S.x, 2121.5 - S.z], B = [1576.5 - S.x, 2095.9 - S.z], LEN = Math.hypot(B[0] - A[0], B[1] - A[1]), dx = (B[0] - A[0]) / LEN, dz = (B[1] - A[1]) / LEN;
+    const yA = gh(A[0], A[1]) + 0.1, yB = gh(B[0], B[1]) + 0.1;
+    const P = (s, side, y) => V3(A[0] + dx * s - dz * side, y, A[1] + dz * s + dx * side);
+    const sag = (s) => L(yA, yB, s / LEN) + 2.6;   // 橋面跟地圖原本畫的步道橋同高
+    const Ht = 2.4, cab = (s) => sag(s) + Ht - 0.1 - (Ht - 0.6) * 4 * (s / LEN) * (1 - s / LEN);
+    // 橋塔
+    for (const [s, y] of [[0, yA], [LEN, yB]]) {
+      const yt = sag(s) + Ht; for (const sd of [-0.55, 0.55]) { const p = P(s, sd, y); K.box(white, 0.22, yt - y + 0.4, 0.22, p.x, (yt + y) / 2 - 0.2, p.z); }
+      const p = P(s, 0, y); K.at(p.x, 0, p.z, Math.atan2(dx, dz)); K.box(white, 1.34, 0.22, 0.26, 0, yt + 0.05, 0); K.box(white, 1.34, 0.12, 0.26, 0, yt - 0.6, 0); K.at(0, 0, 0, 0);
+    }
+    const n = 60;
+    for (let i = 0; i < n; i++) {
+      const s0 = LEN * i / n, s1 = LEN * (i + 1) / n;
+      // 橋面
+      const a = P((s0 + s1) / 2, 0, (sag(s0) + sag(s1)) / 2);
+      K.at(a.x, a.y, a.z, Math.atan2(dx, dz)); K.box(deckM, 0.8, 0.05, s1 - s0 + 0.02, 0, 0, 0, { rx: -Math.atan2(sag(s1) - sag(s0), s1 - s0) }); K.at(0, 0, 0, 0);
+      for (const sd of [-0.45, 0.45]) {
+        K.rod(steel, P(s0, sd * 1.1, cab(s0)), P(s1, sd * 1.1, cab(s1)), 0.035);                 // 主纜
+        K.rod(steel, P(s0, sd, sag(s0) + 0.35), P(s1, sd, sag(s1) + 0.35), 0.015);              // 扶手
+        if (i % 2 === 0 && i > 0) {
+          K.rod(steel, P(s0, sd * 1.1, cab(s0)), P(s0, sd, sag(s0)), 0.008);                     // 吊索
+          for (let k = 1; k < 6; k++) { const t = k / 6, y = L(sag(s0), cab(s0), t); if (y - sag(s0) < 0.4) continue; K.add(beads[(i + k) % 4], new T.SphereGeometry(0.05, 6, 4), P(s0, sd * L(1, 1.1, t), y).x, y, P(s0, sd * L(1, 1.1, t), y).z); }
+        }
+      }
+    }
+    K.done();
+  };
+
+  // ---------------------------------------------------------------- 高雄 中鋼集團總部大樓
+  // 2012 年完工、高 135 公尺：四根方形量體繞著中心排成風車形，外面是深灰色的鋼構格子，
+  // 每隔八層一道錯開的「空中花園」樓層把四根串在一起。
+  SITES.push({ region: 'south', key: 's2csc', name: '中鋼集團總部大樓', x: -2030.78, z: 3262.81, angle: 0, hu: 3.3, hv: 3.3, skip: [[-2032.03, 3265.85]], pad: 0.2, far: true });
+  LM.s2csc = (c, S) => {
+    const K = Kit(c);
+    const W = [-2032.0, 3265.8, -2030.3, 3265.2, -2030.7, 3264.1, -2030.0, 3263.9, -2029.6, 3265.1, -2027.8, 3264.4, -2028.5, 3262.5, -2029.8, 3262.9, -2030.0, 3262.2, -2028.8, 3261.8, -2029.5, 3259.6, -2031.3, 3260.3, -2030.8, 3261.6, -2031.6, 3261.8, -2032.1, 3260.6, -2033.8, 3261.2, -2033.1, 3263.2, -2031.7, 3262.8, -2031.5, 3263.4, -2032.7, 3263.9];
+    const P = toLocalPts(S, W);
+    const gw = winTex('s2_csc', { nx: 4, ny: 4, frame: '#5c636a', glass: ['#3f5a6b', '#4a6678', '#37505f'], gx: 0.14, gy: 0.18, lit: 0.28, seed: 71 });
+    const glass = c.stdMat(1, 1, 1, { roughness: 0.25, metalness: 0.4, map: gw.map, emissiveMap: gw.emis }, LIT);
+    const frame = c.stdMat(0.42, 0.44, 0.46, { roughness: 0.5, metalness: 0.3 }, [0.05, 0.05, 0.06]);
+    const garden = c.stdMat(0.35, 0.55, 0.3, { roughness: 0.9 }, [0.04, 0.06, 0.03]);
+    const H = 13.5, B = [0, 3.4, 6.8, 10.2];
+    for (let k = 0; k < 4; k++) {
+      const y0 = B[k], y1 = k < 3 ? B[k + 1] - 0.3 : H;
+      K.loft(glass, P, [[y0 - (k ? 0 : 0.3), 1, 1], [y1, 1, 1]], { cell: [1.6, 1.6], cap: false });
+      // 外框：每一段上下一圈粗鋼梁
+      K.loft(frame, P, [[y1 - 0.12, 1.03, 1.03], [y1 + 0.02, 1.03, 1.03]]);
+      if (k < 3) { K.loft(frame, P, [[y1, 0.86, 0.86], [y1 + 0.3, 0.86, 0.86]]); K.add(garden, capShape(P.map((q) => [q[0] * 0.86, q[1] * 0.86])), 0, y1 + 0.31, 0); }
+    }
+    // 外露的鋼柱：每個轉角一根
+    for (const q of P) K.box(frame, 0.12, H, 0.12, q[0] * 1.02, H / 2, q[1] * 1.02);
+    K.add(frame, capShape(P), 0, H + 0.02, 0);
+    K.box(frame, 1.2, 0.8, 1.2, 0, H + 0.4, 0);
+    K.done();
+  };
+
+  // ---------------------------------------------------------------- 旗津 彩虹教堂
+  // 旗津海岸公園的裝置藝術：一座只有骨架的白色拱門教堂，門框內側漆成彩虹色，站在沙灘上對著台灣海峽。
+  SITES.push({ region: 'south', key: 's2rainbow', name: '彩虹教堂', x: -2323.72, z: 3292.18, angle: 0.16, hu: 0.9, hv: 1.5, skip: [[-2322.78, 3293.6]], pad: 0.3 });
+  LM.s2rainbow = (c, S) => {
+    const K = Kit(c);
+    const white = c.stdMat(0.97, 0.97, 0.96, { roughness: 0.5 }, [0.3, 0.3, 0.3]);
+    const cols = ['#e53935', '#fb8c00', '#fdd835', '#43a047', '#1e88e5', '#3949ab', '#8e24aa'].map((h) => { const q = new T.Color(h); return c.stdMat(q.r, q.g, q.b, { roughness: 0.5 }, [q.r * 0.4, q.g * 0.4, q.b * 0.4]); });
+    // 尖拱形的門框：白色外框、內側一圈圈彩虹色
+    const arch = (z, w, h) => {
+      const n = 12, pts = [];
+      for (let i = 0; i <= n; i++) { const t = i / n, a = t * Math.PI; pts.push([Math.cos(a) * w / 2, h * 0.62 + Math.sin(a) * h * 0.38 * (1 - 0.25 * Math.abs(Math.cos(a)))]); }
+      const path = [[w / 2, 0], ...pts, [-w / 2, 0]];
+      for (let i = 0; i + 1 < path.length; i++) { const a = path[i], b = path[i + 1]; K.rod(white, V3(a[0], a[1], z), V3(b[0], b[1], z), 0.06); }
+      cols.forEach((m, k) => { const s = 1 - (k + 1) * 0.07; for (let i = 0; i + 1 < path.length; i++) { const a = path[i], b = path[i + 1]; K.rod(m, V3(a[0] * s, a[1] * (a[1] > 0.01 ? (s + 0.02) : 1), z + 0.03), V3(b[0] * s, b[1] * (b[1] > 0.01 ? (s + 0.02) : 1), z + 0.03), 0.025); } });
+    };
+    for (const z of [-1.3, -0.45, 0.4, 1.25]) arch(z, 1.5, 1.3);
+    for (const sx of [-0.75, 0.75]) K.rod(white, V3(sx, 0.82, -1.3), V3(sx, 0.82, 1.25), 0.04);
+    K.rod(white, V3(0, 1.3, -1.3), V3(0, 1.3, 1.25), 0.05);
+    K.box(c.stdMat(0.85, 0.8, 0.7, { roughness: 0.9 }), 1.8, 0.06, 2.9, 0, 0.0, 0);
+    K.done();
+  };
+
+  // ---------------------------------------------------------------- 東港 東隆宮
+  // 東港迎王平安祭典的主廟（溫府千歲），廟前東隆街上一座金光閃閃的「黃金牌樓」：五開間、三層屋簷，全貼金箔。
+  SITES.push({ region: 'south', key: 's2donglong', name: '東港東隆宮', x: -524.94, z: 4831.56, angle: Math.PI, hu: 2.6, hv: 2.3, skip: [[-526.41, 4830.24]], pad: 0.1, zone: [-524.9, 4829, 3, 5] });
+  LM.s2donglong = (c, S) => {
+    const K = Kit(c), gh = S.gh || (() => 0);
+    const m = templeMats(c);
+    temple(K, m, S);
+    // 黃金牌樓：在廟前（模型 +z）的東隆街上
+    const gold = c.stdMat(1.0, 0.78, 0.3, { roughness: 0.35, metalness: 0.3 }, [0.5, 0.34, 0.08]);
+    const goldD = c.stdMat(0.9, 0.64, 0.18, { roughness: 0.3, metalness: 0.7, side: T.DoubleSide }, [0.45, 0.3, 0.06]);
+    const red = c.stdMat(0.78, 0.14, 0.1, { roughness: 0.5 }, [0.3, 0.05, 0.03]);
+    const gz = 10.2, gy = gh(0, gz);
+    K.at(0, gy, gz, 0);
+    const xs = [-1.6, -0.95, -0.35, 0.35, 0.95, 1.6];
+    for (const x of xs) { K.box(gold, 0.16, 1.5, 0.16, x, 0.75, 0); K.box(gold, 0.3, 0.12, 0.3, x, 0.06, 0); }
+    K.box(red, 3.3, 0.22, 0.14, 0, 1.45, 0); K.box(gold, 0.8, 0.3, 0.16, 0, 1.75, 0.01);
+    const roofT = (x, w, y, d) => { K.at(x, gy + y, gz, 0); K.skirt(goldD, { hu: w, hv: d, iu: w * 0.8, iv: 0.02, h: 0.24, lift: 0.1, ns: 3, nt: 6, fascia: gold, fasciaH: 0.03 }); K.box(gold, w * 1.7, 0.05, 0.06, 0, 0.26, 0); for (const sx of [-1, 1]) K.box(gold, 0.04, 0.14, 0.06, sx * w * 0.85, 0.32, 0, { rz: sx * 0.5 }); K.at(0, gy, gz, 0); };
+    roofT(0, 0.55, 2.0, 0.45); roofT(-0.65, 0.42, 1.62, 0.4); roofT(0.65, 0.42, 1.62, 0.4); roofT(-1.3, 0.42, 1.52, 0.38); roofT(1.3, 0.42, 1.52, 0.38);
+    K.at(0, 0, 0, 0);
+    K.done();
+  };
+
+  // ---------------------------------------------------------------- 北門 南鯤鯓代天府
+  // 全臺王爺廟的總廟（五府千歲），坐東南朝西北：寬闊的前埕、三川殿、正殿與後殿，屋頂滿是彩色剪黏。
+  SITES.push({ region: 'south', key: 's2nks', name: '南鯤鯓代天府', x: -3657.68, z: -4267.78, angle: -2.2, hu: 4.2, hv: 4.3, skip: [[-3652.4, -4269.88]], pad: 0.2 });
+  LM.s2nks = (c, S) => {
+    const K = Kit(c);
+    temple(K, templeMats(c, { tile: [0.95, 0.58, 0.18], ridge: [0.2, 0.6, 0.5] }), S);
+    K.done();
+  };
+
+  // ---------------------------------------------------------------- 臺南 延平郡王祠
+  // 祭祀鄭成功的祠廟，1963 年改建成福州式的宮殿：紅牆紅柱、灰瓦燕尾脊，坐東朝西，前面是長長的庭園。
+  SITES.push({ region: 'south', key: 's2yanping', name: '延平郡王祠', x: -2997.2, z: -970.8, angle: -Math.PI / 2 - 0.05, hu: 1.85, hv: 3.15, skip: [[-3000.36, -969.21]], pad: 0.2 });
+  LM.s2yanping = (c, S) => {
+    const K = Kit(c);
+    temple(K, templeMats(c, { tile: [0.5, 0.52, 0.52], tileD: [0.4, 0.42, 0.42], ridge: [0.62, 0.62, 0.6], beam: [0.55, 0.12, 0.08] }), S);
+    K.done();
+  };
+
+  // ---------------------------------------------------------------- 安南 四草大眾廟
+  // 祭祀鎮海元帥陳酉的廟（清代古戰場旁），廟後就是四草綠色隧道的紅樹林水道。
+  SITES.push({ region: 'south', key: 's2sicao', name: '四草大眾廟', x: -3741.44, z: -1326.02, angle: 0.347, hu: 1.65, hv: 2.55, skip: [[-3740.8, -1328.61]], pad: 0.2 });
+  LM.s2sicao = (c, S) => {
+    const K = Kit(c);
+    temple(K, templeMats(c, { tile: [0.92, 0.5, 0.16] }), S);
+    K.done();
+  };
+
+  // ---------------------------------------------------------------- 高雄展覽館
+  // 2014 年啟用、在亞洲新灣區港邊：玻璃帷幕的展覽廳，上面罩著一片像海浪起伏的白色大屋頂，往港口那側挑出成遮陽大雨庇。
+  SITES.push({ region: 'south', key: 's2kec', name: '高雄展覽館', x: -2067.65, z: 3231.0, angle: 0.34, hu: 11, hv: 7, skip: [[-2077.71, 3229.33]], pad: 0.4 });
+  LM.s2kec = (c, S) => {
+    const K = Kit(c), gh = S.gh || (() => 0);
+    const W = [-2077.7, 3229.3, -2077.7, 3231.1, -2077.8, 3232.9, -2077.9, 3234.1, -2077.7, 3234.9, -2077.4, 3235.9, -2076.7, 3237.3, -2075.9, 3238.9, -2075.1, 3239.8, -2074.2, 3240.3, -2055.8, 3233.8, -2055.6, 3232.7, -2055.5, 3231.7, -2055.7, 3230.6, -2056.1, 3229.0, -2056.9, 3227.3, -2057.4, 3226.5, -2058.2, 3225.3, -2059.1, 3224.0, -2060.4, 3222.4, -2061.3, 3221.1, -2077.9, 3226.8, -2077.8, 3227.8];
+    const P = toLocalPts(S, W);
+    const gw = winTex('s2_kec', { nx: 10, ny: 2, frame: '#d9dee1', glass: ['#4a6676', '#557282', '#41606f'], gx: 0.06, gy: 0.1, lit: 0.7, litCols: ['#fff1c9', '#e6f4ff'], seed: 81 });
+    const glass = c.stdMat(1, 1, 1, { roughness: 0.2, metalness: 0.3, map: gw.map, emissiveMap: gw.emis }, LIT);
+    const roof = c.stdMat(0.97, 0.97, 0.96, { roughness: 0.4, map: lineTex('s2_kecr', 24, 6, '#ffffff', '#dfe3e6', 2) }, [0.3, 0.3, 0.32]);
+    const under = c.stdMat(0.86, 0.87, 0.88, { roughness: 0.6, side: T.DoubleSide }, [0.45, 0.42, 0.36]);
+    const steel = c.stdMat(0.9, 0.9, 0.9, { roughness: 0.4, metalness: 0.4 }, [0.2, 0.2, 0.2]);
+    const y0 = gh(0, 0), H = 1.1;
+    K.loft(glass, P, [[y0 - 0.3, 0.97, 0.97], [y0 + H, 0.97, 0.97]], { cell: [2.5, H + 0.3] });
+    // 浪形屋頂：沿長邊方向起伏三道浪，一側往外挑出
+    const hu = 11.2, hv0 = -6.2, hv1 = 8.2;
+    const f = (u, v) => y0 + 1.75 + 0.55 * Math.sin(u * 4.4 + v * 1.6) * (0.6 + 0.4 * v) + 0.35 * v - 0.25 * Math.abs(u) * Math.abs(u);
+    K.grid(roof, (a, b) => { const u = L(-1, 1, b), v = L(0, 1, a); return [u * hu, f(u, v), L(hv0, hv1, v)]; }, 20, 60, [0, 1, 0], (a, b) => [b * 6, a * 3]);
+    K.grid(under, (a, b) => { const u = L(-1, 1, b), v = L(0, 1, a); return [u * hu, f(u, v) - 0.1, L(hv0, hv1, v)]; }, 20, 60, [0, -1, 0]);
+    // 撐起挑簷的細柱（樹枝狀）
+    for (let i = 0; i < 7; i++) { const u = L(-0.8, 0.8, i / 6), x = u * hu, z = 7.0, yt = f(u, (z - hv0) / (hv1 - hv0)) - 0.1, yb = gh(x, z); K.rod(steel, V3(x, yb, z), V3(x, yb + (yt - yb) * 0.55, z), 0.06); for (const d of [-1, 1]) K.rod(steel, V3(x, yb + (yt - yb) * 0.55, z), V3(x + d * 0.8, yt, z + 0.4), 0.035); }
+    // 屋頂與玻璃廳之間的支柱
+    for (let i = 0; i < 10; i++) for (const z of [-5.2, 0, 5.0]) { const u = L(-0.85, 0.85, i / 9), v = (z - hv0) / (hv1 - hv0); K.rod(steel, V3(u * hu, y0 + H, z), V3(u * hu, f(u, v) - 0.1, z), 0.04); }
+    K.done();
+  };
+
 })();
