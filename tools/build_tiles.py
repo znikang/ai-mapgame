@@ -58,7 +58,7 @@ NODE = re.compile(r'<node id="(-?\d+)".*? lat="([-\d.]+)" lon="([-\d.]+)"')
 TAG = re.compile(r'<tag k="([^"]*)" v="([^"]*)"')
 MEM = re.compile(r'<member type="(\w+)" ref="(-?\d+)" role="([^"]*)"')
 BND = re.compile(r'<bounds minlat="([-\d.]+)" minlon="([-\d.]+)" maxlat="([-\d.]+)" maxlon="([-\d.]+)"')
-AREA_KEYS = ('building', 'natural', 'leisure', 'landuse')
+AREA_KEYS = ('building', 'natural', 'leisure', 'landuse', 'aeroway')
 
 def keep_node(t):
     return bool(t.get('name')) and (t.get('railway') in ('station', 'halt') or 'station' in t or
@@ -137,7 +137,7 @@ def elements_from_pbf(path, bbox):
     import osmium
     minlat, minlon, maxlat, maxlon = bbox
     els = []
-    WKEYS = ('highway', 'railway', 'waterway')
+    WKEYS = ('highway', 'railway', 'waterway', 'aeroway')
     class H(osmium.SimpleHandler):
         def node(self, n):
             if n.tags and minlat <= n.location.lat <= maxlat and minlon <= n.location.lon <= maxlon:
@@ -247,7 +247,23 @@ for kind, geo, t in els:
         continue
     pts = [P(a, b) for a, b in geo]
     layer = int(num(t.get('layer'), 0) or 0)
-    if 'highway' in t:
+    if t.get('aeroway') in ('runway', 'taxiway', 'taxilane') and 'highway' not in t:
+        # 機場的跑道與滑行道：當成第 7 級的路面（不種行道樹、不立路燈）。跑道另外放進遠景，拉遠也看得到
+        if t.get('area') == 'yes' or layer < 0 or (len(pts) > 3 and pts[0] == pts[-1] and t['aeroway'] == 'runway'): continue
+        rwy = t['aeroway'] == 'runway'
+        w = (num(t.get('width')) or (60 if rwy else 23 if t['aeroway'] == 'taxiway' else 12)) * S
+        w = min(max(w, 0.8), 8.0)
+        for run in runs_inside(pts):
+            key = (7, 0, q(run[0][0]), q(run[0][1]), q(run[-1][0]), q(run[-1][1]), len(run))
+            if key in dedup: continue
+            dedup.add(key)
+            if rwy: ov['r'].append([0, round(w, 2), r1(simplify(run, 0.15))])
+            for tk, seg in split_tiles(run):
+                ox, oz = tk[0] * TS, tk[1] * TS
+                tiles[tk]['r'].append([7, q(w), 0, [q(v) for p in seg for v in (p[0] - ox, p[1] - oz)]])
+    elif 'aeroway' in t and 'highway' not in t and t.get('aeroway') != 'apron':
+        continue
+    elif 'highway' in t:
         hw = t['highway']
         if hw not in CLS or t.get('tunnel') == 'yes' or layer < 0 or t.get('indoor') == 'yes' or t.get('area') == 'yes': continue
         k, w = CLS[hw]
@@ -298,6 +314,8 @@ for kind, geo, t in els:
         else:
             ty = {'park': 0, 'garden': 0, 'pitch': 3}.get(t.get('leisure'), {'grass': 1, 'forest': 2, 'recreation_ground': 0, 'meadow': 1}.get(
                 t.get('landuse'), {'wood': 2, 'scrub': 2, 'grassland': 1}.get(t.get('natural'), -2)))
+            # 4：停機坪這類鋪面；5：鐵路用地、工地（不然車站周圍會是一大片空白）
+            if ty == -2: ty = 4 if t.get('aeroway') == 'apron' else 5 if t.get('landuse') in ('railway', 'construction', 'brownfield') else -2
             if ty == -2: continue
         big = span(pts) > BIG
         if not big and not inside(c): continue

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
-<title>北北基實景地圖</title>
+<title>北北基桃實景地圖</title>
 <meta name="description" content="台北、新北、基隆的 3D 實景地圖，以開放資料生成">
 <style>
   :root { --panel: rgba(15, 23, 33, 0.84); --btn: #29333f; --text: #e1e8f2; --muted: #bfccdb; }
@@ -88,7 +88,7 @@
 <body>
 <canvas id="view"></canvas>
 <div id="top" class="panel">
-  <span id="title">北北基實景地圖</span>
+  <span id="title">北北基桃實景地圖</span>
   <input id="search" list="places" placeholder="搜尋車站或地名，按 Enter 前往" autocomplete="off">
   <datalist id="places"></datalist>
   <select id="quality" title="畫質"></select>
@@ -106,7 +106,7 @@
   <span id="stat"></span>
 </div>
 <div id="help" class="panel">左鍵拖曳：平移　右鍵拖曳：旋轉與俯仰　滾輪：縮放　WASD：平移　Q/E：旋轉　N：日夜切換</div>
-<div id="credit">v66　地圖資料 © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors　建築 © <a href="https://overturemaps.org" target="_blank" rel="noopener">Overture Maps Foundation</a></div>
+<div id="credit">v67　地圖資料 © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors　建築 © <a href="https://overturemaps.org" target="_blank" rel="noopener">Overture Maps Foundation</a></div>
 <div id="army" class="panel"><span id="armyInfo">紅 0 人 0 屋　藍 0 人 0 屋</span> <button id="dropRed" title="按下後點地圖放紅隊，再按一次取消">放紅隊</button> <button id="dropBlue" title="按下後點地圖放藍隊，再按一次取消">放藍隊</button> <button id="armyClear">清空</button></div>
 <div id="walk" class="panel"><span id="walkInfo">小人</span> <button id="walkGo" title="直接飛到他附近">偷看位置</button> <button id="walkFollow">跟著他</button></div>
 <div id="elec" class="panel">
@@ -207,7 +207,7 @@
 <div id="err"></div>
 <script src="three.global.js"></script>
 <script src="landmarks.js?v=7"></script>
-<script src="map.js?v=66"></script>
+<script src="map.js?v=67"></script>
 <script src="election.js?v=17"></script>
 <script src="disaster.js?v=11"></script>
 <script src="fun.js?v=2"></script>
