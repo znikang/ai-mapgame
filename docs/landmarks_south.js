@@ -357,4 +357,70 @@
     K.done();
   };
 
+  // ---------------------------------------------------------------- 嘉義射日塔
+  // 62 公尺高、像一棵巨大神木的觀景塔：玻璃塔身外面包一圈木色直條百葉，頂樓是往外撐開的觀景臺。
+  SITES.push({ region: 'south', key: 'sheri', name: '射日塔', x: -317.76, z: -6427.51, angle: 0, hu: 1.3, hv: 1.3, skip: [[-318.33, -6426.5]] });
+  LM.sheri = (c, S) => {
+    const K = Kit(c);
+    const glass = c.stdMat(0.3, 0.38, 0.42, { roughness: 0.15, metalness: 0.4 }, [0.6, 0.45, 0.25]);
+    const wood = c.stdMat(0.74, 0.56, 0.36, { roughness: 0.7 }, [0.15, 0.09, 0.04]);
+    const conc = c.stdMat(0.82, 0.8, 0.76, { roughness: 0.75 }, [0.2, 0.2, 0.18]);
+    const H = 5.6;
+    K.cyl(conc, 1.45, 1.5, 0.3, 32, 0, 0.1, 0);
+    K.cyl(glass, 1.0, 1.1, H, 24, 0, H / 2, 0);
+    const n = 28;
+    for (let i = 0; i < n; i++) { const a = i / n * Math.PI * 2, w = 0.5 + 0.5 * Math.sin(i * 1.7); K.box(wood, 0.1, H, 0.12 + w * 0.06, Math.cos(a) * 1.13, H / 2, Math.sin(a) * 1.13, { ry: -a }); }
+    for (const y of [1.4, 2.8, 4.2]) K.cyl(wood, 1.2, 1.2, 0.06, 28, 0, y, 0);
+    K.lathe(conc, [[1.1, 0], [1.35, 0.25], [1.42, 0.3]], 28, 0, H, 0);
+    K.cyl(glass, 1.3, 1.3, 0.5, 28, 0, H + 0.55, 0);
+    K.cyl(conc, 1.45, 1.42, 0.1, 28, 0, H + 0.85, 0);
+    K.cyl(conc, 0.5, 0.6, 0.3, 16, 0, H + 1.0, 0);
+    K.done();
+  };
+
+  // ---------------------------------------------------------------- 旗後燈塔（旗津）
+  // 旗後山頂的白色燈塔：八角形塔身、黑色燈籠，旁邊是一棟巴洛克式山牆的白色平房。
+  SITES.push({ region: 'south', key: 'qihou', name: '旗後燈塔', x: -2410.75, z: 3149.4, angle: -Math.PI / 4, hu: 1.3, hv: 1.0, skip: [[-2410.93, 3148.27], [-2411.56, 3150.07], [-2414.24, 3149.63], [-2412.3, 3150.81], [-2412.73, 3147.52], [-2411.08, 3146.06]], pad: 0.5 });
+  LM.qihou = (c, S) => {
+    const K = Kit(c);
+    const white = c.stdMat(0.97, 0.97, 0.95, { roughness: 0.55 }, [0.35, 0.35, 0.33]);
+    const black = c.stdMat(0.12, 0.13, 0.14, { roughness: 0.4, metalness: 0.4 }, [0.03, 0.03, 0.03]);
+    const lamp = c.stdMat(0.95, 0.92, 0.75, { roughness: 0.1 }, [3.5, 3.2, 2.2]);
+    const roofM = c.stdMat(0.55, 0.55, 0.55, { roughness: 0.6 }, [0.08, 0.08, 0.08]);
+    const OCT = Array.from({ length: 8 }, (_, i) => [Math.cos((i + 0.5) * Math.PI / 4), Math.sin((i + 0.5) * Math.PI / 4)]);
+    K.box(white, 2.3, 0.5, 1.1, -0.1, 0.2, 0);
+    K.box(roofM, 2.35, 0.05, 1.15, -0.1, 0.47, 0);
+    K.tris(white, [-0.5, 0.45, 0.56, 0.3, 0.45, 0.56, -0.1, 0.75, 0.56, -0.5, 0.45, 0.56, -0.1, 0.75, 0.56, 0.3, 0.45, 0.56]);      // 巴洛克山牆
+    for (let i = 0; i < 5; i++) K.box(black, 0.14, 0.24, 0.02, L(-1.0, 0.8, i / 4), 0.22, 0.56);
+    const tx = 0.56, tz = 1.0;
+    K.loft(white, OCT, [[-0.1, 0.38], [1.15, 0.32]], { x: tx, z: tz });
+    K.loft(white, OCT, [[1.15, 0.42], [1.2, 0.42]], { x: tx, z: tz });
+    for (let i = 0; i < 12; i++) { const a = i / 12 * Math.PI * 2; K.cyl(black, 0.007, 0.007, 0.1, 4, tx + Math.cos(a) * 0.4, 1.25, tz + Math.sin(a) * 0.4); }
+    K.cyl(lamp, 0.2, 0.2, 0.25, 12, tx, 1.33, tz);
+    K.lathe(black, [[0.24, 0], [0.2, 0.08], [0.1, 0.15], [0.01, 0.18]], 12, tx, 1.45, tz);
+    K.done();
+  };
+
+  // ---------------------------------------------------------------- 高雄港旅運中心
+  // 港邊白色的郵輪碼頭：層層疊疊的低樓板沿著碼頭排開，東端拔起一座 15 層的塔樓（塔樓位置是推估的）。
+  SITES.push({ region: 'south', key: 'cruise', name: '高雄港旅運中心', x: -2115.5, z: 3196.5, angle: 0, hu: 13.2, hv: 5.5, skip: [[-2128.5, 3193.55]] });
+  LM.cruise = (c, S) => {
+    const K = Kit(c);
+    const W = [-2128.5, 3193.6, -2128.6, 3193.8, -2117.6, 3199.2, -2115.1, 3200.4, -2110.7, 3202.7, -2107.6, 3201.5, -2108.3, 3200.8, -2108.3, 3200.4, -2108, 3200.2, -2107.5, 3200, -2107.2, 3199.9, -2105.7, 3200.7, -2105.6, 3200.8, -2102.5, 3199.3, -2106.3, 3197.2, -2112.8, 3193.4, -2114.5, 3192.7, -2115.3, 3192.4, -2116.3, 3192.6, -2117.1, 3193, -2118.9, 3192.5, -2122.2, 3192, -2123.2, 3192.8, -2124.3, 3192.9, -2125.2, 3192.8, -2126.6, 3192, -2127.5, 3191.5];
+    const P = toLocalPts(S, W);
+    const gw = winTex('s_cru', { nx: 12, ny: 1, frame: '#f4f6f7', glass: ['#3b5566', '#45616f', '#35505e'], gx: 0.12, gy: 0.45, lit: 0.7, litCols: ['#fff1c9', '#d9f2ff'], seed: 41 });
+    const white = c.stdMat(1, 1, 1, { roughness: 0.4, map: gw.map, emissiveMap: gw.emis }, LIT);
+    const slab = c.stdMat(0.96, 0.97, 0.98, { roughness: 0.4 }, [0.4, 0.4, 0.42]);
+    let cx = 0, cz = 0; for (const q of P) { cx += q[0] / P.length; cz += q[1] / P.length; }
+    const ins = (k, dz) => P.map((q) => [cx + (q[0] - cx) * k, cz + (q[1] - cz) * (k * 0.9) + (dz || 0)]);
+    const levels = [[0, 1], [0.55, 0.97], [1.05, 0.9], [1.5, 0.8]];
+    for (const [y, k] of levels) { K.loft(white, ins(k), [[y, 1, 1], [y + 0.42, 1, 1]], { cell: [6, 0.5] }); K.loft(slab, ins(k * 1.02), [[y + 0.42, 1, 1], [y + 0.52, 1, 1]]); K.add(slab, capShape(ins(k * 1.02)), 0, y + 0.52, 0); }
+    // 塔樓：圓角的方塔，每幾層錯開一點
+    const tx = -2109.6 - S.x, tz = 3199.6 - S.z, gt = winTex('s_crt', { nx: 6, ny: 3, frame: '#eef2f4', glass: ['#3b5566', '#45616f'], gx: 0.08, gy: 0.3, lit: 0.6, seed: 42 });
+    const tw = c.stdMat(1, 1, 1, { roughness: 0.3, metalness: 0.1, map: gt.map, emissiveMap: gt.emis }, LIT);
+    for (let i = 0; i < 5; i++) { const y = 1.9 + i * 0.95, o = Math.sin(i * 1.3) * 0.15; K.loft(tw, chamfer(0.3), [[y, 1.4, 1.05], [y + 0.85, 1.4, 1.05]], { x: tx + o, z: tz - o * 0.5, cell: [2.8, 0.85] }); K.loft(slab, chamfer(0.3), [[y + 0.85, 1.48, 1.12], [y + 0.95, 1.48, 1.12]], { x: tx + o, z: tz - o * 0.5 }); }
+    K.add(slab, capShape(chamfer(0.3).map((q) => [tx + Math.sin(4 * 1.3) * 0.15 + q[0] * 1.48, tz - Math.sin(4 * 1.3) * 0.075 + q[1] * 1.12])), 0, 1.9 + 5 * 0.95, 0);
+    K.done();
+  };
+
 })();
