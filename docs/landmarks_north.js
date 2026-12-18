@@ -1444,4 +1444,234 @@
     }
     K.done();
   };
+  // ================================================================ 第四批
+  // ---------------------------------------------------------------- 慈湖陵寢
+  // 前慈湖畔的閩南式四合院：白牆、黑瓦，蔣中正的靈柩暫厝在正廳；大門兩側站著衛兵（定時交接）。
+  SITES.push({ region: 'north', key: 'cihu', name: '慈湖陵寢', x: -3062.17, z: 1763.94, angle: -0.896, hu: 2.61, hv: 1.92, skip: [[-3062.17, 1764.31], [-3064.3, 1759.98], [-3070.28, 1761.78], [-3072.87, 1758.79]] });
+  LM.cihu = (c, S) => {
+    const K = Kit(c), tt = tileTex();
+    const m = {
+      base: c.stdMat(0.7, 0.68, 0.64, { roughness: 0.85 }, [0.22, 0.2, 0.17]),
+      wall: c.stdMat(0.95, 0.94, 0.9, { roughness: 0.7 }, [0.45, 0.44, 0.4]),
+      col: c.stdMat(0.55, 0.2, 0.14, { roughness: 0.7 }, [0.2, 0.06, 0.04]),
+      beam: c.stdMat(0.3, 0.22, 0.16, { roughness: 0.7 }, [0.06, 0.04, 0.03]),
+      tile: c.stdMat(0.28, 0.28, 0.3, { roughness: 0.55, map: tt }, [0.04, 0.04, 0.05]),
+      tileD: c.stdMat(0.22, 0.22, 0.24, { side: T.DoubleSide, roughness: 0.6 }, [0.03, 0.03, 0.04]),
+      ridge: c.stdMat(0.2, 0.2, 0.22, { roughness: 0.5 }, [0.03, 0.03, 0.03]),
+    };
+    const at = (x, z, ry, o) => { K.at(x, 0, z, ry); hall(K, m, o); K.at(0, 0, 0, 0); };
+    K.box(m.base, 5.0, 0.06, 3.6, 0, 0.03, 0);
+    at(0, 1.3, Math.PI, { hu: 2.2, hv: 0.42, H: 0.32, nu: 6, r: 0.025, ov: 0.14, gh: 0.18, swallow: true });          // 前廳（門廳，面湖）
+    at(0, -1.2, Math.PI, { hu: 2.2, hv: 0.55, y0: 0.12, H: 0.38, nu: 6, r: 0.028, ov: 0.18, gh: 0.22, swallow: true });  // 正廳
+    for (const sx of [-1, 1]) at(sx * 1.95, 0.05, Math.PI / 2, { hu: 0.85, hv: 0.32, H: 0.3, nu: 4, r: 0.02, ov: 0.1, gh: 0.14, swallow: true });   // 兩側護龍
+    // 大門外的兩座衛兵亭與衛兵
+    const guard = c.stdMat(0.92, 0.92, 0.9, { roughness: 0.5 }, [0.3, 0.3, 0.3]), navy = c.stdMat(0.15, 0.2, 0.32, { roughness: 0.6 }, [0.03, 0.04, 0.06]);
+    for (const sx of [-1, 1]) { K.box(guard, 0.16, 0.24, 0.16, sx * 0.55, 0.12, 2.05); K.box(navy, 0.05, 0.16, 0.04, sx * 0.35, 0.08, 2.0); K.add(guard, new T.SphereGeometry(0.03, 8, 6), sx * 0.35, 0.18, 2.0); }
+    // 附近的管理室、衛哨營舍：低矮的白牆黑瓦平房（原本資料裡的高度太高）
+    const gh = S.gh || (() => 0);
+    for (const [wx, wz, w, d, a] of [[-3064.71, 1760.99, 1.9, 1.05, 0.67], [-3071.74, 1761.67, 2.6, 1.35, 0.43], [-3074.87, 1759.3, 3.65, 1.8, -0.21]]) {
+      const l = toL(S, wx, wz); K.at(l[0], gh(l[0], l[1]), l[1], a - S.angle);
+      K.box(m.wall, w, 0.3, d, 0, 0.15, 0); K.gable(m.tile, m.wall, { hu: w / 2, hv: d / 2 + 0.05, h: 0.2, y: 0.3, p: 1, over: 0.05, cell: 0.16 });
+      K.at(0, 0, 0, 0);
+    }
+    K.done();
+  };
+
+  // ---------------------------------------------------------------- 慈湖紀念雕塑公園
+  // 從全臺各地移來的兩百多尊蔣中正銅像、石像，站的、坐的、騎馬的，一排排立在草坪上。
+  SITES.push({ region: 'north', key: 'cihustatue', name: '慈湖紀念雕塑公園', x: -3095.56, z: 1751.25, angle: 0.1, hu: 9, hv: 3.5, skip: [] });
+  LM.cihustatue = (c, S) => {
+    const K = Kit(c), gh = S.gh || (() => 0), r = rng(191);
+    const mats = [c.stdMat(0.35, 0.3, 0.22, { roughness: 0.5, metalness: 0.5 }, [0.05, 0.04, 0.03]), c.stdMat(0.85, 0.84, 0.8, { roughness: 0.7 }, [0.2, 0.2, 0.18]), c.stdMat(0.55, 0.45, 0.3, { roughness: 0.5, metalness: 0.4 }, [0.06, 0.05, 0.03])];
+    const ped = c.stdMat(0.6, 0.58, 0.55, { roughness: 0.9 }, [0.12, 0.12, 0.11]);
+    for (let row = 0; row < 4; row++) for (let i = 0; i < 14; i++) {
+      const x = -7.5 + i * 1.15 + (r() - 0.5) * 0.3, z = -2.4 + row * 1.6 + (r() - 0.5) * 0.3, y = gh(x, z), sc = 0.6 + r() * 0.8, mm = mats[(r() * 3) | 0];
+      K.at(x, y, z, Math.PI + (r() - 0.5) * 0.3);
+      K.box(ped, 0.18 * sc + 0.05, 0.12 * sc, 0.18 * sc + 0.05, 0, 0.06 * sc, 0);
+      if (r() < 0.25) {   // 坐像
+        K.box(mm, 0.14 * sc, 0.12 * sc, 0.16 * sc, 0, 0.18 * sc, 0); K.box(mm, 0.12 * sc, 0.16 * sc, 0.08 * sc, 0, 0.32 * sc, -0.04 * sc);
+        K.add(mm, new T.SphereGeometry(0.035 * sc, 8, 6), 0, 0.44 * sc, -0.03 * sc);
+      } else {             // 立像：長袍、一手叉腰或舉手
+        K.cyl(mm, 0.045 * sc, 0.06 * sc, 0.34 * sc, 8, 0, 0.29 * sc, 0);
+        K.add(mm, new T.SphereGeometry(0.035 * sc, 8, 6), 0, 0.5 * sc, 0);
+        if (r() < 0.4) K.box(mm, 0.025 * sc, 0.14 * sc, 0.025 * sc, 0.06 * sc, 0.5 * sc, 0, { rz: -0.3 });
+      }
+      K.at(0, 0, 0, 0);
+    }
+    K.done();
+  };
+
+  // ---------------------------------------------------------------- 大溪和平老街
+  // 和平路兩旁的老街屋：一樓是騎樓（亭仔腳），二樓立面頂著華麗的巴洛克山牆，浮雕著店號、花草與家徽。
+  SITES.push({ region: 'north', key: 'daxistreet', name: '大溪老街', x: -3153.4, z: 1266.5, angle: 0, hu: 18, hv: 10, skip: [] });
+  // 一整排沿街的街屋立面：ROAD 是街道中心線（世界座標），兩側各排一列；o.off 是立面離中心線的距離
+  const shophouses = (K, c, S, ROADW, o) => {
+    const gh = S.gh || (() => 0), r = rng(o.seed || 201);
+    const trim = c.stdMat(0.95, 0.93, 0.88, { roughness: 0.6 }, [0.35, 0.34, 0.3]);
+    const dark = c.stdMat(0.18, 0.15, 0.13, { roughness: 0.7 }, [0.6, 0.45, 0.25]);
+    const red = c.stdMat(0.62, 0.25, 0.18, { roughness: 0.8 }, [0.2, 0.07, 0.04]);
+    const walls = o.cols.map((cc, i) => { const ww = winTex(o.key + i, { nx: 2, ny: o.floors || 1, frame: cc, glass: ['#3a2e26', '#45372c'], gx: 0.55, gy: 0.4, lit: 0.6, sill: '#f4efe4', seed: (o.seed || 201) + i }); return c.stdMat(1, 1, 1, { roughness: 0.75, map: ww.map, emissiveMap: ww.emis }, LIT); });
+    const ROAD = poly(S, ROADW);
+    const W = o.W || 0.48, off = o.off, D = o.D || 0.6, H0 = o.h || 0.62;
+    for (let i = 0; i + 1 < ROAD.length; i++) {
+      const a = ROAD[i], b = ROAD[i + 1], l = Math.hypot(b[0] - a[0], b[1] - a[1]), dx = (b[0] - a[0]) / l, dz = (b[1] - a[1]) / l, n = Math.floor(l / W);
+      for (let k = 0; k < n; k++) for (const sd of [-1, 1]) {
+        if (r() < (o.gap == null ? 0.12 : o.gap)) continue;
+        const t = (k + 0.5) * W, x = a[0] + dx * t + sd * dz * (off + D / 2), z = a[1] + dz * t - sd * dx * (off + D / 2), y = gh(x, z);
+        if ((o.avoid || []).some((q) => { const l2 = toL(S, q[0], q[1]); return Math.hypot(x - l2[0], z - l2[1]) < q[2]; })) continue;
+        K.at(x, y, z, Math.atan2(dx, dz) + Math.PI / 2 + (sd > 0 ? Math.PI : 0));
+        // +z 朝街道：一樓騎樓、樓上立面、頂上的巴洛克山牆
+        const h = H0 + r() * 0.08, wm = walls[(r() * walls.length) | 0];
+        K.box(dark, W - 0.04, 0.26, D - 0.25, 0, 0.13, -0.1);
+        for (const px of [-1, 1]) K.box(trim, 0.05, 0.28, 0.05, px * (W / 2 - 0.03), 0.14, D / 2 - 0.04);
+        K.box(wm, W - 0.01, h - 0.28, D, 0, 0.28 + (h - 0.28) / 2, 0, { cell: [W, h - 0.28] });
+        K.box(trim, W, 0.03, D + 0.04, 0, 0.29, 0);
+        const ph = o.plain ? 0.05 : 0.14 + r() * 0.1;
+        K.box(wm, W * 0.9, ph, 0.05, 0, h + ph / 2, D / 2 - 0.02, { cell: [W, h - 0.28] });                       // 山牆
+        if (!o.plain) K.add(trim, new T.CylinderGeometry(W * 0.22, W * 0.22, 0.05, 12, 1, false, 0, Math.PI), 0, h + ph, D / 2 - 0.02, { rz: Math.PI / 2, rx: Math.PI / 2, sx: 0.6 });
+        for (const px of [-1, 1]) K.box(trim, 0.04, ph + 0.06, 0.06, px * W * 0.43, h + ph / 2 + 0.02, D / 2 - 0.02);
+        K.box(red, W * 0.98, 0.05, D - 0.1, 0, h + 0.02, -0.03);
+        K.at(0, 0, 0, 0);
+      }
+    }
+  };
+  LM.daxistreet = (c, S) => {
+    const K = Kit(c);
+    shophouses(K, c, S, [-3135.98, 1275.76, -3137.78, 1276.41, -3141.1, 1275.4, -3146.46, 1273.62, -3147.64, 1272.79, -3153.72, 1269.18, -3161.3, 1264.21, -3164.32, 1262.11, -3165.64, 1261.29, -3168.18, 1258.91, -3170.87, 1257.12],
+      { off: 0.95, key: 'n_dx', seed: 201, cols: ['#e9dcc4', '#d9c8a8', '#e6d2b8', '#cfc3ad', '#e8e0d0', '#d8b89a'] });
+    K.done();
+  };
+
+  // ---------------------------------------------------------------- 大稻埕迪化街
+  // 百年南北貨老街：紅磚與洗石子的三層街屋，一間挨一間，頂上是巴洛克、閩南、仿洋式的各色山牆。
+  SITES.push({ region: 'north', key: 'dihua', name: '迪化街', x: -908.5, z: -630.0, angle: 0, hu: 3, hv: 36, skip: [] });
+  LM.dihua = (c, S) => {
+    const K = Kit(c);
+    shophouses(K, c, S, [-905.41, -594.51, -906.06, -595.4, -906.27, -596.52, -906.51, -598.91, -906.67, -601.41, -906.96, -603.53, -907.24, -608.53, -907.73, -613.36, -908.04, -615.31, -909.55, -628.43, -909.64, -629.22, -909.73, -629.96, -909.91, -631.57, -911.12, -643.63, -911.54, -644.26, -912.73, -652.14, -913.74, -658.37, -914.84, -668.79],
+      { off: 0.55, D: 0.55, W: 0.42, h: 0.9, floors: 2, gap: 0.25, key: 'n_dh', seed: 231, avoid: [[-905.86, -614.75, 1.3]], cols: ['#a9503a', '#b8644a', '#d8cdb8', '#c9b89a', '#9c4634', '#e2d6c0'] });
+    K.done();
+  };
+
+  // ---------------------------------------------------------------- 臺灣師範大學禮堂
+  // 1929 年的臺北高等學校講堂：紅磚牆、白色飾帶，正面是尖頂的山牆與拱窗，面向和平東路的校門。
+  SITES.push({ region: 'north', key: 'ntnuhall', name: '師大禮堂', x: -738.75, z: -290.83, angle: -0.083, hu: 1.56, hv: 1.2, skip: [[-737.65, -291.92]] });
+  LM.ntnuhall = (c, S) => {
+    const K = Kit(c), b = brickMats(c);
+    const H = 0.95;
+    K.box(b.white, 3.1, 0.12, 2.36, 0, 0.06, 0);
+    K.box(b.brick, 2.9, H, 2.2, 0, H / 2 + 0.1, 0, { cell: [0.6, H / 2] });
+    K.box(b.white, 2.96, 0.06, 2.26, 0, H + 0.13, 0);
+    K.gable(b.roof, b.red, { hu: 1.45, hv: 1.12, h: 0.55, y: H + 0.16, p: 1, over: 0.06, cell: 0.2 });
+    K.at(0, 0, 0, Math.PI / 2); K.at(0, 0, 0, 0);
+    // 正面（北）：高起的山牆、拱門與兩側小塔
+    const fz = -1.16;
+    K.box(b.brick, 1.2, H + 0.5, 0.2, 0, (H + 0.5) / 2 + 0.1, fz, { cell: [0.6, H / 2] });
+    K.tris(b.brick, [-0.6, H + 0.6, fz - 0.1, 0.6, H + 0.6, fz - 0.1, 0, H + 0.95, fz - 0.1, -0.6, H + 0.6, fz - 0.1, 0, H + 0.95, fz - 0.1, 0.6, H + 0.6, fz - 0.1]);
+    K.box(b.white, 1.26, 0.05, 0.24, 0, H + 0.6, fz);
+    K.box(b.dark, 0.42, 0.55, 0.03, 0, 0.42, fz - 0.11);
+    K.cyl(b.dark, 0.21, 0.21, 0.03, 14, 0, 0.7, fz - 0.11, { rx: Math.PI / 2, thL: Math.PI, th0: -Math.PI / 2 });
+    K.cyl(b.white, 0.12, 0.12, 0.04, 16, 0, H + 0.3, fz - 0.11, { rx: Math.PI / 2 });
+    for (const sx of [-1, 1]) { K.box(b.brick, 0.16, H + 0.75, 0.24, sx * 0.68, (H + 0.75) / 2 + 0.1, fz); K.loft(b.roof, SQ, [[H + 0.85, 0.1], [H + 1.1, 0.01]], { x: sx * 0.68, z: fz }); }
+    K.done();
+  };
+
+  // ---------------------------------------------------------------- 台北故事館（圓山別莊）
+  // 1914 年茶商陳朝駿的別墅：英國都鐸式的半木構造，白牆上露出深色木架，陡斜的紅瓦屋頂與一座小塔樓。
+  SITES.push({ region: 'north', key: 'storyhouse', name: '台北故事館', x: -760.58, z: -808.69, angle: 0.405, hu: 0.75, hv: 0.75, skip: [[-761.1, -808.39]] });
+  LM.storyhouse = (c, S) => {
+    const K = Kit(c);
+    const half = c.stdMat(1, 1, 1, { roughness: 0.7, map: lineTex('n_tudor', 6, 3, '#f2ece0', '#5a3e2a', 6) }, [0.4, 0.38, 0.33]);
+    const stone = c.stdMat(0.62, 0.58, 0.52, { roughness: 0.9 }, [0.15, 0.14, 0.12]);
+    const roof = c.stdMat(0.62, 0.3, 0.22, { roughness: 0.6, map: tileTex() }, [0.12, 0.05, 0.03]);
+    K.box(stone, 1.4, 0.32, 1.3, 0, 0.16, 0);                                                       // 一樓是石砌
+    K.box(half, 1.36, 0.34, 1.26, 0, 0.49, 0, { cell: [0.7, 0.34] });                                // 二樓半木構造
+    K.gable(roof, half, { hu: 0.72, hv: 0.66, h: 0.5, y: 0.66, p: 1, over: 0.08, cell: 0.16 });
+    K.at(0.3, 0, 0.35, Math.PI / 2); K.gable(roof, half, { hu: 0.35, hv: 0.3, h: 0.35, y: 0.66, p: 1, over: 0.06, cell: 0.16 }); K.at(0, 0, 0, 0);
+    K.box(half, 0.36, 0.5, 0.36, -0.5, 0.91, -0.45, { cell: [0.36, 0.25] });                         // 小塔樓
+    K.loft(roof, SQ, [[1.16, 0.24], [1.5, 0.01]], { x: -0.5, z: -0.45 });
+    K.done();
+  };
+
+  // ---------------------------------------------------------------- 紀州庵
+  // 日治時期紀州出身的平松家開的料理屋，現存的離屋是一棟木造日式建築，四周是老榕樹與草坪的文學森林。
+  SITES.push({ region: 'north', key: 'kishuan', name: '紀州庵', x: -800.85, z: -238.12, angle: 0.06, hu: 0.95, hv: 0.6, skip: [[-801.73, -238.72]] });
+  LM.kishuan = (c, S) => {
+    const K = Kit(c), W = wafu(c);
+    wahouse(K, W, { hu: 0.9, hv: 0.52, y0: 0.12, H: 0.3, ov: 0.14, rh: 0.32 });
+    K.done();
+  };
+
+  // ---------------------------------------------------------------- 臺北府城隍廟
+  // 武昌街上的小廟，夾在大樓之間：一進的閩南式殿宇，燕尾脊、紅牆，香客終年不斷。
+  SITES.push({ region: 'north', key: 'tpchg', name: '臺北府城隍廟', x: -883.0, z: -494.33, angle: 0, hu: 0.5, hv: 0.45, skip: [[-882.61, -493.89]] });
+  LM.tpchg = (c, S) => {
+    const K = Kit(c), tt = tileTex();
+    const m = {
+      base: c.stdMat(0.7, 0.68, 0.64, { roughness: 0.85 }, [0.22, 0.2, 0.17]),
+      wall: c.stdMat(0.72, 0.22, 0.15, { roughness: 0.75 }, [0.4, 0.1, 0.06]),
+      col: c.stdMat(0.62, 0.12, 0.08, { roughness: 0.65 }, [0.5, 0.12, 0.05]),
+      beam: c.stdMat(0.2, 0.36, 0.34, { roughness: 0.6 }, [0.07, 0.14, 0.13]),
+      tile: c.stdMat(0.86, 0.38, 0.16, { roughness: 0.5, map: tt }, [0.24, 0.1, 0.03]),
+      tileD: c.stdMat(0.64, 0.27, 0.1, { side: T.DoubleSide, roughness: 0.55 }, [0.2, 0.08, 0.02]),
+      ridge: c.stdMat(0.86, 0.36, 0.16, { roughness: 0.5 }, [0.3, 0.1, 0.04]),
+    };
+    K.at(0, 0, 0, Math.PI); hall(K, m, { hu: 0.42, hv: 0.38, y0: 0.06, H: 0.38, nu: 3, r: 0.022, ov: 0.12, gh: 0.18, swallow: true, dbl: true, H2: 0.1 }); K.at(0, 0, 0, 0);
+    K.done();
+  };
+  // ---------------------------------------------------------------- 基隆和平島公園
+  // 和平島北岸的海蝕平臺：一塊塊被海浪切成格子狀的「豆腐岩」、頭大身細的蕈狀岩，還有一座引海水的天然泳池。
+  SITES.push({ region: 'north', key: 'hepingdao', name: '和平島公園', x: 1665.0, z: -1803.0, angle: 0, hu: 18, hv: 9, skip: [] });
+  LM.hepingdao = (c, S) => {
+    const K = Kit(c), gh = S.gh || (() => 0), r = rng(221);
+    const rock = c.stdMat(0.72, 0.64, 0.5, { roughness: 0.95, map: lineTex('n_tofu', 3, 3, '#c2ae8a', '#6e604c', 6) }, [0.12, 0.1, 0.08]);
+    const rock2 = c.stdMat(0.6, 0.52, 0.42, { roughness: 0.95 }, [0.1, 0.08, 0.06]);
+    const pool = c.stdMat(0.25, 0.65, 0.75, { roughness: 0.1, metalness: 0.2 }, [0.03, 0.1, 0.12]);
+    const white = c.stdMat(0.92, 0.92, 0.9, { roughness: 0.7 }, [0.3, 0.3, 0.3]);
+    let n = 0;
+    for (let i = 0; i < 600 && n < 140; i++) {
+      const x = (r() - 0.5) * 36, z = (r() - 0.5) * 16, y0 = gh(x, z);
+      if (y0 < -0.08) continue;
+      const y = Math.max(y0, 0);                  // 只放在陸地（平臺）上
+      n++;
+      if (r() < 0.65) { const w = 0.5 + r() * 0.9, d = 0.5 + r() * 0.9, h = 0.08 + r() * 0.15; K.box(rock, w, h, d, x, y + h / 2 - 0.03, z, { ry: r() * 0.5, cell: [0.4, 0.4] }); }        // 豆腐岩
+      else { const sc = 0.6 + r() * 0.7; K.cyl(rock2, 0.05 * sc, 0.1 * sc, 0.2 * sc, 7, x, y + 0.1 * sc, z); K.add(rock2, new T.SphereGeometry(0.16 * sc, 8, 6), x, y + 0.24 * sc, z, { sy: 0.65 }); }   // 蕈狀岩
+    }
+    // 海水泳池
+    const px = -8, pz = -3, py = gh(px, pz) + 0.02;
+    K.box(white, 3.3, 0.1, 1.9, px, py + 0.02, pz);
+    K.box(pool, 3.0, 0.02, 1.6, px, py + 0.08, pz);
+    K.done();
+  };
+  // ---------------------------------------------------------------- 剝皮寮歷史街區
+  // 龍山寺旁康定路 173 巷的清代老街：兩排紅磚的街屋，一樓是拱形的騎樓，保存了艋舺早年的街景。
+  SITES.push({ region: 'north', key: 'bopiliao', name: '剝皮寮歷史街區', x: -987.4, z: -406.6, angle: 0, hu: 7, hv: 2, skip: [[-990.75, -408.22]] });
+  LM.bopiliao = (c, S) => {
+    const K = Kit(c);
+    shophouses(K, c, S, [-993.47, -408.54, -992.94, -408.55, -992.74, -408.55, -990.61, -408.35, -987.57, -407.36, -986.9, -407.14, -983.36, -405.86, -982.25, -405.4, -981.69, -404.98, -981.29, -404.48],
+      { off: 0.35, D: 1.0, W: 0.42, h: 0.62, gap: 0.05, plain: true, key: 'n_bpl', seed: 241, cols: ['#a14a34', '#9a4430', '#b0563d', '#8e3e2c'] });
+    K.done();
+  };
+
+  // ---------------------------------------------------------------- 永安漁港觀海橋（彩虹橋）
+  // 桃園新屋永安漁港口的白色人行拱橋：橋面整個彎成一道彩虹般的高拱，走上去可以看海和漁港。
+  SITES.push({ region: 'north', key: 'yonganbr', name: '永安漁港彩虹橋', x: -5904.51, z: 124.21, angle: 0, hu: 1, hv: 7, skip: [] });
+  LM.yonganbr = (c, S) => {
+    const K = Kit(c), gh = S.gh || (() => 0);
+    const white = c.stdMat(0.96, 0.96, 0.97, { roughness: 0.45 }, [0.7, 0.7, 0.75]);
+    const deck = c.stdMat(0.7, 0.45, 0.35, { roughness: 0.8 }, [0.2, 0.1, 0.06]);
+    const A = toL(S, -5906.3, 130.35), B = toL(S, -5902.72, 118.07), len = Math.hypot(B[0] - A[0], B[1] - A[1]), ry = Math.atan2(B[0] - A[0], B[1] - A[1]);
+    const ya = Math.max(gh(A[0], A[1]), 0), yb = Math.max(gh(B[0], B[1]), 0), rise = 1.6, N = 28;
+    K.at((A[0] + B[0]) / 2, 0, (A[1] + B[1]) / 2, ry);
+    const yf = (t) => L(ya, yb, t) + rise * Math.sin(t * Math.PI);
+    for (let i = 0; i < N; i++) {
+      const t0 = i / N, t1 = (i + 1) / N, z0 = L(-len / 2, len / 2, t0), z1 = L(-len / 2, len / 2, t1), y0 = yf(t0), y1 = yf(t1), l = Math.hypot(z1 - z0, y1 - y0), rx = -Math.atan2(y1 - y0, z1 - z0);
+      K.box(deck, 0.42, 0.04, l + 0.01, 0, (y0 + y1) / 2, (z0 + z1) / 2, { rx });
+      K.box(white, 0.5, 0.12, l + 0.01, 0, (y0 + y1) / 2 - 0.08, (z0 + z1) / 2, { rx });
+      for (const sx of [-1, 1]) K.box(white, 0.03, 0.14, l + 0.01, sx * 0.23, (y0 + y1) / 2 + 0.08, (z0 + z1) / 2, { rx });
+    }
+    // 兩端的橋墩
+    for (const t of [0.12, 0.88]) K.box(white, 0.3, yf(t) + 0.3, 0.3, 0, (yf(t) - 0.3) / 2, L(-len / 2, len / 2, t));
+    K.at(0, 0, 0, 0);
+    K.done();
+  };
 })();
