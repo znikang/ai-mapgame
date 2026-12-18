@@ -42,6 +42,7 @@ docs/            網頁（GitHub Pages 的根目錄）
   map.js         檢視器
   election.js    選舉模式（獨立的小遊戲，按上方「選舉模式」才啟用）
   disaster.js    災害示警圖層（按上方「災害示警」：讀 Cloudflare Worker 整理好的國家災害防救科技中心示警）
+  fun.js         娛樂地圖（按上方「娛樂地圖」：文化部藝文活動依場地標在地圖上）
   three.global.js  three.js r187（MIT），打包成單一檔案以便從本機直接開啟
   north/         地圖資料：index.js、overview.js、t/<x>_<z>.js（3,683 個一公里見方的區塊）
 tools/

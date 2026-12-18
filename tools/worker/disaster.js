@@ -10,6 +10,7 @@
 //   GET /syn       綜觀氣象站（天氣現象、能見度…，每 10 分鐘）
 //   GET /radar     雷達整合回波，只切地圖範圍（每 10 分鐘）
 //   GET /aqi       環境部空氣品質 AQI（每小時；需要 Secret MOENV_KEY）
+//   GET /events    文化部藝文活動，依場地分組（每半小時）
 // 只有內容變了才寫 KV（免費方案每天寫入 1,000 次）。
 const FEED = 'https://alerts.ncdr.nat.gov.tw/JSONAtomFeeds.ashx';
 const UA = { 'User-Agent': 'tt-map/1.0 (github.com/znikang/ai-mapgame)' };
@@ -227,6 +228,35 @@ async function updateAqi(env) {
   return 'aqi stations ' + out.length;
 }
 
+// 藝文活動（文化部 iCulture，每天更新）：只留北北基、地圖範圍內、還沒結束且 30 天內有場次的，依場地分組
+const CAT = { 1: '音樂', 2: '戲劇', 3: '舞蹈', 4: '親子', 5: '獨立音樂', 6: '展覽', 7: '講座', 8: '電影', 11: '綜藝', 13: '競賽', 14: '徵選', 15: '其他', 17: '演唱會', 19: '研習' };
+async function updateEvents(env) {
+  const r = await fetch('https://cloud.culture.tw/frontsite/trans/SearchShowAction.do?method=doFindTypeJ&category=all', { headers: UA });
+  if (!r.ok) return 'events ' + r.status;
+  const j = JSON.parse(await r.text());
+  const now = Date.now(), horizon = now + 30 * 864e5;
+  const tp = (s) => Date.parse(String(s || '').replace(/\//g, '-').replace(' ', 'T') + '+08:00');
+  const venues = new Map(), events = [];
+  for (const e of j) {
+    let ei = -1;
+    for (const s of e.showInfo || []) {
+      const lat = +s.latitude, lon = +s.longitude;
+      if (!REGION.test(s.location || '') || !inBox(lat, lon)) continue;
+      const st = tp(s.time), en = tp(s.endTime) || st;
+      if (!isFinite(st) || en < now || st > horizon) continue;
+      if (ei < 0) { ei = events.length; events.push([e.title, CAT[e.category] || '其他', String(e.price || s.price || '').slice(0, 80), e.webSales || e.sourceWebPromote || '', s.onSales === 'Y' ? 1 : 0, e.showUnit || e.masterUnit && e.masterUnit[0] || '']); }
+      const key = (s.locationName || s.location) + '|' + lat.toFixed(4) + ',' + lon.toFixed(4);
+      let v = venues.get(key);
+      if (!v) venues.set(key, v = [s.locationName || '', s.location || '', r5(lat), r5(lon), []]);
+      if (v[4].length < 80) v[4].push([ei, Math.round(st / 6e4), Math.round(en / 6e4)]);
+    }
+  }
+  const val = JSON.stringify({ updated: new Date(now).toISOString(), total: j.length, fields: { venue: ['name', 'addr', 'lat', 'lon', 'shows[[event, startMin, endMin]]'], event: ['title', 'cat', 'price', 'url', 'onSales', 'unit'] }, events, venues: [...venues.values()] });
+  const old = await env.KV.get('events');
+  if (old !== val) await env.KV.put('events', val);
+  return 'events ' + events.length + ' venues ' + venues.size + ' bytes ' + val.length;
+}
+
 const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET', 'content-type': 'application/json; charset=utf-8' };
 export default {
   async fetch(req, env) {
@@ -240,11 +270,11 @@ export default {
       const body = JSON.stringify({ source: '國家災害防救科技中心 災害示警公開資料平台', feedUpdated: s.feedUpdated, total: Object.keys(s.items).length, items: list });
       return new Response(body, { headers: { ...CORS, 'cache-control': 'public, max-age=30' } });
     }
-    if (url.pathname === '/districts' || url.pathname === '/rain' || url.pathname === '/wx' || url.pathname === '/syn' || url.pathname === '/radar' || url.pathname === '/aqi') {
+    if (url.pathname === '/districts' || url.pathname === '/rain' || url.pathname === '/wx' || url.pathname === '/syn' || url.pathname === '/radar' || url.pathname === '/aqi' || url.pathname === '/events') {
       const v = await env.KV.get(url.pathname.slice(1), { cacheTtl: url.pathname === '/districts' ? 3600 : 60 });
       return new Response(v || 'null', { headers: { ...CORS, 'cache-control': 'public, max-age=' + (url.pathname === '/districts' ? 86400 : 60) } });
     }
-    return new Response(JSON.stringify({ ok: true, paths: ['/alerts', '/districts', '/rain', '/wx', '/syn', '/radar', '/aqi'] }), { headers: CORS });
+    return new Response(JSON.stringify({ ok: true, paths: ['/alerts', '/districts', '/rain', '/wx', '/syn', '/radar', '/aqi', '/events'] }), { headers: CORS });
   },
   async scheduled(ev, env, ctx) {
     const log = [];
@@ -253,6 +283,7 @@ export default {
     if (m % 10 === 3) { try { log.push(await updateRain(env)); } catch (e) { log.push('rain error ' + String(e).slice(0, 120)); } }
     if (m % 10 === 6) { try { log.push(await updateWx(env)); } catch (e) { log.push('wx error ' + String(e).slice(0, 120)); } try { log.push(await updateSyn(env)); } catch (e) { log.push('syn error ' + String(e).slice(0, 120)); } }
     if (m % 10 === 7) { try { log.push(await updateAqi(env)); } catch (e) { log.push('aqi error ' + String(e).slice(0, 120)); } }
+    if (m === 12 || m === 42) { try { log.push(await updateEvents(env)); } catch (e) { log.push('events error ' + String(e).slice(0, 120)); } }
     if (m % 10 === 8) { try { log.push(await updateRadar(env)); } catch (e) { log.push('radar error ' + String(e).slice(0, 120)); } }
     console.log(log.join(' | '));
   },
