@@ -579,4 +579,20 @@
     K.done();
   };
 
+  // ---------------------------------------------------------------- 小琉球花瓶岩
+  // 海邊一塊下窄上寬的珊瑚礁岩（約 9 公尺），頂上長滿植物，像一個插了花的花瓶。
+  SITES.push({ region: 'south', key: 'vaserock', name: '花瓶岩', x: -1223.01, z: 6018.99, angle: 0.4, hu: 0.6, hv: 0.6, skip: [] });
+  LM.vaserock = (c, S) => {
+    const K = Kit(c);
+    const rock = c.stdMat(0.6, 0.55, 0.46, { roughness: 0.95, flatShading: true }, [0.08, 0.07, 0.06]);
+    const leaf = c.stdMat(0.24, 0.48, 0.22, { roughness: 0.8, flatShading: true }, [0.03, 0.07, 0.03]);
+    const g = new T.LatheGeometry([[0.01, -0.6], [0.32, -0.55], [0.26, -0.1], [0.2, 0.25], [0.24, 0.5], [0.42, 0.75], [0.55, 0.88], [0.5, 0.95], [0.01, 0.97]].map((p) => new T.Vector2(p[0], p[1])), 9);
+    const P = g.attributes.position, R = rng(77);
+    for (let i = 0; i < P.count; i++) { const k = 1 + (R() - 0.5) * 0.25; P.setX(i, P.getX(i) * k); P.setZ(i, P.getZ(i) * (k * 0.85)); }
+    K.add(rock, g, 0, 0, 0, { flat: true });
+    for (let i = 0; i < 6; i++) { const a = i / 6 * Math.PI * 2; K.add(leaf, new T.IcosahedronGeometry(0.18 + R() * 0.08, 0), Math.cos(a) * 0.28, 1.0 + R() * 0.08, Math.sin(a) * 0.24); }
+    K.add(leaf, new T.IcosahedronGeometry(0.24, 0), 0, 1.1, 0);
+    K.done();
+  };
+
 })();

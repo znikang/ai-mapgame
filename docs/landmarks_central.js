@@ -951,6 +951,128 @@
     K.done();
   };
 
+  // ---------------------------------------------------------------- 新竹州廳（今新竹市政府）
+  // 1926 年的紅磚官廳：兩層樓圍成口字形，紅磚配白色水平飾帶、灰黑四坡屋頂，正面（西南）中央是突出的入口塔樓。
+  LM.hcgov = (c) => {
+    const K = Kit(c), m = brickMats(c), H = 0.85, cell = [1.6, H * 0.5];
+    const slate = c.stdMat(0.28, 0.3, 0.32, { roughness: 0.55 }, [0.05, 0.05, 0.06]);
+    const wing = (x0, x1, z0, z1, h) => {
+      const sx = x1 - x0, sz = z1 - z0, x = (x0 + x1) / 2, z = (z0 + z1) / 2, r = Math.min(sx, sz) / 2;
+      K.box(m.brick, sx, h, sz, x, h / 2, z, { cell });
+      K.box(m.white, sx + 0.04, 0.1, sz + 0.04, x, 0.05, z);
+      K.box(m.white, sx + 0.05, 0.05, sz + 0.05, x, h * 0.5, z);
+      K.box(m.white, sx + 0.08, 0.06, sz + 0.08, x, h + 0.03, z);
+      K.loft(slate, SQ, [[h + 0.06, sx / 2 + 0.06, sz / 2 + 0.06], [h + 0.06 + r * 0.45, Math.max(0.02, sx / 2 - r * 0.7), Math.max(0.02, sz / 2 - r * 0.7)]], { x, z });
+    };
+    wing(-5.4, 5.9, 2.57, 4.24, H);
+    wing(-5.4, -4.0, -5.3, 2.57, H);
+    wing(-5.35, 1.39, -5.28, -2.54, H);
+    wing(4.6, 6.0, -2.1, 2.57, H);
+    // 入口塔樓：高一截、陡峭的四坡頂、前面的車寄
+    K.box(m.brick, 1.5, H + 0.4, 1.9, 0.2, (H + 0.4) / 2, 3.6, { cell });
+    for (const y of [0.05, H * 0.5, H + 0.4]) K.box(m.white, 1.55, y < 0.1 ? 0.1 : 0.06, 1.95, 0.2, y, 3.6);
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) K.box(m.white, 0.09, H + 0.4, 0.09, 0.2 + sx * 0.75, (H + 0.4) / 2, 3.6 + sz * 0.95);
+    K.loft(slate, SQ, [[H + 0.43, 0.82, 1.02], [H + 0.95, 0.12, 0.3]], { x: 0.2, z: 3.6 });
+    K.cyl(m.white, 0.008, 0.015, 0.25, 6, 0.2, H + 1.08, 3.6);
+    K.box(m.brick, 1.0, 0.45, 0.55, 0.2, 0.225, 4.75, { cell });
+    for (const x of [-0.15, 0.2, 0.55]) { K.box(m.dark, 0.2, 0.26, 0.02, x, 0.15, 5.03); K.cyl(m.dark, 0.1, 0.1, 0.02, 12, x, 0.28, 5.03, { rx: Math.PI / 2, th0: -Math.PI / 2, thL: Math.PI }); }
+    K.box(m.white, 1.06, 0.05, 0.6, 0.2, 0.47, 4.75);
+    K.ring(m.white, 0.5, 0.27, 0.495, 0.06, 0.025);
+    K.done();
+  };
+
+  // ---------------------------------------------------------------- 演武場（日治時期的武道館）
+  // 木造的武德殿式道場：石基座、白壁與深色木柱、四周的緣側，黑瓦入母屋頂，正面中央一個山牆入口。
+  // 臺中刑務所演武場（1937）與新竹少年刑務所演武場共用；大小跟著 S.hu / S.hv。
+  LM.dojo = (c, S) => {
+    const K = Kit(c), tt = tileTex(), hu = S.hu * 0.92, hv = S.hv * 0.88;
+    const wood = c.stdMat(0.36, 0.24, 0.16, { roughness: 0.75 }, [0.1, 0.07, 0.04]);
+    const ww = winTex('c_dojo', { nx: 8, ny: 1, frame: '#efe9dc', glass: ['#efe9dc', '#4a3426', '#efe9dc'], gx: 0.15, gy: 0.2, lit: 0.6, seed: 161 });
+    const wall = c.stdMat(1, 1, 1, { roughness: 0.75, map: ww.map, emissiveMap: ww.emis }, LIT);
+    const tile = c.stdMat(0.24, 0.25, 0.27, { roughness: 0.55, map: tt }, [0.04, 0.04, 0.05]);
+    const tileD = c.stdMat(0.18, 0.18, 0.2, { side: T.DoubleSide, roughness: 0.6 }, [0.03, 0.03, 0.03]);
+    const stone = c.stdMat(0.68, 0.67, 0.63, { roughness: 0.85 }, [0.2, 0.2, 0.18]);
+    const H = 0.34, y0 = 0.1;
+    K.box(stone, hu * 2 + 0.1, y0, hv * 2 + 0.1, 0, y0 / 2, 0);
+    K.box(wood, hu * 2 - 0.02, 0.03, hv * 2 - 0.02, 0, y0 + 0.015, 0);
+    K.box(wall, hu * 2 - 0.3, H, hv * 2 - 0.3, 0, y0 + H / 2, 0, { cell: [0.8, H] });
+    K.colonnade(wood, hu - 0.05, hv - 0.05, y0, y0 + H, Math.max(3, Math.round(hu * 4)), Math.max(2, Math.round(hv * 4)), 0.018);
+    K.ring(wood, hu - 0.05, hv - 0.05, y0 + H - 0.03, 0.04, 0.025);
+    K.at(0, y0 + H, 0, 0);
+    K.skirt(tile, { hu: hu + 0.18, hv: hv + 0.18, iu: hu * 0.55, iv: hv * 0.32, h: 0.22, lift: 0.05, cell: 0.08, fascia: tileD, fasciaH: 0.03, ridge: tileD, ridgeR: 0.018 });
+    K.gable(tile, wood, { hu: hu * 0.55, hv: hv * 0.32, h: 0.26, y: 0.22, over: 0.05, p: 1.2, ridge: tileD, ridgeH: 0.04, ridgeW: 0.05 });
+    K.at(0, 0, hv + 0.1, Math.PI / 2);
+    K.gable(tile, wood, { hu: 0.22, hv: 0.3, h: 0.18, y: y0 + H - 0.02, over: 0.05, p: 1.3, ridge: tileD, ridgeH: 0.025, ridgeW: 0.03 });
+    K.at(0, 0, 0, 0);
+    for (const sx of [-1, 1]) K.box(wood, 0.04, H, 0.04, sx * 0.27, y0 + H / 2, hv + 0.25);
+    K.stairs(stone, 0.5, y0, 2, 0.06, 0, 0, hv + 0.05);
+    K.done();
+  };
+
+  // ---------------------------------------------------------------- 勤美誠品綠園道
+  // 草悟道旁的商場：整棟大樓的外牆包著一格一格的植栽框，遠看像一面綠色的垂直花園。
+  LM.cmp = (c) => {
+    const K = Kit(c);
+    const cv = document.createElement('canvas'); cv.width = cv.height = 256;
+    const g = cv.getContext('2d'), r = rng(171);
+    g.fillStyle = '#2f4a2a'; g.fillRect(0, 0, 256, 256);
+    for (let i = 0; i < 900; i++) { const v = r(); g.fillStyle = v < 0.3 ? '#4f7d3a' : v < 0.6 ? '#3d6a30' : v < 0.85 ? '#6a9a48' : '#86b05a'; g.beginPath(); g.arc(r() * 256, r() * 256, 3 + r() * 6, 0, Math.PI * 2); g.fill(); }
+    g.fillStyle = '#c9c6bd'; for (let i = 0; i < 8; i++) { g.fillRect(i * 32, 0, 3, 256); g.fillRect(0, i * 32, 256, 3); }
+    const tex = mkTex(cv);
+    const green = c.stdMat(1, 1, 1, { roughness: 0.95, map: tex }, [0.03, 0.06, 0.03]);
+    const gw = winTex('c_cmpg', { nx: 10, ny: 1, frame: '#d8d6cf', glass: ['#3b4a52', '#465560'], gx: 0.1, gy: 0.15, lit: 0.8, seed: 172 });
+    const glass = c.stdMat(1, 1, 1, { roughness: 0.3, map: gw.map, emissiveMap: gw.emis }, LIT);
+    const white = c.stdMat(0.86, 0.85, 0.82, { roughness: 0.7 }, [0.25, 0.25, 0.24]);
+    const H = 4.2, hu = 3.35, hv = 3.35;
+    K.box(glass, hu * 2 - 0.1, 0.5, hv * 2 - 0.1, 0, 0.25, 0, { cell: [3, 0.5] });
+    K.box(green, hu * 2, H - 0.5, hv * 2, 0, 0.5 + (H - 0.5) / 2, 0, { cell: [1.6, 1.6] });
+    K.box(white, hu * 2 + 0.1, 0.12, hv * 2 + 0.1, 0, H + 0.06, 0);
+    K.box(white, hu * 2 - 1.2, 0.4, hv * 2 - 1.2, 0, H + 0.32, 0);
+    K.box(white, hu * 2 + 0.3, 0.06, 1.0, 0, 0.55, hv + 0.45);                                       // 入口雨遮
+    K.done();
+  };
+
+  // ---------------------------------------------------------------- 合歡山武嶺
+  // 台灣公路的最高點（海拔 3,275 公尺）：鞍部上的停車場與那塊寫著「武嶺」的大石碑。
+  LM.wuling = (c, S) => {
+    const K = Kit(c), gh = S.gh || (() => 0);
+    const cv = document.createElement('canvas'); cv.width = 256; cv.height = 128;
+    const g = cv.getContext('2d');
+    g.fillStyle = '#8b8a84'; g.fillRect(0, 0, 256, 128);
+    g.fillStyle = '#b3201b'; g.font = 'bold 74px serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('武嶺', 128, 52);
+    g.fillStyle = '#ffffff'; g.font = 'bold 22px sans-serif'; g.fillText('海拔 3275 公尺', 128, 108);
+    const signTex = mkTex(cv); signTex.wrapS = signTex.wrapT = T.ClampToEdgeWrapping;
+    const rock = c.stdMat(0.72, 0.7, 0.64, { roughness: 0.9 }, [0.2, 0.2, 0.18]);
+    const face = c.stdMat(1, 1, 1, { roughness: 0.8, map: signTex }, [0.25, 0.25, 0.25]);
+    const asph = c.stdMat(0.3, 0.3, 0.32, { roughness: 0.9 }, [0.04, 0.04, 0.05]);
+    let lo = 0; for (const x of [-1.5, 0, 1.5]) for (const z of [-1, 0, 1]) lo = Math.min(lo, gh(x, z));
+    slab(K, asph, [[-1.6, -1.0], [1.6, -1.0], [1.6, 1.0], [-1.6, 1.0]], (x, z) => gh(x, z) + 0.03, lo - 0.3);
+    const y0 = gh(0, -0.6);
+    K.add(rock, new T.DodecahedronGeometry(0.42, 1), 0, y0 + 0.4, -0.65, { sx: 1.5, sy: 1.15, sz: 0.55, flat: true });
+    const pg = new T.PlaneGeometry(0.85, 0.42);
+    K.add(face, pg, 0, y0 + 0.5, -0.41);
+    for (const x of [-1.1, 1.1]) K.box(c.stdMat(0.9, 0.9, 0.88, { roughness: 0.6 }, [0.3, 0.3, 0.3]), 0.03, 0.5, 0.03, x, gh(x, 0.9) + 0.25, 0.9);
+    K.done();
+  };
+
+  // ---------------------------------------------------------------- 日月潭拉魯島
+  // 日月潭中央的小島，邵族的聖地：草坡、幾棵樹，四周一圈石塊與浮動的水草圈。
+  LM.lalu = (c) => {
+    const K = Kit(c);
+    const grass = c.stdMat(0.33, 0.55, 0.26, { roughness: 0.9 }, [0.08, 0.14, 0.06]);
+    const rock = c.stdMat(0.55, 0.52, 0.46, { roughness: 0.9 }, [0.12, 0.11, 0.1]);
+    const leaf = [c.stdMat(0.2, 0.42, 0.18, { roughness: 0.9 }, [0.04, 0.08, 0.03]), c.stdMat(0.28, 0.5, 0.22, { roughness: 0.9 }, [0.05, 0.1, 0.04])];
+    const trunk = c.stdMat(0.35, 0.25, 0.18, { roughness: 0.9 }, [0.06, 0.04, 0.03]);
+    const reed = c.stdMat(0.55, 0.62, 0.3, { roughness: 0.9 }, [0.1, 0.12, 0.05]);
+    K.lathe(rock, [[1.55, -0.3], [1.5, 0.02], [1.35, 0.08], [0, 0.08]], 32, 0, 0, 0);
+    K.lathe(grass, [[1.3, 0.07], [1.0, 0.18], [0.5, 0.26], [0, 0.28]], 32, 0, 0, 0);
+    const r = rng(181);
+    for (let i = 0; i < 9; i++) { const a = r() * Math.PI * 2, d = r() * 0.8, x = Math.sin(a) * d, z = Math.cos(a) * d, h = 0.35 + r() * 0.35; K.cyl(trunk, 0.03, 0.04, h, 6, x, 0.2 + h / 2, z); K.add(leaf[i % 2], new T.IcosahedronGeometry(0.22 + r() * 0.12, 0), x, 0.2 + h + 0.1, z, { flat: true }); }
+    K.cyl(reed, 1.95, 1.95, 0.03, 40, 0, 0.0, 0, { open: true });
+    K.add(reed, new T.TorusGeometry(1.95, 0.06, 4, 40), 0, 0.01, 0, { rx: Math.PI / 2 });
+    K.done();
+  };
+
   SITES.push(
     { region: 'central', key: 'roundhouse', name: '彰化扇形車庫', x: -2638.29, z: 1265.22, angle: 0, hu: 5.6, hv: 5.6, skip: [[-2642.64, 1262.65]] },
     { region: 'central', key: 'tcstation', name: '臺中驛', x: -1164.95, z: 697.55, angle: 3.552, hu: 4.4, hv: 1.2, skip: [[-1165.69, 697.06], [-1166.89, 698.38], [-1165.01, 697.9], [-1164.54, 696.57], [-1163.04, 696.73], [-1163.97, 697.91], [-1164.5, 697.4], [-1164.7, 697.77], [-1167.34, 699.37]] },
@@ -970,6 +1092,12 @@
     { region: 'central', key: 'amph', name: '圓滿戶外劇場', x: -1565.0, z: 595.65, angle: -0.7854, hu: 3.0, hv: 5.0, skip: [[-1566.57, 593.51]] },
     { region: 'central', key: 'xiangshan', name: '向山遊客中心', x: 1037.5, z: 3853.5, angle: 0, hu: 7.0, hv: 8.5, skip: [[1037.08, 3849.16], [1040.7, 3848.08]] },
     { region: 'central', key: 'tcconf', name: '臺中孔廟', x: -1117.3, z: 506.9, angle: -0.343, hu: 3.5, hv: 4.0, skip: [[-1114.71, 504.1], [-1120.24, 508.33], [-1119.49, 506.35], [-1115.44, 507.76], [-1119.85, 504.12], [-1114.73, 505.9]] },
+    { region: 'central', key: 'hcgov', name: '新竹州廳', x: 1718.1, z: -6711.65, angle: -0.949, hu: 6.0, hv: 5.4, skip: [[1715.12, -6716.11], [1718.19, -6718.33]] },
+    { region: 'central', key: 'dojo', name: '臺中刑務所演武場', x: -1279.89, z: 724.81, angle: 0, hu: 0.95, hv: 0.65, skip: [[-1280.81, 725.46]] },
+    { region: 'central', key: 'dojo', name: '新竹少年刑務所演武場', x: 1630.75, z: -6684.5, angle: -0.325, hu: 1.15, hv: 0.75, skip: [[1629.7, -6684.6]] },
+    { region: 'central', key: 'cmp', name: '勤美誠品綠園道', x: -1382.1, z: 538.6, angle: 0, hu: 3.4, hv: 3.4, skip: [[-1378.7, 535.21]] },
+    { region: 'central', key: 'wuling', name: '武嶺', x: 4834.55, z: 695.4, angle: 0, hu: 1.6, hv: 1.0, skip: [[4836.05, 697.38]] },
+    { region: 'central', key: 'lalu', name: '拉魯島', x: 1130.2, z: 3807.3, angle: 0, hu: 2.0, hv: 2.0 },
     { region: 'central', key: 'hcstation', name: '新竹車站', x: 1742.8, z: -6652.0, angle: 3.691, hu: 7.2, hv: 1.0, skip: [[1736.95, -6647.84]] },
     { region: 'central', key: 'tzhall', name: '臺中州廳', x: -1235.5, z: 679.4, angle: 0, hu: 2.6, hv: 4.6, skip: [[-1238.02, 676.18]] },
     { region: 'central', key: 'bagua', name: '八卦山大佛', x: -2549.96, z: 1342.7, angle: -Math.PI / 2, hu: 1.2, hv: 1.4 },
