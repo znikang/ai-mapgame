@@ -1,0 +1,161 @@
+/* 災害示警圖層：把國家災害防救科技中心「災害示警公開資料平台」目前有效、跟北北基有關的示警畫在地圖上。
+   資料由使用者自己的 Cloudflare Worker（tools/worker/disaster.js）每分鐘去抓、整理好再給這裡讀；
+   政府網站不允許網頁直接跨網域讀取，所以一定要經過 Worker。
+   只是把公開資料畫出來，僅供參考，一切以官方發布為準。 */
+window.TT_DISASTER = function (M) {
+'use strict';
+const API = 'https://tt-disaster.znikang-3b7.workers.dev';
+const T = M.T, $ = (id) => document.getElementById(id), clamp = M.clamp;
+const D = { on: false, alerts: null, districts: null, err: '', timer: 0, objs: [], open: null, last: 0 };
+const norm = (s) => String(s || '').replace(/台/g, '臺').replace(/\s/g, '');
+const esc = (s) => String(s || '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+// 沒附顏色的示警，依類型配色
+const EVCOL = [[/豪雨|大雨|降雨|雨/, '70,140,255'], [/淹水|積淹水|水位|河川/, '40,200,230'], [/土石流|崩塌|落石/, '170,110,60'], [/地震|海嘯/, '255,140,40'], [/道路|封閉|管制|交通|停駛|鐵路/, '235,70,60'], [/強風|颱風|風/, '250,215,40'], [/低溫|寒/, '120,190,255'], [/高溫|熱/, '255,110,60'], [/空氣|空品/, '170,120,220']];
+function colorOf(it) {
+  let c = it.color;
+  if (!c || !/\d+,\s*\d+,\s*\d+/.test(c)) { c = '255,150,60'; for (const [re, v] of EVCOL) if (re.test((it.event || '') + (it.title || ''))) { c = v; break; } }
+  const [r, g, b] = c.split(',').map((v) => clamp(+v / 255, 0, 1));
+  return new T.Color(r, g, b);
+}
+function fmt(t) {
+  const d = new Date(t);
+  if (isNaN(d)) return '';
+  const p = (n) => String(n).padStart(2, '0');
+  return (d.getMonth() + 1) + '/' + d.getDate() + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
+}
+
+// ---- 讀資料 ----
+async function load() {
+  try {
+    if (!D.districts) { const r = await fetch(API + '/districts'); D.districts = (await r.json()) || {}; }
+    const r = await fetch(API + '/alerts', { cache: 'no-store' });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    D.alerts = await r.json(); D.err = ''; D.last = Date.now();
+  } catch (e) { D.err = '暫時連不上資料來源（' + (e.message || e) + '）'; }
+  if (D.on) { draw(); panel(); }
+}
+
+// ---- 地圖上的範圍：沿邊界立一圈半透明的光牆，中間掛牌子 ----
+function ringOf(a) {
+  if (a.poly && a.poly.length) return { rings: a.poly };
+  if (a.circ && a.circ.length) return { rings: a.circ.map(([lo, la, km]) => { const r = [], n = 48, kmr = Math.min(km, 20); for (let i = 0; i <= n; i++) { const t = i / n * Math.PI * 2; r.push([lo + Math.cos(t) * kmr / 100.9, la + Math.sin(t) * kmr / 110.6]); } return r; }) };
+  const d = D.districts && D.districts[norm(a.n)];
+  return d ? { rings: d } : null;
+}
+function wall(rings, col) {
+  const pos = [], al = [], id = [];
+  for (const ring of rings) {
+    const base = pos.length / 3;
+    for (let i = 0; i < ring.length; i++) {
+      const [x, z] = M.ll(ring[i][0], ring[i][1]), y = M.heightAt(x, z);
+      pos.push(x, y + 0.05, z, x, y + 0.05, z); al.push(1, 0);
+      if (i < ring.length - 1) { const o = base + i * 2; id.push(o, o + 1, o + 2, o + 1, o + 3, o + 2); }
+    }
+  }
+  const g = new T.BufferGeometry();
+  g.setAttribute('position', new T.Float32BufferAttribute(pos, 3));
+  g.setAttribute('aA', new T.Float32BufferAttribute(al, 1));
+  g.setIndex(id);
+  const m = new T.Mesh(g, new T.ShaderMaterial({
+    transparent: true, depthWrite: false, side: T.DoubleSide, fog: false,
+    uniforms: { uCol: { value: col }, uT: { value: 0 }, uH: { value: 6 } },
+    vertexShader: 'attribute float aA; uniform float uH; varying float vA; void main(){ vA = aA; vec3 p = position; p.y += (1.0 - aA) * uH; gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0); }',
+    fragmentShader: 'uniform vec3 uCol; uniform float uT; varying float vA; void main(){ float p = 0.75 + 0.25 * sin(uT * 2.5); gl_FragColor = vec4(uCol, (vA * vA * 0.6 + 0.06 + step(0.92, vA) * 0.35) * p); }',
+  }));
+  m.frustumCulled = false; m.renderOrder = 21;
+  return m;
+}
+const texCache = new Map();
+function label(text, col) {
+  const key = text + '|' + col.getHexString();
+  let t = texCache.get(key);
+  if (!t) {
+    const c = document.createElement('canvas'); c.width = 512; c.height = 96;
+    const x = c.getContext('2d');
+    x.font = '600 44px "Microsoft JhengHei UI","Microsoft JhengHei","PingFang TC","Noto Sans TC","Noto Sans CJK TC",sans-serif';
+    const w = Math.min(500, x.measureText(text).width + 44);
+    x.fillStyle = 'rgba(20,24,30,0.85)'; x.strokeStyle = '#' + col.getHexString(); x.lineWidth = 6;
+    x.beginPath(); x.roundRect((512 - w) / 2, 10, w, 76, 20); x.fill(); x.stroke();
+    x.fillStyle = '#fff'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(text, 256, 49, 470);
+    t = new T.CanvasTexture(c); t.colorSpace = T.SRGBColorSpace; texCache.set(key, t);
+  }
+  const sp = new T.Sprite(new T.SpriteMaterial({ map: t, depthTest: false, fog: false, transparent: true }));
+  sp.center.set(0.5, 0); sp.renderOrder = 36;
+  return sp;
+}
+function clear() {
+  for (const o of D.objs) { M.scene.remove(o.obj); if (o.obj.geometry) o.obj.geometry.dispose(); o.obj.material.dispose(); }
+  D.objs = [];
+}
+function centre(rings) {
+  let x = 0, z = 0, n = 0;
+  for (const r of rings) for (const p of r) { const q = M.ll(p[0], p[1]); x += q[0]; z += q[1]; n++; }
+  return n ? [x / n, z / n] : null;
+}
+function draw() {
+  clear();
+  if (!D.alerts) return;
+  for (const it of D.alerts.items) {
+    const col = colorOf(it), seen = new Set();
+    it._c = null;
+    for (const a of it.areas || []) {
+      const g = ringOf(a);
+      if (!g) continue;
+      const w = wall(g.rings, col); M.scene.add(w); D.objs.push({ obj: w });
+      const c = centre(g.rings);
+      if (c && !it._c) it._c = c;
+      if (c && !seen.has(a.n)) {
+        seen.add(a.n);
+        const sp = label((it.event || it.title) + (it.level && it.level !== it.event ? '｜' + it.level.replace(it.event || '', '') : ''), col);
+        M.scene.add(sp); D.objs.push({ obj: sp, x: c[0], z: c[1], sprite: true });
+      }
+    }
+  }
+}
+function frame(dt) {
+  if (!D.on) return;
+  const s = clamp(M.view.dist * 0.11, 3, 160);
+  for (const o of D.objs) {
+    if (o.sprite) { o.obj.position.set(o.x, M.heightAt(o.x, o.z) + s * 0.12, o.z); o.obj.scale.set(s, s * 0.1875, 1); }
+    else { o.obj.material.uniforms.uT.value += dt; o.obj.material.uniforms.uH.value = clamp(M.view.dist * 0.05, 3, 80); }   // 光牆高度跟著鏡頭距離，拉遠也看得到
+  }
+  if (Date.now() - D.last > 60000 && !D.loading) { D.loading = true; load().finally(() => { D.loading = false; }); }
+}
+
+// ---- 面板 ----
+function panel() {
+  const A = D.alerts, el = $('disList');
+  $('disMeta').innerHTML = D.err ? '<span style="color:#ff8d8d">' + esc(D.err) + '</span>'
+    : A ? '平台最後更新 ' + esc(fmt(A.feedUpdated)) + '　全台有效示警 ' + A.total + ' 則，北北基相關 <b>' + A.items.length + '</b> 則' : '讀取中…';
+  if (!A) { el.innerHTML = ''; return; }
+  if (!A.items.length) { el.innerHTML = '<div class="none">目前北北基沒有有效的災害示警。</div>'; return; }
+  el.innerHTML = A.items.map((it, i) => {
+    const col = '#' + colorOf(it).getHexString(), names = (it.areas || []).map((a) => a.n);
+    const more = it.nAreas > names.length ? '（全台共 ' + it.nAreas + ' 處）' : '';
+    const open = D.open === it.id;
+    return '<div class="it' + (open ? ' open' : '') + '" data-i="' + i + '"><div class="h"><i style="background:' + col + '"></i><b>' + esc(it.head || it.title) + '</b></div>' +
+      '<div class="s">' + esc(it.sender || '') + '　' + esc(fmt(it.eff)) + (it.exp ? ' ～ ' + esc(fmt(it.exp)) : '') + '</div>' +
+      '<div class="s">' + esc(names.slice(0, 6).join('、')) + (names.length > 6 ? ' 等 ' + names.length + ' 處' : '') + more + '</div>' +
+      (open ? '<div class="d">' + esc(it.desc || it.summary || '') + (it.inst ? '<br><br>' + esc(it.inst) : '') + (it.web ? '<br><a href="' + esc(it.web) + '" target="_blank" rel="noopener">官方說明</a>' : '') + '</div>' : '') + '</div>';
+  }).join('');
+}
+$('disList').addEventListener('click', (e) => {
+  if (e.target.closest('a')) return;
+  const box = e.target.closest('.it');
+  if (!box || !D.alerts) return;
+  const it = D.alerts.items[+box.dataset.i];
+  D.open = D.open === it.id ? null : it.id;
+  if (it._c && D.open) { M.view.x = it._c[0]; M.view.z = it._c[1]; M.view.dist = Math.max(M.view.dist, 300); }
+  panel();
+});
+function toggle(on) {
+  D.on = on;
+  $('dis').style.display = on ? 'block' : 'none';
+  $('disToggle').classList.toggle('on', on);
+  if (on) { panel(); load(); } else clear();
+}
+$('disToggle').addEventListener('click', () => { toggle(!D.on); $('disToggle').blur(); });
+$('disClose').addEventListener('click', () => toggle(false));
+M.onFrame.push(frame);
+M.disaster = { D, load, toggle };
+};

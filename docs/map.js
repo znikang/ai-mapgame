@@ -3609,9 +3609,9 @@ function start() {
   applyQuality(quality, false);
   try { walkerInit(); armyInit(); } catch (e) { console.warn('[MAP] walker failed: ' + e.message); }
   // 給其他模式（election.js）用的介面：地圖的資料與幾個工具函式
-  window.TTMAP = { T, scene, view, tiles, OV, ARMY, OWN, CAP, FLAGS, TEAM_COL, WALKER, heightAt, tileCentres, screenToGround, toast, inWater, clamp, col, setWeather, getWeather: () => weather, setTime, getHour: () => HOUR, rainU: rain.material.uniforms, ts: () => TS, onFrame: [], onClick: null };
+  window.TTMAP = { T, scene, view, tiles, OV, ARMY, OWN, CAP, FLAGS, TEAM_COL, WALKER, heightAt, tileCentres, screenToGround, toast, inWater, clamp, col, setWeather, getWeather: () => weather, setTime, getHour: () => HOUR, rainU: rain.material.uniforms, ll: (lon, lat) => [(lon - INDEX.lon0) * INDEX.kx, (INDEX.lat0 - lat) * INDEX.kz], ts: () => TS, onFrame: [], onClick: null };
   if (window.TT_ELECTION) window.TT_ELECTION(window.TTMAP);
-  if (window.TT_TYPHOON) window.TT_TYPHOON(window.TTMAP);
+  if (window.TT_DISASTER) window.TT_DISASTER(window.TTMAP);
   setTime(params.get('night') === '1' ? 21 : parseFloat(params.get('time')) || 13.5);
   setWeather(WEATHERS[params.get('weather')] ? params.get('weather') : 'clear');
   console.log('[MAP] overview built in ' + Math.round(performance.now() - t0) + ' ms, tiles available: ' + tileSet.size + ', terrain: ' + (OV.terrain ? 'yes' : 'no') + ', landmarks: ' + (OV.sp || []).length);

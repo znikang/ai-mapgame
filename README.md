@@ -41,6 +41,7 @@ docs/            網頁（GitHub Pages 的根目錄）
   index.html     頁面
   map.js         檢視器
   election.js    選舉模式（獨立的小遊戲，按上方「選舉模式」才啟用）
+  disaster.js    災害示警圖層（按上方「災害示警」：讀 Cloudflare Worker 整理好的國家災害防救科技中心示警）
   three.global.js  three.js r187（MIT），打包成單一檔案以便從本機直接開啟
   north/         地圖資料：index.js、overview.js、t/<x>_<z>.js（3,683 個一公里見方的區塊）
 tools/
@@ -93,3 +94,12 @@ node tools/pack_tiles.js docs/north   # 壓縮資料檔；不跑也可以，檢�
 - [three.js](https://threejs.org)，MIT
 
 `docs/north` 裡的資料是由上述來源衍生的，再散布時請保留這些標示。
+
+## 災害示警的資料伺服器（Cloudflare Worker）
+
+`tools/worker/disaster.js` 部署在 Cloudflare Workers（名稱 `tt-disaster`，KV 綁定 `KV`，每分鐘的 Cron）：
+
+- 每分鐘抓國家災害防救科技中心「災害示警公開資料平台」的 JSON 摘要，新示警再抓 CAP 詳細內容（遵守對方 3 秒間隔），只留北北基相關的。
+- 有 Secret `CWA_KEY`（氣象署開放資料授權碼）時，每 10 分鐘抓自動雨量站。授權碼只放在 Cloudflare 後台，不要寫進程式或倉庫。
+- `GET /alerts`、`/districts`（OSM 行政區界，事先放進 KV）、`/rain`，都允許跨網域讀取。
+- 政府網站不允許網頁直接跨網域讀取，所以地圖一定要經過這個 Worker。資料僅供參考，以官方發布為準。

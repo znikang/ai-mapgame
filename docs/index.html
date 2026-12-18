@@ -52,6 +52,14 @@
   #elecCount em { font-style: normal; color: var(--muted); font-variant-numeric: tabular-nums; min-width: 5.5em; text-align: right; }
   #elecFast { margin-top: 6px; }
   @media (max-width: 640px) { #elecCount { left: 10px; right: 10px; width: auto; top: auto; bottom: 150px; } #elecCount em:last-child { display: none; } }
+  #dis { display: none; right: 10px; top: 64px; width: 380px; max-height: calc(100vh - 140px); overflow: auto; font-size: 14px; }
+  #dis .row { display: flex; align-items: center; margin-bottom: 6px; } #dis .row b { font-size: 17px; } #disClose { margin-left: auto; padding: 2px 9px; }
+  #dis .hint { color: var(--muted); font-size: 12.5px; line-height: 1.5; } #dis .src { margin-top: 8px; } #disMeta b { color: var(--text); }
+  #disList .it { border-top: 1px solid rgba(255,255,255,0.08); padding: 8px 2px; cursor: pointer; } #disList .it:hover { background: rgba(255,255,255,0.04); }
+  #disList .h { display: flex; gap: 8px; align-items: baseline; } #disList .h i { width: 10px; height: 10px; border-radius: 50%; flex: none; transform: translateY(1px); }
+  #disList .s { color: var(--muted); font-size: 12.5px; margin: 2px 0 0 18px; } #disList .d { margin: 6px 0 0 18px; font-size: 13px; line-height: 1.55; } #disList .d a { color: #8ab4ff; }
+  #disList .none { color: var(--muted); padding: 10px 2px; } #disToggle.on { background: #e0702f; color: #fff; }
+  @media (max-width: 640px) { #dis { left: 10px; right: 10px; width: auto; top: 110px; max-height: 45vh; } }
   #elec button:disabled { opacity: 0.45; cursor: default; }
   #elecResult { display: none; position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); background: var(--panel); border-radius: 14px; padding: 18px 24px; min-width: 300px; max-height: 70vh; overflow: auto; text-align: center; }
   #elecResult h3 { margin: 0 0 8px; font-size: 26px; } #elecResult .rows { columns: 2; text-align: left; font-size: 13px; margin: 10px 0; color: var(--muted); } #elecResult .rows span { display: inline-block; width: 4.5em; }
@@ -76,11 +84,12 @@
   <button id="play" title="讓時間自動前進">▶</button>
   <select id="weather" title="天氣"></select>
   <button id="elecToggle" title="在地圖上打一場虛構選舉">選舉模式</button>
+  <button id="disToggle" title="顯示目前北北基的災害示警（國家災害防救科技中心公開資料）">災害示警</button>
   <span class="spacer"></span>
   <span id="stat"></span>
 </div>
 <div id="help" class="panel">左鍵拖曳：平移　右鍵拖曳：旋轉與俯仰　滾輪：縮放　WASD：平移　Q/E：旋轉　N：日夜切換</div>
-<div id="credit">v47　地圖資料 © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors　建築 © <a href="https://overturemaps.org" target="_blank" rel="noopener">Overture Maps Foundation</a></div>
+<div id="credit">v48　地圖資料 © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors　建築 © <a href="https://overturemaps.org" target="_blank" rel="noopener">Overture Maps Foundation</a></div>
 <div id="army" class="panel"><span id="armyInfo">紅 0 人 0 屋　藍 0 人 0 屋</span> <button id="dropRed" title="按下後點地圖放紅隊，再按一次取消">放紅隊</button> <button id="dropBlue" title="按下後點地圖放藍隊，再按一次取消">放藍隊</button> <button id="armyClear">清空</button></div>
 <div id="walk" class="panel"><span id="walkInfo">小人</span> <button id="walkGo" title="直接飛到他附近">偷看位置</button> <button id="walkFollow">跟著他</button></div>
 <div id="elec" class="panel">
@@ -98,6 +107,12 @@
 </div>
 <div id="elecCount" class="panel"><div id="elecCountBody"></div><button id="elecFast">快轉 ×4</button></div>
 <div id="elecResult"></div>
+<div id="dis" class="panel">
+  <div class="row"><b>災害示警</b><button id="disClose" title="關閉">✕</button></div>
+  <div id="disMeta" class="hint">讀取中…</div>
+  <div id="disList"></div>
+  <div class="hint src">資料來源：國家災害防救科技中心「災害示警公開資料平台」，每分鐘更新。僅供參考，一切以官方發布為準。點一則可以看說明並移到該區。</div>
+</div>
 <div id="elecHelpBox">
   <h3>選舉模式怎麼玩</h3>
   <p class="lead">一場三分鐘：<b>第 1 回合</b>（1 分鐘）→ <b>第 2 回合</b>（1 分鐘）→ <b>開票夜</b>（1 分鐘）。在黃色光牆圍起來的選區裡爭取選票。你是橘隊，其他候選人是電腦。所有隊伍、議題與選民都是虛構的。</p>
@@ -156,7 +171,8 @@
 <div id="toast"></div>
 <div id="err"></div>
 <script src="three.global.js"></script>
-<script src="map.js?v=47"></script>
+<script src="map.js?v=48"></script>
 <script src="election.js?v=17"></script>
+<script src="disaster.js?v=1"></script>
 </body>
 </html>
