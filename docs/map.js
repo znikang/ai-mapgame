@@ -582,7 +582,19 @@ function densTex() {
   if (DENS.tex) return DENS.tex;
   const D = window.TT_EXTRA && window.TT_EXTRA.dens;
   let data = new Uint8Array([255]), cols = 1, rows = 1;
-  if (D) { const bin = atob(D.d); data = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) data[i] = bin.charCodeAt(i); cols = D.cols; rows = D.rows; DENS.o.set(D.tx0 * TS, D.tz0 * TS); DENS.s.set(cols * TS, rows * TS); }
+  if (D) {
+    const bin = atob(D.d); data = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) data[i] = bin.charCodeAt(i); cols = D.cols; rows = D.rows; DENS.o.set(D.tx0 * TS, D.tz0 * TS); DENS.s.set(cols * TS, rows * TS);
+    // 模糊兩次：一公里一格的密度直接內插會在區塊邊界留下直線，先抹平
+    for (let pass = 0; pass < 2; pass++) {
+      const o = new Uint8Array(data.length);
+      for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
+        let sm = 0, w = 0;
+        for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) { const ii = i + di, jj = j + dj; if (ii < 0 || jj < 0 || ii >= cols || jj >= rows) continue; const k = (di || dj) ? 1 : 2; sm += data[jj * cols + ii] * k; w += k; }
+        o[j * cols + i] = Math.round(sm / w);
+      }
+      data = o;
+    }
+  }
   DENS.tex = new T.DataTexture(data, cols, rows, T.RedFormat, T.UnsignedByteType);
   DENS.tex.magFilter = DENS.tex.minFilter = T.LinearFilter; DENS.tex.wrapS = DENS.tex.wrapT = T.ClampToEdgeWrapping;
   DENS.tex.needsUpdate = true;
@@ -2538,7 +2550,7 @@ float waveH(vec2 p) {
         // 沒有土地使用資料的地面（預設的米色），在約 100 公尺以上多半是農地或山林：緩坡畫成農地的淺綠，陡坡與更高處畫成森林（例如佛光山一帶的丘陵）
         float landK = 1.0 - smoothstep(0.015, 0.045, distance(diffuseColor.rgb, uLand));
         if (landK > 0.0) {
-          float dens = texture2D(uDensTex, (vWaterP.xz - uDensO) / uDensS).r;  // 每平方公里的建築數 / 8 / 255
+          float dens = texture2D(uDensTex, (vWaterP.xz - uDensO) / uDensS).r + (vN(vWaterP.xz * 0.045) - 0.5) * 0.08;  // 每平方公里的建築數 / 8 / 255（加一點雜訊，邊界才不會是直線）
           float rural = 1.0 - smoothstep(0.05, 0.2, dens);                       // 約 100 棟以下是鄉間，400 棟以上是城鎮
           float sl = 1.0 - smoothstep(0.93, 0.99, wny);
           float hi = smoothstep(50.0, 70.0, vWaterP.y);                          // 600 公尺以上的山區一律是山林
@@ -2852,9 +2864,11 @@ function updateCamera(dt) {
   scene.fog.density = 0.19 / Math.max(view.dist, 100) * ENV.fogK;
   // 雲層跟著視角走（雲的花紋用世界座標算，所以不會跟著滑動）；鏡頭穿過雲層時淡出
   const cs = Math.max(3000, view.dist * 6);
-  cloudLayer.position.set(view.x, CLOUD_Y, view.z);
+  // 雲層高度跟著地面與鏡頭距離：山區盆地（埔里約 450 公尺）或拉遠時，鏡頭才不會跑到雲層上面、隔著雲往下看
+  const cy = Math.max(CLOUD_Y, coarseH(view.x, view.z) + 100 + view.dist * 0.75);
+  cloudLayer.position.set(view.x, cy, view.z);
   cloudLayer.scale.set(cs, cs, 1);
-  cloudLayer.material.uniforms.uFade.value = clamp((Math.abs(camera.position.y - CLOUD_Y) - 8) / 60, 0, 1);
+  cloudLayer.material.uniforms.uFade.value = clamp((Math.abs(camera.position.y - cy) - 8) / 60, 0, 1);
   trafficMat.uniforms.uPx.value = renderer.getPixelRatio();
   if (snowfall.visible) {
     const ss = clamp(view.dist * 1.1, 30, 500);
