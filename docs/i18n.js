@@ -53,7 +53,7 @@ const EXACT = Object.assign({"北北基桃實景地圖": "Taipei Metro 3D Map", 
   臺北南山廣場: 'Taipei Nan Shan Plaza', 行天宮: 'Xingtian Temple', 臺北小巨蛋: 'Taipei Arena', 臺北流行音樂中心: 'Taipei Music Center', 新北市政府: 'New Taipei City Hall', 臺北市立美術館: 'Taipei Fine Arts Museum', 淡水紅毛城: 'Fort San Domingo',
   大龍峒保安宮: 'Bao-an Temple', 臺北孔廟: 'Confucius Temple', 司法大廈: 'Judicial Yuan', 臺北賓館: 'Taipei Guest House', 臺北清真寺: 'Taipei Grand Mosque', 監察院: 'Control Yuan', 臺北市政府: 'Taipei City Hall', 中山堂: 'Zhongshan Hall',
   臺大醫院舊館: 'NTU Hospital (old building)', '臺北郵局（北門）': 'Taipei Post Office', 新莊體育館: 'Xinzhuang Gymnasium', 臺北市立天文科學教育館: 'Taipei Astronomical Museum',
-  桃園機場第一航廈: 'Taoyuan Airport T1', 桃園機場第二航廈: 'Taoyuan Airport T2', 桃園巨蛋: 'Taoyuan Arena', 高鐵桃園站: 'HSR Taoyuan Station', 樂天桃園棒球場: 'Rakuten Taoyuan Baseball Stadium', 陶朱隱園: 'Agora Garden',
+  桃園機場第一航廈: 'Taoyuan Airport T1', 桃園機場第二航廈: 'Taoyuan Airport T2', 桃園巨蛋: 'Taoyuan Arena', 高鐵桃園站: 'HSR Taoyuan Station', 樂天桃園棒球場: 'Rakuten Taoyuan Baseball Stadium', 陶朱隱園: 'Agora Garden', 臺北田徑場: 'Taipei Stadium', 新莊棒球場: 'Xinzhuang Baseball Stadium', 臺大總圖書館: 'NTU Main Library', 松山機場航廈: 'Songshan Airport Terminal',
 });
 const E = (s) => (Object.prototype.hasOwnProperty.call(EXACT, s) ? EXACT[s] : s);
 const dir = (d) => DIR[d] || d;

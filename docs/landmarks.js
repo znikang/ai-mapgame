@@ -822,6 +822,10 @@ const SITES = [
   { key: 'thsr', name: '高鐵桃園站', x: -3885.9, z: -144.1, angle: -0.724, hu: 7.4, hv: 7.4, skip: [[-3890.0, -144.52]] },
   { key: 'ballpark', name: '樂天桃園棒球場', x: -4026.3, z: -4.6, angle: 0, hu: 7, hv: 7, zone: [-4030.3, -8.6, 9.2, 9.2], skip: [[-4037.35, -6.76], [-4034.41, -3.13]] },
   { key: 'agora', name: '陶朱隱園', x: -279.3, z: -381.4, angle: 0.2, hu: 3.0, hv: 3.0, skip: [[-282.25, -382.56]] },
+  { key: 'stadium', name: '臺北田徑場', x: -486.95, z: -548.4, angle: 0, hu: 8.25, hv: 10.5, skip: [[-491.79, -558.66]] },
+  { key: 'ballpark', name: '新莊棒球場', x: -1538.1, z: -452.2, angle: -1.74, sc: 0.92, hu: 7, hv: 7, zone: [-1535.2, -455.6, 9.6, 9.6], skip: [[-1538.81, -462.91]] },
+  { key: 'ntulib', name: '臺大總圖書館', x: -595.8, z: -194.05, angle: -Math.PI / 2, hu: 6.1, hv: 4.9, skip: [[-596.3, -195.54]] },
+  { key: 'tsa', name: '松山機場航廈', x: -488.5, z: -707.6, angle: 0, hu: 8.1, hv: 4.3, zone: [-482.6, -709, 22.5, 6], skip: [[-490.36, -711.81]] },
   { key: 'xingtian', name: '行天宮', x: -666.83, z: -697.5, angle: -0.04, hu: 2.5, hv: 2.9, skip: [[-669.52, -694.71]] },
 ];
 
@@ -1764,6 +1768,83 @@ LM.agora = (c) => {
   K.box(white, 5.3, 0.12, 2.1, 0, yt + 0.06, 0, { ry: at });
   K.box(c.stdMat(0.12, 0.16, 0.24, { roughness: 0.3, metalness: 0.4 }, [0.04, 0.05, 0.08]), 4.2, 0.05, 1.7, 0, yt + 0.5, 0, { ry: at });   // 屋頂的太陽能棚
   for (const u of [-1.8, 0, 1.8]) for (const v of [-0.7, 0.7]) K.cyl(white, 0.03, 0.03, 0.4, 6, u * Math.cos(at) + v * Math.sin(at), yt + 0.3, -u * Math.sin(at) + v * Math.cos(at));
+  K.done();
+};
+
+// ---------------------------------------------------------------- 臺北田徑場
+// 橢圓形的田徑場：一圈階梯看台（東西兩側比較高、上面有白色遮棚），中間是紅色跑道和草地球場，四角有照明塔。
+LM.stadium = (c, S) => {
+  const K = Kit(c), a = S.hu, b = S.hv, ia = a - 3.1, ib = b - 1.35, TAU = Math.PI * 2;
+  const seat = c.stdMat(0.2, 0.42, 0.72, { roughness: 0.8, map: tileTex() }, [0.07, 0.14, 0.24]);
+  const wall = c.stdMat(0.8, 0.8, 0.78, { side: T.DoubleSide, roughness: 0.7, map: lineTex('panel', 6, 6, '#ffffff', '#b8bcc0', 2) }, [0.3, 0.3, 0.28]);
+  const roofW = c.stdMat(0.95, 0.95, 0.96, { side: T.DoubleSide, roughness: 0.5 }, [0.45, 0.45, 0.47]);
+  const track = c.stdMat(0.7, 0.3, 0.22, { roughness: 0.9 }, [0.24, 0.1, 0.07]);
+  const grass = c.stdMat(0.28, 0.56, 0.24, { roughness: 0.9 }, [0.1, 0.2, 0.08]);
+  const white = c.stdMat(0.95, 0.95, 0.93, { roughness: 0.7 }, [0.6, 0.6, 0.58]);
+  const top = (ang) => 0.9 + 1.9 * Math.pow(Math.abs(Math.sin(ang)), 1.3);                    // 看台頂的高度：兩側高、兩端低
+  K.grid(seat, (s, t) => { const g = t * TAU; return [Math.sin(g) * L(ia, a - 0.3, s), 0.3 + s * (top(g) - 0.3), Math.cos(g) * L(ib, b - 0.3, s)]; }, 8, 72, [0, 1, 0], (s, t) => [t * 60, s * 4]);
+  K.grid(wall, (s, t) => { const g = t * TAU; return [Math.sin(g) * (a - 0.3 + 0.3 * (1 - s)), s * (top(g) + 0.25), Math.cos(g) * (b - 0.3 + 0.3 * (1 - s))]; }, 2, 72, [0, 1, 0], (s, t) => [t * 40, s * 1.5]);
+  K.cyl(wall, 1, 1, 0.3, 64, 0, 0.15, 0, { sx: ia, sz: ib, open: true });
+  for (const sx of [-1, 1]) {                                                                  // 東西兩側的遮棚
+    K.grid(roofW, (s, t) => { const g = sx * Math.PI / 2 + L(-0.95, 0.95, t); return [Math.sin(g) * L(a + 0.3, a - 2.7, s), top(g) + 0.9 + 0.55 * s, Math.cos(g) * L(b + 0.3, b - 1.2, s)]; }, 3, 24, [0, 1, 0]);
+    for (let i = 0; i <= 10; i++) { const g = sx * Math.PI / 2 + L(-0.95, 0.95, i / 10); K.rod(roofW, V3(Math.sin(g) * a, top(g), Math.cos(g) * b), V3(Math.sin(g) * (a + 0.25), top(g) + 0.92, Math.cos(g) * (b + 0.25)), 0.05); }
+  }
+  K.cyl(track, 1, 1, 0.04, 64, 0, 0.1, 0, { sx: ia - 0.15, sz: ib - 0.15 });
+  K.cyl(grass, 1, 1, 0.04, 64, 0, 0.115, 0, { sx: ia - 1.25, sz: ib - 1.25 });
+  K.ring(white, 3.3, 5.2, 0.135, 0.01, 0.05);
+  K.box(white, 6.6, 0.01, 0.05, 0, 0.14, 0);
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) { K.cyl(wall, 0.06, 0.09, 4.6, 8, sx * (a - 0.4), 2.3, sz * (b - 2.6)); K.box(roofW, 0.9, 0.6, 0.1, sx * (a - 0.4), 4.8, sz * (b - 2.6), { ry: sx * sz * 0.8 }); }
+  K.done();
+};
+
+// ---------------------------------------------------------------- 臺大總圖書館
+// 椰林大道盡頭的圖書館（1998 年）：淺褐色面磚、成排的拱窗，正面中央是高起的門樓與大拱門，朝西對著椰林大道。
+LM.ntulib = (c, S) => {
+  const K = Kit(c), hu = S.hu, hv = S.hv, H = 1.7;
+  const ww = winTex('ntu', { nx: 8, ny: 4, frame: '#b79a7c', glass: ['#2e353b', '#363d43', '#3d444a'], gx: 0.5, gy: 0.36, lit: 0.5, sill: '#d9cdb8', seed: 131 });
+  const m = { wall: c.stdMat(1, 1, 1, { roughness: 0.75, map: ww.map, emissiveMap: ww.emis }, LIT), trim: c.stdMat(0.85, 0.8, 0.7, { roughness: 0.75 }, [0.45, 0.4, 0.3]), roof: c.stdMat(0.5, 0.3, 0.24, { roughness: 0.6, map: tileTex() }, [0.14, 0.08, 0.06]) };
+  const roofD = c.stdMat(0.4, 0.24, 0.19, { side: T.DoubleSide, roughness: 0.65 }, [0.12, 0.07, 0.05]);
+  const dark = c.stdMat(0.1, 0.1, 0.12, { roughness: 0.5 }, [0.7, 0.55, 0.3]);
+  const cell = [1.6, H * 0.8];
+  block(K, m, -hu, hu, -hv, hv * 0.35, H, cell);
+  for (const sx of [-1, 1]) { block(K, m, sx * hu - 1.3 * (sx > 0 ? 1 : 0), sx * hu + 1.3 * (sx > 0 ? 0 : 1), hv * 0.35, hv * 0.8, H, cell); K.at(sx * (hu - 0.65), 0, hv * 0.3, 0); K.skirt(m.roof, { hu: 0.85, hv: hv * 0.55, iu: 0.1, iv: hv * 0.3, h: 0.5, y: H + 0.2, p: 1, fascia: roofD, cell: 0.2 }); K.at(0, 0, 0, 0); }
+  K.at(0, 0, -hv * 0.32, 0);
+  K.skirt(m.roof, { hu: hu + 0.1, hv: hv * 0.7, iu: hu * 0.7, iv: 0.3, h: 0.7, y: H + 0.2, p: 1, fascia: roofD, cell: 0.2 });
+  K.at(0, 0, 0, 0);
+  // 正面中央的門樓：大拱門、山牆
+  block(K, m, -1.5, 1.5, hv * 0.35, hv * 0.95, H + 0.8, cell);
+  K.at(0, 0, hv * 0.65, Math.PI / 2);
+  K.gable(m.roof, m.wall, { hu: hv * 0.3 + 0.1, hv: 1.6, h: 0.7, y: H + 1.0, over: 0.08, ridge: roofD, p: 1, cell: 0.2 });
+  K.at(0, 0, 0, 0);
+  K.box(dark, 1.3, 1.1, 0.06, 0, 0.55, hv * 0.95 + 0.01); K.cyl(dark, 0.65, 0.65, 0.06, 16, 0, 1.1, hv * 0.95 + 0.01, { rx: Math.PI / 2 });
+  K.stairs(m.trim, 2.6, 0.2, 3, 0.1, 0, 0, hv * 0.95);
+  for (let i = 0; i < 10; i++) for (const sx of [-1, 1]) { const x = sx * L(1.9, hu - 1.6, i / 9); K.box(dark, 0.22, 0.5, 0.04, x, 0.45, hv * 0.35 + 0.01); K.cyl(dark, 0.11, 0.11, 0.04, 10, x, 0.7, hv * 0.35 + 0.01, { rx: Math.PI / 2 }); }   // 一樓的拱窗
+  K.done();
+};
+
+// ---------------------------------------------------------------- 松山機場航廈
+// 市區裡的機場：中央是第一航廈（國際線）與屋頂上的塔台，東邊接第二航廈（國內線），北側一排空橋對著停機坪，正面朝南。
+LM.tsa = (c) => {
+  const K = Kit(c);
+  const ww = winTex('tsa', { nx: 8, ny: 3, frame: '#d8d4c8', glass: ['#3c5566', '#456070', '#34505f'], gx: 0.2, gy: 0.4, lit: 0.6, seed: 141 });
+  const m = { wall: c.stdMat(1, 1, 1, { roughness: 0.65, map: ww.map, emissiveMap: ww.emis }, LIT), trim: c.stdMat(0.9, 0.89, 0.85, { roughness: 0.65 }, [0.45, 0.43, 0.38]), roof: c.stdMat(0.55, 0.56, 0.57, { roughness: 0.7 }, [0.1, 0.1, 0.1]) };
+  const glass = c.stdMat(0.25, 0.4, 0.5, { roughness: 0.2, metalness: 0.2 }, [0.7, 0.66, 0.5]);
+  const cell = [2.4, 1.8];
+  block(K, m, -8.1, 8.1, -4.3, 4.3, 1.8, cell);                                                // 第一航廈
+  block(K, m, -5.0, 5.0, -2.6, 2.6, 2.5, cell);
+  block(K, m, 8.1, 27.9, -4.7, -0.7, 1.3, cell);                                               // 第二航廈
+  block(K, m, -16.4, -8.1, -4.1, -3.0, 0.8, cell);
+  K.box(m.trim, 13.0, 0.14, 1.8, 0, 1.25, 5.2);                                                // 正面的大雨遮
+  K.colonnade(m.trim, 6.2, 0.01, 0, 1.2, 8, 1, 0.09);
+  K.box(glass, 12.0, 1.0, 0.1, 0, 0.6, 4.33);
+  // 塔台
+  K.cyl(m.trim, 0.42, 0.5, 2.0, 12, 0, 3.5, -1.2);
+  K.cyl(m.roof, 0.7, 0.46, 0.25, 12, 0, 4.62, -1.2);
+  K.cyl(glass, 0.78, 0.66, 0.5, 12, 0, 5.0, -1.2);
+  K.cyl(m.roof, 0.6, 0.84, 0.14, 12, 0, 5.32, -1.2);
+  K.cyl(m.trim, 0.015, 0.03, 0.9, 6, 0, 5.85, -1.2);
+  // 北側的空橋
+  for (const x of [-2.9, 2.4, 8.5, 15.5, 22.4, 27.9]) { K.box(m.trim, 0.45, 0.4, 2.6, x, 0.75, -5.8); K.cyl(m.roof, 0.3, 0.3, 0.5, 10, x, 0.75, -7.2); K.box(m.roof, 0.12, 0.55, 0.12, x, 0.28, -6.4); }
   K.done();
 };
 

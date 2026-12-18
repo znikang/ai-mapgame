@@ -593,6 +593,7 @@ function addSites() {
     const g = new T.Group();
     g.position.set(S.x, coarseH(S.x, S.z) - 0.02, S.z);
     g.rotation.y = S.angle;
+    if (S.sc) g.scale.setScalar(S.sc);
     if (lmDetail(S.key, g, S)) { scene.add(g); addSprite(S.name, S.x, S.z, 'place', 2); if (S.zone) lmZone(S.zone[0], S.zone[1], 0, S.zone[2], S.zone[3]); else lmZone(S.x, S.z, S.angle, S.hu + (S.pad || 0.3), S.hv + (S.pad || 0.3)); }
   }
 }
