@@ -6,7 +6,7 @@ window.TT_DISASTER = function (M) {
 'use strict';
 const API = 'https://tt-disaster.znikang-3b7.workers.dev';
 const T = M.T, $ = (id) => document.getElementById(id), clamp = M.clamp;
-const D = { on: false, alerts: null, districts: null, rain: null, wx: false, wxLast: 0, err: '', timer: 0, objs: [], open: null, last: 0, rainMesh: null, rainLabels: [] };
+const D = { on: false, alerts: null, districts: null, rain: null, temp: null, wx: false, wxMode: 'rain', wxLast: 0, tempLabels: [], err: '', timer: 0, objs: [], open: null, last: 0, rainMesh: null, rainLabels: [] };
 const norm = (s) => String(s || '').replace(/台/g, '臺').replace(/\s/g, '');
 const esc = (s) => String(s || '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 // 沒附顏色的示警，依類型配色
@@ -35,8 +35,11 @@ async function load() {
   if (D.on) { draw(); panel(); }
 }
 async function loadRain() {
-  try { const r = await fetch(API + '/rain', { cache: 'no-store' }); if (!r.ok) throw new Error('HTTP ' + r.status); D.rain = await r.json(); D.wxErr = ''; }
-  catch (e) { D.wxErr = '暫時連不上資料來源（' + (e.message || e) + '）'; }
+  try {
+    const [r, w] = await Promise.all([fetch(API + '/rain', { cache: 'no-store' }), fetch(API + '/wx', { cache: 'no-store' })]);
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    D.rain = await r.json(); D.temp = w.ok ? await w.json() : null; D.wxErr = '';
+  } catch (e) { D.wxErr = '暫時連不上資料來源（' + (e.message || e) + '）'; }
   D.wxLast = Date.now();
   if (D.wx) wxPanel();
 }
@@ -131,7 +134,7 @@ function drawRain() {
     D.rainCap = new T.InstancedMesh(new T.SphereGeometry(1, 16, 10), new T.MeshBasicMaterial({ fog: false }), 600);
     for (const m of [D.rainMesh, D.rainCap]) { m.frustumCulled = false; m.renderOrder = 22; m.count = 0; }
   }
-  if (!D.wx || !st.length) { for (const m of [D.rainMesh, D.rainCap]) if (m.parent) M.scene.remove(m); for (const l of D.rainLabels) if (l) l.visible = false; return; }
+  if (!D.wx || D.wxMode !== 'rain' || !st.length) { for (const m of [D.rainMesh, D.rainCap]) if (m.parent) M.scene.remove(m); for (const l of D.rainLabels) if (l) l.visible = false; return; }
   if (!D.rainMesh.parent) { M.scene.add(D.rainMesh); M.scene.add(D.rainCap); }
   const m4 = new T.Matrix4(), q = new T.Quaternion(), c = new T.Color(), s = clamp(M.view.dist / 120, 0.8, 16), pulse = 1 + 0.12 * Math.sin(performance.now() / 300);
   let n = 0;
@@ -157,8 +160,42 @@ function drawRain() {
   }
   for (let i = near.length; i < D.rainLabels.length; i++) if (D.rainLabels[i]) D.rainLabels[i].visible = false;
 }
+// ---- 氣溫：每個氣象站一根細桿，頂端的球顏色看氣溫（氣象署自動氣象站，整點資料）----
+const TEMPCOL = [[8, '#3b5bff'], [12, '#3f8cff'], [16, '#43c0ff'], [19, '#4fd8b0'], [22, '#8fdc5a'], [25, '#e6d84a'], [28, '#ffb23a'], [31, '#ff7a2a'], [34, '#ff3b2b'], [1e9, '#d42b8f']];
+const tempCol = (t) => { for (const [v, c] of TEMPCOL) if (t < v) return c; return '#d42b8f'; };
+const tempSt = () => (D.temp && D.temp.st ? D.temp.st.filter((s) => s[3] != null && s[1] > 24.66 && s[1] < 25.31 && s[2] > 121.27 && s[2] < 122.02) : []);
+function drawTemp() {
+  const st = tempSt();
+  if (!D.tMesh) {
+    D.tMesh = new T.InstancedMesh(new T.CylinderGeometry(0.5, 0.5, 1, 8).translate(0, 0.5, 0), new T.MeshBasicMaterial({ fog: false, color: 0xdde6ee }), 300);
+    D.tCap = new T.InstancedMesh(new T.SphereGeometry(1, 18, 12), new T.MeshBasicMaterial({ fog: false }), 300);
+    for (const m of [D.tMesh, D.tCap]) { m.frustumCulled = false; m.renderOrder = 22; m.count = 0; }
+  }
+  if (!D.wx || D.wxMode !== 'temp' || !st.length) { for (const m of [D.tMesh, D.tCap]) if (m.parent) M.scene.remove(m); for (const l of D.tempLabels) if (l) l.visible = false; return; }
+  if (!D.tMesh.parent) { M.scene.add(D.tMesh); M.scene.add(D.tCap); }
+  const m4 = new T.Matrix4(), q = new T.Quaternion(), c = new T.Color(), s = clamp(M.view.dist / 120, 0.8, 16), h = 14 * s, r = 2.4 * s;
+  let n = 0;
+  for (const v of st) {
+    const [x, z] = M.ll(v[2], v[1]), y = M.heightAt(x, z);
+    m4.compose(new T.Vector3(x, y, z), q, new T.Vector3(0.5 * s, h, 0.5 * s)); D.tMesh.setMatrixAt(n, m4);
+    m4.compose(new T.Vector3(x, y + h + r * 0.7, z), q, new T.Vector3(r, r, r)); D.tCap.setMatrixAt(n, m4); D.tCap.setColorAt(n, c.set(tempCol(v[3])));
+    n++;
+  }
+  for (const m of [D.tMesh, D.tCap]) { m.count = n; m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; }
+  // 拉近時，最近的 30 站掛「站名 氣溫」
+  const near = M.view.dist < 1500 ? st.map((v) => { const [x, z] = M.ll(v[2], v[1]); return { v, x, z, d: Math.hypot(x - M.view.x, z - M.view.z) }; }).filter((o) => o.d < M.view.dist * 1.5).sort((a, b) => a.d - b.d).slice(0, 30) : [];
+  const ls = clamp(M.view.dist * 0.13, 4, 120);
+  for (let i = 0; i < near.length; i++) {
+    const o = near[i], txt = o.v[0] + ' ' + o.v[3].toFixed(1) + '°';
+    let sp = D.tempLabels[i];
+    if (!sp || sp.userData.t !== txt) { if (sp) { M.scene.remove(sp); sp.material.dispose(); } sp = D.tempLabels[i] = label(txt, new T.Color(tempCol(o.v[3]))); sp.userData.t = txt; M.scene.add(sp); }
+    sp.visible = true;
+    sp.position.set(o.x, M.heightAt(o.x, o.z) + h + r * 1.6, o.z); sp.scale.set(ls, ls * 0.1875, 1);
+  }
+  for (let i = near.length; i < D.tempLabels.length; i++) if (D.tempLabels[i]) D.tempLabels[i].visible = false;
+}
 function frame(dt) {
-  drawRain();
+  drawRain(); drawTemp();
   if (D.wx && Date.now() - D.wxLast > 60000 && !D.wxLoading) { D.wxLoading = true; loadRain().finally(() => { D.wxLoading = false; }); }
   if (!D.on) return;
   const s = clamp(M.view.dist * 0.11, 3, 160);
@@ -196,10 +233,21 @@ $('disList').addEventListener('click', (e) => {
   panel();
 });
 function wxPanel() {
-  const R = D.rain, rs = rainSt();
-  $('wxMeta').innerHTML = D.wxErr ? '<span style="color:#ff8d8d">' + esc(D.wxErr) + '</span>' : !R ? '讀取中…' :
-    '雨量站 ' + rs.length + ' 站，觀測時間 ' + esc(fmt(R.time)) + '<br>' + (rs.some((s) => s[3] > 0) ? '過去 1 小時最大：' + rs.slice().sort((a, b) => b[3] - a[3]).slice(0, 3).map((s) => esc(s[0]) + ' <b>' + s[3] + '</b> mm').join('、') : '過去 1 小時北北基都<b>沒有下雨</b>');
+  const R = D.rain, rs = rainSt(), W = D.temp, ts = tempSt(), rain = D.wxMode === 'rain';
+  for (const k of ['rain', 'temp']) $('wxMode_' + k).classList.toggle('on', D.wxMode === k);
+  $('wxLegendRain').style.display = rain ? '' : 'none'; $('wxLegendTemp').style.display = rain ? 'none' : '';
+  if (D.wxErr) { $('wxMeta').innerHTML = '<span style="color:#ff8d8d">' + esc(D.wxErr) + '</span>'; return; }
+  if (rain) {
+    $('wxMeta').innerHTML = !R ? '讀取中…' : '雨量站 ' + rs.length + ' 站，觀測時間 ' + esc(fmt(R.time)) + '<br>' + (rs.some((s) => s[3] > 0) ? '過去 1 小時最大：' + rs.slice().sort((a, b) => b[3] - a[3]).slice(0, 3).map((s) => esc(s[0]) + ' <b>' + s[3] + '</b> mm').join('、') : '過去 1 小時北北基都<b>沒有下雨</b>');
+    return;
+  }
+  if (!W || !ts.length) { $('wxMeta').innerHTML = W ? '目前沒有氣溫資料' : '讀取中…'; return; }
+  const by = ts.slice().sort((a, b) => b[3] - a[3]), tp = ts.find((s) => s[0] === '臺北'), avg = ts.reduce((a, s) => a + s[3], 0) / ts.length;
+  $('wxMeta').innerHTML = '氣象站 ' + ts.length + ' 站，觀測時間 ' + esc(fmt(W.time)) + '<br>' +
+    (tp ? '臺北站 <b>' + tp[3].toFixed(1) + '°C</b>　濕度 ' + (tp[4] != null ? tp[4] + '%' : '—') + (tp[7] ? '　' + esc(tp[7]) : '') + (tp[8] != null ? '　今日 ' + tp[9] + '～' + tp[8] + '°' : '') + '<br>' : '') +
+    '平均 <b>' + avg.toFixed(1) + '°</b>　最高 ' + esc(by[0][0]) + ' <b>' + by[0][3].toFixed(1) + '°</b>　最低 ' + esc(by[by.length - 1][0]) + ' <b>' + by[by.length - 1][3].toFixed(1) + '°</b>';
 }
+for (const k of ['rain', 'temp']) $('wxMode_' + k).addEventListener('click', () => { D.wxMode = k; wxPanel(); $('wxMode_' + k).blur(); });
 function wxToggle(on) {
   D.wx = on;
   $('wx').style.display = on ? 'block' : 'none';
@@ -219,7 +267,13 @@ $('disClose').addEventListener('click', () => toggle(false));
 // 點雨量柱附近：顯示那一站的雨量
 const prevClick = M.onClick;
 M.onClick = (x, z) => {
-  if (D.wx) {
+  if (D.wx && D.wxMode === 'temp') {
+    let best = null, bd = clamp(M.view.dist * 0.05, 3, 60);
+    for (const v of tempSt()) { const [sx, sz] = M.ll(v[2], v[1]), d = Math.hypot(sx - x, sz - z); if (d < bd) { bd = d; best = v; } }
+    const dir = (d) => d == null ? '' : ['北', '東北', '東', '東南', '南', '西南', '西', '西北'][Math.round(d / 45) % 8] + '風';
+    if (best) { M.toast(best[0] + ' 氣象站　' + best[3].toFixed(1) + '°C' + (best[4] != null ? '　濕度 ' + best[4] + '%' : '') + (best[6] != null ? '　' + dir(best[5]) + ' ' + best[6] + ' m/s' : '') + (best[7] ? '　' + best[7] : '') + (best[8] != null ? '　今日 ' + best[9] + '～' + best[8] + '°' : '')); return true; }
+  }
+  if (D.wx && D.wxMode === 'rain') {
     let best = null, bd = clamp(M.view.dist * 0.05, 3, 60);
     for (const v of rainSt()) { const [sx, sz] = M.ll(v[2], v[1]), d = Math.hypot(sx - x, sz - z); if (d < bd) { bd = d; best = v; } }
     if (best) { M.toast(best[0] + ' 雨量站　過去 1 小時 ' + (best[3] || 0) + ' mm　今日累積 ' + (best[5] != null ? best[5] : '—') + ' mm　24 小時 ' + (best[4] != null ? best[4] : '—') + ' mm'); return true; }

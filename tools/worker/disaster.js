@@ -2,10 +2,11 @@
 // 部署在使用者自己的 Cloudflare 帳號；KV 綁定名稱 KV；氣象署授權碼放在 Secret CWA_KEY（沒有就不抓雨量）。
 //   每分鐘：抓國家災害防救科技中心「災害示警公開資料平台」的 JSON 摘要，新的示警再去抓 CAP 詳細內容
 //           （對方要求兩次請求間隔 3 秒以上，所以一次最多抓 10 則、每則間隔 3.2 秒）
-//   每 10 分鐘：有 CWA_KEY 時抓氣象署自動雨量站（只留臺北市、新北市、基隆市）
+//   每 10 分鐘：有 CWA_KEY 時抓氣象署自動雨量站、自動氣象站（只留臺北市、新北市、基隆市）
 //   GET /alerts    北北基相關的有效示警（地圖用）
 //   GET /districts 北北基與周邊的行政區界（事先放進 KV，不會變）
 //   GET /rain      雨量站
+//   GET /wx        氣象站（氣溫、濕度、風、天氣）
 // 只有內容變了才寫 KV（免費方案每天寫入 1,000 次）。
 const FEED = 'https://alerts.ncdr.nat.gov.tw/JSONAtomFeeds.ashx';
 const UA = { 'User-Agent': 'tt-map/1.0 (github.com/znikang/ai-mapgame)' };
@@ -109,6 +110,36 @@ async function updateRain(env) {
   return 'rain stations ' + out.length;
 }
 
+// 自動氣象站（整點）：氣溫、濕度、風、天氣現象、今日高低溫
+async function updateWx(env) {
+  if (!env.CWA_KEY) return 'no key';
+  const u = 'https://opendata.cwa.gov.tw/api/v1/rest/datastore/O-A0001-001?format=JSON&Authorization=' + encodeURIComponent(env.CWA_KEY);
+  const r = await fetch(u, { headers: UA });
+  if (!r.ok) return 'wx ' + r.status;
+  const j = JSON.parse(await r.text());
+  const st = (j.records && j.records.Station) || [];
+  const num = (v) => { const n = +v; return isFinite(n) && n > -90 ? n : null; };
+  const out = [];
+  let t = '';
+  for (const s of st) {
+    const g = s.GeoInfo || {};
+    if (!REGION.test(g.CountyName || '')) continue;
+    const co = (g.Coordinates || []).find((c) => /WGS84/i.test(c.CoordinateName)) || (g.Coordinates || [])[0];
+    if (!co) continue;
+    const w = s.WeatherElement || {}, ex = w.DailyExtreme || {};
+    const hi = ex.DailyHigh && ex.DailyHigh.TemperatureInfo && num(ex.DailyHigh.TemperatureInfo.AirTemperature);
+    const lo = ex.DailyLow && ex.DailyLow.TemperatureInfo && num(ex.DailyLow.TemperatureInfo.AirTemperature);
+    const temp = num(w.AirTemperature);
+    if (temp == null) continue;
+    if (s.ObsTime && s.ObsTime.DateTime > t) t = s.ObsTime.DateTime;
+    out.push([s.StationName, r5(+co.StationLatitude), r5(+co.StationLongitude), temp, num(w.RelativeHumidity), num(w.WindDirection), num(w.WindSpeed), (w.Weather && w.Weather !== '-99') ? w.Weather : '', hi, lo, num(g.StationAltitude)]);
+  }
+  const val = JSON.stringify({ time: t, fields: ['name', 'lat', 'lon', 'temp', 'rh', 'wdir', 'wspd', 'weather', 'hi', 'lo', 'alt'], st: out });
+  const old = await env.KV.get('wx');
+  if (old !== val) await env.KV.put('wx', val);
+  return 'wx stations ' + out.length;
+}
+
 const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET', 'content-type': 'application/json; charset=utf-8' };
 export default {
   async fetch(req, env) {
@@ -122,17 +153,18 @@ export default {
       const body = JSON.stringify({ source: '國家災害防救科技中心 災害示警公開資料平台', feedUpdated: s.feedUpdated, total: Object.keys(s.items).length, items: list });
       return new Response(body, { headers: { ...CORS, 'cache-control': 'public, max-age=30' } });
     }
-    if (url.pathname === '/districts' || url.pathname === '/rain') {
-      const v = await env.KV.get(url.pathname.slice(1), { cacheTtl: url.pathname === '/rain' ? 60 : 3600 });
-      return new Response(v || 'null', { headers: { ...CORS, 'cache-control': 'public, max-age=' + (url.pathname === '/rain' ? 60 : 86400) } });
+    if (url.pathname === '/districts' || url.pathname === '/rain' || url.pathname === '/wx') {
+      const v = await env.KV.get(url.pathname.slice(1), { cacheTtl: url.pathname === '/districts' ? 3600 : 60 });
+      return new Response(v || 'null', { headers: { ...CORS, 'cache-control': 'public, max-age=' + (url.pathname === '/districts' ? 86400 : 60) } });
     }
-    return new Response(JSON.stringify({ ok: true, paths: ['/alerts', '/districts', '/rain'] }), { headers: CORS });
+    return new Response(JSON.stringify({ ok: true, paths: ['/alerts', '/districts', '/rain', '/wx'] }), { headers: CORS });
   },
   async scheduled(ev, env, ctx) {
     const log = [];
     try { log.push(await updateAlerts(env)); } catch (e) { log.push('alerts error ' + String(e).slice(0, 120)); }
     const m = new Date(ev.scheduledTime).getUTCMinutes();
     if (m % 10 === 3) { try { log.push(await updateRain(env)); } catch (e) { log.push('rain error ' + String(e).slice(0, 120)); } }
+    if (m % 10 === 6) { try { log.push(await updateWx(env)); } catch (e) { log.push('wx error ' + String(e).slice(0, 120)); } }
     console.log(log.join(' | '));
   },
 };
