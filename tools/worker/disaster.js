@@ -89,7 +89,7 @@ async function updateAlerts(env) {
 
 async function updateRain(env) {
   if (!env.CWA_KEY) return 'no key';
-  const u = 'https://opendata.cwa.gov.tw/api/v1/rest/datastore/O-A0002-001?format=JSON&Authorization=' + encodeURIComponent(env.CWA_KEY);
+  const u = 'https://opendata.cwa.gov.tw/api/v1/rest/datastore/O-A0002-001?format=JSON&Authorization=' + encodeURIComponent(String(env.CWA_KEY).trim());
   const r = await fetch(u, { headers: UA });
   if (!r.ok) return 'rain ' + r.status;
   const txt = await r.text();
@@ -116,7 +116,7 @@ async function updateRain(env) {
 // 自動氣象站（整點）：氣溫、濕度、風、天氣現象、今日高低溫
 async function updateWx(env) {
   if (!env.CWA_KEY) return 'no key';
-  const u = 'https://opendata.cwa.gov.tw/api/v1/rest/datastore/O-A0001-001?format=JSON&Authorization=' + encodeURIComponent(env.CWA_KEY);
+  const u = 'https://opendata.cwa.gov.tw/api/v1/rest/datastore/O-A0001-001?format=JSON&Authorization=' + encodeURIComponent(String(env.CWA_KEY).trim());
   const r = await fetch(u, { headers: UA });
   if (!r.ok) return 'wx ' + r.status;
   const j = JSON.parse(await r.text());
@@ -146,7 +146,7 @@ async function updateWx(env) {
 // 綜觀氣象站（每 10 分鐘）：天氣現象、能見度、日照、風、陣風、紫外線
 async function updateSyn(env) {
   if (!env.CWA_KEY) return 'no key';
-  const r = await fetch('https://opendata.cwa.gov.tw/api/v1/rest/datastore/O-A0003-001?format=JSON&Authorization=' + encodeURIComponent(env.CWA_KEY), { headers: UA });
+  const r = await fetch('https://opendata.cwa.gov.tw/api/v1/rest/datastore/O-A0003-001?format=JSON&Authorization=' + encodeURIComponent(String(env.CWA_KEY).trim()), { headers: UA });
   if (!r.ok) return 'syn ' + r.status;
   const j = JSON.parse(await r.text());
   const st = (j.records && j.records.Station) || [];
@@ -173,7 +173,7 @@ async function updateSyn(env) {
 const RBOX = [121.25, 24.6, 122.05, 25.35];
 async function updateRadar(env) {
   if (!env.CWA_KEY) return 'no key';
-  const r = await fetch('https://opendata.cwa.gov.tw/fileapi/v1/opendataapi/O-A0059-001?downloadType=WEB&format=JSON&Authorization=' + encodeURIComponent(env.CWA_KEY), { headers: UA });
+  const r = await fetch('https://opendata.cwa.gov.tw/fileapi/v1/opendataapi/O-A0059-001?downloadType=WEB&format=JSON&Authorization=' + encodeURIComponent(String(env.CWA_KEY).trim()), { headers: UA });
   if (!r.ok) return 'radar ' + r.status;
   const txt = await r.text();
   const head = txt.slice(0, 4000);
@@ -207,7 +207,7 @@ async function updateRadar(env) {
 // 空氣品質（環境部 AQI，每小時）：需要環境部資料開放平臺的 api_key，放在 Secret MOENV_KEY
 async function updateAqi(env) {
   if (!env.MOENV_KEY) return 'aqi no key';
-  const r = await fetch('https://data.moenv.gov.tw/api/v2/aqx_p_432?format=JSON&limit=1000&api_key=' + encodeURIComponent(env.MOENV_KEY), { headers: UA });
+  const r = await fetch('https://data.moenv.gov.tw/api/v2/aqx_p_432?format=JSON&limit=1000&api_key=' + encodeURIComponent(String(env.MOENV_KEY).trim()), { headers: UA });
   if (!r.ok) return 'aqi ' + r.status;
   const txt = await r.text();
   if (txt[0] !== '{' && txt[0] !== '[') return 'aqi bad ' + txt.slice(0, 40);
