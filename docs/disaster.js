@@ -285,8 +285,8 @@ const WNAME = { clear: '晴', cloudy: '多雲', overcast: '陰', rain: '下雨',
 const dirName = (d) => d == null ? '' : ['北', '東北', '東', '東南', '南', '西南', '西', '西北'][Math.round(d / 45) % 8] + '風';
 function wxPanel() {
   const N = D.now;
-  const ts = tempSt(), tp = ts.find((x) => x[0] === '臺北'), avg = ts.length ? ts.reduce((q, x) => q + x[3], 0) / ts.length : null;
-  const tline = tp ? '　臺北 <b>' + tp[3].toFixed(1) + '°C</b>' + (tp[4] != null ? ' 濕度 ' + tp[4] + '%' : '') : avg != null ? '　平均 <b>' + avg.toFixed(1) + '°C</b>' : '';
+  const ts0 = tempSt(), tp0 = ts0.find((x) => x[0] === '臺北'), avg0 = ts0.length ? ts0.reduce((q, x) => q + x[3], 0) / ts0.length : null;
+  const tline = tp0 ? '　臺北 <b>' + tp0[3].toFixed(1) + '°C</b>' + (tp0[4] != null ? ' 濕度 ' + tp0[4] + '%' : '') : avg0 != null ? '　平均 <b>' + avg0.toFixed(1) + '°C</b>' : '';
   $('wxNow').innerHTML = !N ? '' : '地圖已換成<b>現在的天氣</b>：' + WNAME[N.w] + tline + '（' + esc(N.why) + '）' + (N.dir != null ? '　' + dirName(N.dir) + ' 平均 ' + N.spd.toFixed(1) + ' m/s' : '') +
     '<br><span>時間已對到現在，雲和雨照風向飄' + (M.rainU.uMaskOn.value ? '，雨只下在雷達有回波的地方' : '') + '。雷達 ' + esc(fmt(D.radar && D.radar.time)) + '、測站 ' + esc(fmt(D.syn && D.syn.time)) + '</span>';
   const R = D.rain, rs = rainSt(), W = D.temp, ts = tempSt(), rain = D.wxMode === 'rain';
