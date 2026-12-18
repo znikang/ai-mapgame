@@ -18,6 +18,8 @@
       beam: c.stdMat(0.16, 0.38, 0.36, { roughness: 0.6 }, [0.06, 0.16, 0.14]),
       tile: c.stdMat(tc[0], tc[1], tc[2], { roughness: 0.5, map: tt }, [tc[0] * 0.28, tc[1] * 0.25, tc[2] * 0.2]),
       tileD: c.stdMat(tc[0] * 0.76, tc[1] * 0.7, tc[2] * 0.6, { side: T.DoubleSide, roughness: 0.55 }, [0.2, 0.08, 0.02]),
+      wall2: c.stdMat(0.62, 0.12, 0.08, { roughness: 0.65 }, [0.22, 0.05, 0.02]),
+      gableWall: c.stdMat(0.62, 0.12, 0.08, { roughness: 0.65 }, [0.15, 0.04, 0.02]),
       ridge: o.ridge ? c.stdMat(o.ridge[0], o.ridge[1], o.ridge[2], { roughness: 0.5 }, [o.ridge[0] * 0.4, o.ridge[1] * 0.4, o.ridge[2] * 0.4]) : c.stdMat(0.2, 0.52, 0.42, { roughness: 0.5 }, [0.08, 0.24, 0.18]),
     };
   };
@@ -399,7 +401,7 @@
   // 1961 年落成的黑色釋迦牟尼佛坐像，高 22 公尺（連蓮座），坐在八卦山頂的平台上，面向西邊的彰化市區。
   LM.bagua = (c, S) => {
     const K = Kit(c), gh = S.gh || (() => 0);
-    const bronze = c.stdMat(0.27, 0.26, 0.24, { roughness: 0.45, metalness: 0.35 }, [0.04, 0.04, 0.04]);
+    const bronze = c.stdMat(0.27, 0.26, 0.24, { roughness: 0.45, metalness: 0.35 }, [0.12, 0.11, 0.09]);   // 晚上有投光燈照著
     const stone = c.stdMat(0.78, 0.76, 0.7, { roughness: 0.85 }, [0.25, 0.24, 0.2]);
     const sph = (r, sx, sy, sz, x, y, z, o) => K.add(bronze, new T.SphereGeometry(r, 20, 14).scale(sx, sy, sz), x, y, z, o);
     let lo = 0; for (const [x, z] of [[-1, -1], [1, -1], [-1, 1], [1, 1], [0, 0]]) lo = Math.min(lo, gh(x, z));
@@ -445,7 +447,7 @@
       tile: c.stdMat(0.95, 0.68, 0.14, { roughness: 0.4, map: tt }, [0.35, 0.22, 0.03]),
       tileD: c.stdMat(0.75, 0.5, 0.1, { side: T.DoubleSide, roughness: 0.5 }, [0.25, 0.15, 0.02]),
       ridge: c.stdMat(0.9, 0.55, 0.1, { roughness: 0.45 }, [0.35, 0.2, 0.03]),
-      wall2: c.stdMat(0.66, 0.1, 0.07, { roughness: 0.6 }, [0.5, 0.12, 0.05]),
+      wall2: c.stdMat(0.66, 0.1, 0.07, { roughness: 0.6 }, [0.2, 0.05, 0.02]),
     };
     const lvl = (z0, z1) => { let y = -1e9; for (const x of [-2.4, 0, 2.4]) for (const z of [z0, z1]) y = Math.max(y, gh(x, z)); return y; };
     const pad = (z0, z1, y, hu) => { let lo = 1e9; for (const x of [-hu, 0, hu]) for (const z of [z0, z1]) lo = Math.min(lo, gh(x, z)); K.box(m.base, hu * 2, y - lo + 0.4, z1 - z0, 0, (y + lo - 0.4) / 2, (z0 + z1) / 2); K.ring(m.base, hu - 0.02, (z1 - z0) / 2 - 0.02, y, 0.06, 0.02); };
@@ -483,8 +485,8 @@
     const g = cv.getContext('2d'); g.fillStyle = '#ffffff'; g.fillRect(0, 0, 64, 64); g.strokeStyle = '#b89a52'; g.lineWidth = 3;
     g.beginPath(); g.moveTo(0, 0); g.lineTo(64, 64); g.moveTo(64, 0); g.lineTo(0, 64); g.stroke();
     const tex = mkTex(cv);
-    const tile = c.stdMat(0.93, 0.8, 0.45, { roughness: 0.35, map: tex, side: T.DoubleSide }, [0.3, 0.24, 0.1]);
-    const glass = c.stdMat(0.25, 0.3, 0.32, { roughness: 0.2, metalness: 0.3, side: T.DoubleSide }, [0.9, 0.75, 0.45]);
+    const tile = c.stdMat(0.93, 0.8, 0.45, { roughness: 0.35, map: tex, side: T.DoubleSide }, [0.12, 0.1, 0.04]);
+    const glass = c.stdMat(0.25, 0.3, 0.32, { roughness: 0.2, metalness: 0.3, side: T.DoubleSide }, [0.6, 0.5, 0.3]);
     const conc = c.stdMat(0.72, 0.71, 0.68, { roughness: 0.85 }, [0.2, 0.2, 0.19]);
     const XE = 1.25, ZW = 0.98, ZE = 0.12, HT = 1.55, HE = 1.92, gap = 0.04;
     K.box(conc, 2.7, 0.04, 2.0, 0, 0.02, 0);
@@ -504,7 +506,7 @@
   // 1908 年為縱貫線通車典禮蓋的雙亭：兩座相連的木造涼亭立在日月湖上，陡峭的四坡屋頂、白色的欄杆與柱子。
   LM.lakepav = (c) => {
     const K = Kit(c);
-    const white = c.stdMat(0.95, 0.94, 0.9, { roughness: 0.6 }, [0.6, 0.58, 0.5]);
+    const white = c.stdMat(0.95, 0.94, 0.9, { roughness: 0.6 }, [0.3, 0.29, 0.25]);
     const wood = c.stdMat(0.55, 0.3, 0.2, { roughness: 0.7 }, [0.35, 0.18, 0.08]);
     const roof = c.stdMat(0.42, 0.22, 0.16, { roughness: 0.6 }, [0.1, 0.05, 0.03]);
     const deck = c.stdMat(0.62, 0.6, 0.56, { roughness: 0.85 }, [0.2, 0.2, 0.18]);
@@ -539,7 +541,7 @@
     const ww = winTex('c_cien', { nx: 4, ny: 1, frame: '#efe9dc', glass: ['#7c1d14', '#5a1510'], gx: 0.55, gy: 0.35, lit: 0.5, seed: 81 });
     const wall = c.stdMat(1, 1, 1, { roughness: 0.7, map: ww.map, emissiveMap: ww.emis }, LIT);
     const tile = c.stdMat(0.92, 0.6, 0.15, { roughness: 0.45, map: tt }, [0.3, 0.18, 0.03]);
-    const red = c.stdMat(0.62, 0.12, 0.08, { roughness: 0.6 }, [0.5, 0.14, 0.05]);
+    const red = c.stdMat(0.62, 0.12, 0.08, { roughness: 0.6 }, [0.18, 0.05, 0.02]);
     const white = c.stdMat(0.92, 0.9, 0.85, { roughness: 0.75 }, [0.3, 0.29, 0.26]);
     const gold = c.stdMat(0.9, 0.7, 0.2, { roughness: 0.35, metalness: 0.5 }, [0.5, 0.35, 0.05]);
     let lo = 0; for (let i = 0; i < 8; i++) lo = Math.min(lo, gh(Math.cos(i) * 0.9, Math.sin(i) * 0.9));
@@ -756,7 +758,8 @@
       tile: c.stdMat(0.32, 0.33, 0.35, { roughness: 0.55, map: tt }, [0.05, 0.05, 0.06]),
       tileD: c.stdMat(0.24, 0.25, 0.27, { side: T.DoubleSide, roughness: 0.6 }, [0.04, 0.04, 0.05]),
       ridge: c.stdMat(0.2, 0.2, 0.22, { roughness: 0.5 }, [0.03, 0.03, 0.04]),
-      wall2: c.stdMat(0.95, 0.93, 0.88, { roughness: 0.7 }, [0.4, 0.38, 0.32]),
+      wall2: c.stdMat(0.95, 0.93, 0.88, { roughness: 0.7 }, [0.18, 0.17, 0.14]),
+      gableWall: c.stdMat(0.95, 0.93, 0.88, { roughness: 0.7 }, [0.12, 0.11, 0.09]),
     };
     let lo = 0, hi = -1e9; for (const x of [-1.2, 0, 1.2]) for (const z of [-1.2, 0, 1.2]) { lo = Math.min(lo, gh(x, z)); hi = Math.max(hi, gh(x, z)); }
     const y0 = hi + 0.2;
@@ -864,14 +867,14 @@
   // 文心森林公園裡的露天劇場（2013）：舞台上方是三片層層疊起、像花瓣又像雲的白色曲面屋殼，前面是草坡觀眾席。
   LM.amph = (c) => {
     const K = Kit(c);
-    const shell = c.stdMat(0.96, 0.96, 0.95, { roughness: 0.45, side: T.DoubleSide }, [0.55, 0.55, 0.6]);
+    const shell = c.stdMat(0.96, 0.96, 0.95, { roughness: 0.45, side: T.DoubleSide }, [0.28, 0.28, 0.32]);
     const under = c.stdMat(0.8, 0.82, 0.86, { roughness: 0.5, side: T.DoubleSide }, [0.4, 0.42, 0.5]);
     const stage = c.stdMat(0.42, 0.3, 0.22, { roughness: 0.7 }, [0.15, 0.1, 0.06]);
     const conc = c.stdMat(0.78, 0.77, 0.74, { roughness: 0.85 }, [0.25, 0.24, 0.22]);
     const grass = c.stdMat(0.3, 0.55, 0.25, { roughness: 0.9 }, [0.08, 0.15, 0.06]);
     K.cyl(conc, 2.4, 2.5, 0.2, 40, 0, 0.1, -0.2);
     K.box(stage, 3.2, 0.06, 2.4, 0, 0.23, -0.5);
-    K.box(c.stdMat(0.3, 0.3, 0.32, { roughness: 0.6 }), 3.0, 1.0, 0.6, 0, 0.7, -3.6);              // 後台
+    K.box(conc, 2.6, 0.9, 0.8, 0, 0.6, -2.9);              // 後台
     // 三片曲面屋殼：後面最高最大、往前一片比一片低、往觀眾那邊翹起
     // 三片四分之一球殼：一片比一片小、往前疊，開口朝向觀眾（+z）
     for (const [r, z, sx, sy] of [[2.7, -1.2, 1.15, 0.95], [2.15, -0.35, 1.2, 0.92], [1.6, 0.45, 1.25, 0.9]]) {
@@ -893,7 +896,7 @@
   // 日本建築師團紀彥設計（2011）：兩道清水混凝土的長翼像手臂一樣環抱中間的水池，其中一翼的屋頂是一路斜下到地面的步道。
   LM.xiangshan = (c, S) => {
     const K = Kit(c), gh = S.gh || (() => 0);
-    const cw = winTex('c_xsvc', { nx: 6, ny: 3, frame: '#b9b6ae', glass: ['#b9b6ae', '#3c464c', '#b9b6ae'], gx: 0.02, gy: 0.0, lit: 0.6, seed: 141 });
+    const cw = winTex('c_xsvc2', { nx: 4, ny: 2, frame: '#bcb9b1', glass: ['#3c464c', '#435059'], gx: 0.04, gy: 0.62, lit: 0.45, seed: 141 });
     const conc = c.stdMat(1, 1, 1, { roughness: 0.85, map: cw.map, emissiveMap: cw.emis }, LIT);
     const roof = c.stdMat(0.7, 0.69, 0.66, { roughness: 0.9 }, [0.2, 0.2, 0.19]);
     const water = c.stdMat(0.25, 0.42, 0.5, { roughness: 0.1, metalness: 0.3 }, [0.05, 0.1, 0.14]);
@@ -903,9 +906,9 @@
     const y0 = lo - 0.3;
     // A 翼：北段是兩層樓，往南的那一臂屋頂一路斜到地面
     const HA = 1.0;
-    slab(K, conc, A, (x, z) => z < -1.5 ? HA : Math.max(gh(x, z) + 0.05, L(HA, 0, (z + 1.5) / 10.3)), y0, roof, { cell: [1.2, 0.33] });
+    slab(K, conc, A, (x, z) => z < -1.5 ? HA : Math.max(gh(x, z) + 0.05, L(HA, 0, (z + 1.5) / 10.3)), y0, roof, { cell: [2.0, 1.0] });
     // B 翼：一層半，屋頂往西南的尾端微微降低
-    slab(K, conc, B, (x, z) => L(0.8, 0.6, Math.max(0, (z + 5) / 8)), y0, roof, { cell: [1.2, 0.33] });
+    slab(K, conc, B, (x, z) => L(0.8, 0.6, Math.max(0, (z + 5) / 8)), y0, roof, { cell: [2.0, 1.0] });
     // 中間的水池
     slab(K, water, [[-3.4, -4.6], [1.4, -4.6], [2.4, -3.0], [2.4, 2.0], [-2.0, 2.0], [-3.8, -1.0]], () => 0.06, y0, water);
     K.done();
