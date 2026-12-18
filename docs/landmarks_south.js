@@ -526,4 +526,57 @@
     K.done();
   };
 
+  // ---------------------------------------------------------------- 蓮池潭春秋御閣
+  // 湖上兩座四層八角樓閣（春閣、秋閣），中間是騎在龍背上的觀音像，九曲橋接回岸邊（橋是原本地圖就有的）。
+  SITES.push({ region: 'south', key: 'chunqiu', name: '春秋御閣', x: -2124.47, z: 2407.75, angle: -0.214, hu: 1.0, hv: 2.2, skip: [[-2125.35, 2406.85], [-2124.02, 2406.48], [-2124.74, 2409.79]], pad: 0.2 });
+  LM.chunqiu = (c, S) => {
+    const K = Kit(c), gh = S.gh || (() => 0), y0 = gh(0, 0) + 0.02;
+    const wall = c.stdMat(0.95, 0.88, 0.7, { roughness: 0.6 }, [0.4, 0.33, 0.2]);
+    const red = c.stdMat(0.74, 0.16, 0.1, { roughness: 0.55 }, [0.5, 0.1, 0.05]);
+    const roofM = c.stdMat(0.2, 0.52, 0.34, { roughness: 0.5, side: T.DoubleSide }, [0.05, 0.16, 0.08]);
+    const gold = c.stdMat(0.9, 0.72, 0.3, { roughness: 0.35, metalness: 0.6 }, [0.5, 0.36, 0.1]);
+    const stone = c.stdMat(0.78, 0.76, 0.7, { roughness: 0.85 }, [0.2, 0.2, 0.18]);
+    const green = c.stdMat(0.25, 0.58, 0.32, { roughness: 0.5 }, [0.06, 0.2, 0.1]);
+    const white = c.stdMat(0.96, 0.95, 0.92, { roughness: 0.5 }, [0.4, 0.4, 0.38]);
+    K.at(0, y0, 0, 0);
+    for (const z of [-1.68, 1.68]) {
+      K.loft(stone, OCT, [[-0.6, 0.6], [0.1, 0.6]], { z });
+      let y = 0.1, r = 0.38;
+      for (let f = 0; f < 4; f++) {
+        const h = f ? 0.24 : 0.3;
+        K.loft(wall, OCT, [[y, r], [y + h, r]], { z });
+        for (const [cx, cz] of OCT) K.cyl(red, 0.016, 0.016, h, 6, cx * r * 1.04, y + h / 2, z + cz * r * 1.04);
+        y += h;
+        K.loft(roofM, OCT, [[y + 0.02, r + 0.16], [y, r + 0.19], [y + 0.1, r * 0.9]], { z });
+        y += 0.07; r -= 0.03;
+      }
+      K.loft(roofM, OCT, [[y, r + 0.2], [y + 0.26, 0.03]], { z });
+      K.cyl(gold, 0.01, 0.035, 0.3, 8, 0, y + 0.4, z);
+    }
+    // 龍身：從湖面拱起來，觀音站在龍背上
+    const n = 14;
+    for (let i = 0; i < n; i++) { const t = i / (n - 1), z = L(-1.0, 1.0, t), yy = 0.15 + Math.sin(t * Math.PI) * 0.45 + Math.sin(t * Math.PI * 3) * 0.08, rr = 0.13 + 0.05 * Math.sin(t * Math.PI); K.add(green, new T.SphereGeometry(rr, 10, 8), 0.75 + Math.sin(t * 5) * 0.12, yy, z); }
+    K.box(green, 0.3, 0.26, 0.4, 0.8, 0.35, -1.18); K.box(gold, 0.2, 0.05, 0.05, 0.8, 0.48, -1.38);
+    K.cyl(white, 0.08, 0.14, 0.55, 10, 0.75, 0.85, 0.05);
+    K.add(white, new T.SphereGeometry(0.075, 10, 8), 0.75, 1.18, 0.05);
+    K.cyl(gold, 0.12, 0.12, 0.01, 16, 0.75, 1.2, 0.0, { rx: Math.PI / 2 });
+    K.done();
+  };
+
+  // ---------------------------------------------------------------- 七股鹽山
+  // 曬鹽堆成的白色小山（約 20 公尺），一側有登頂的步道。
+  SITES.push({ region: 'south', key: 'saltmt', name: '七股鹽山', x: -4100.5, z: -2810.2, angle: 0.3, hu: 4.4, hv: 4.2, skip: [] });
+  LM.saltmt = (c, S) => {
+    const K = Kit(c);
+    const salt = c.stdMat(0.98, 0.98, 0.97, { roughness: 0.8, flatShading: true }, [0.35, 0.35, 0.36]);
+    const wood = c.stdMat(0.55, 0.4, 0.28, { roughness: 0.8 }, [0.08, 0.05, 0.03]);
+    const R = rng(4100), N = 40, M = 14;
+    const hgt = (a, r) => 2.0 * Math.pow(Math.max(0, 1 - r), 1.4) * (1 + 0.12 * Math.sin(a * 5 + 1) + 0.08 * Math.sin(a * 9));
+    K.grid(salt, (s, t) => { const a = t * Math.PI * 2, r = s; const rad = 4.0 * (1 + 0.08 * Math.sin(a * 3 + 0.5)); return [Math.cos(a) * r * rad, hgt(a, r) - 0.05, Math.sin(a) * r * rad * 0.95]; }, M, N, [0, 1, 0]);
+    // 步道：從南側爬到山頂
+    for (let i = 0; i < 12; i++) { const r = L(0.98, 0.08, i / 11), a = Math.PI * 0.5, rad = 4.0 * (1 + 0.08 * Math.sin(a * 3 + 0.5)), y = hgt(a, r); K.box(wood, 0.5, 0.06, 0.32, Math.cos(a) * r * rad, y + 0.02, Math.sin(a) * r * rad * 0.95); }
+    for (let i = 0; i < 4; i++) { const a = R() * 6.28, d = 4.6 + R() * 1.2; K.add(salt, new T.ConeGeometry(0.4 + R() * 0.3, 0.4 + R() * 0.3, 9), Math.cos(a) * d, 0.2, Math.sin(a) * d); }
+    K.done();
+  };
+
 })();
