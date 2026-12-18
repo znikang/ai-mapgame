@@ -672,7 +672,7 @@
     const LEN = tot[tot.length - 1];
     const at = (s) => { let i = 0; while (i < seg.length - 1 && s > tot[i + 1]) i++; const t = (s - tot[i]) / seg[i], a = W[i], b = W[i + 1], dx = (b[0] - a[0]) / seg[i], dz = (b[1] - a[1]) / seg[i]; return { x: a[0] + (b[0] - a[0]) * t, z: a[1] + (b[1] - a[1]) * t, dx, dz }; };
     const hA = Math.max(gh(W[0][0], W[0][1]), 0), hB = Math.max(gh(W[3][0], W[3][1]), 0);
-    const deck = (s) => hA + (hB - hA) * s / LEN + 0.32;
+    const deck = (s) => hA + (hB - hA) * s / LEN + 0.32 - 0.65 * (1 - SS(clamp(Math.min(s, LEN - s) / 10, 0, 1)));   // 兩端引道往下接地面
     const P = (s, side, y) => { const q = at(s); return V3(q.x - q.dz * side, deck(s) + y, q.z + q.dx * side); };
     const N = 31, sp = LEN / N, Ht = 0.95, hw = 0.5;
     for (let k = 0; k < N; k++) {
@@ -709,6 +709,7 @@
     const steel = c.stdMat(0.35, 0.38, 0.42, { roughness: 0.4, metalness: 0.6 }, [0.1, 0.1, 0.12]);
     const deckM = c.stdMat(0.55, 0.45, 0.35, { roughness: 0.8 }, [0.1, 0.08, 0.06]);
     const beads = [[0.95, 0.75, 0.2], [0.2, 0.55, 0.85], [0.85, 0.25, 0.25], [0.3, 0.7, 0.4]].map((q) => c.stdMat(q[0], q[1], q[2], { roughness: 0.3, metalness: 0.2 }, [q[0] * 0.5, q[1] * 0.5, q[2] * 0.5]));
+    const pw = [c.stdMat(0.8, 0.14, 0.1, { roughness: 0.6 }, [0.3, 0.05, 0.03]), c.stdMat(0.95, 0.75, 0.2, { roughness: 0.6 }, [0.35, 0.25, 0.05]), c.stdMat(0.1, 0.1, 0.1, { roughness: 0.6 })];
     const A = [1568.6 - S.x, 2121.5 - S.z], B = [1576.5 - S.x, 2095.9 - S.z], LEN = Math.hypot(B[0] - A[0], B[1] - A[1]), dx = (B[0] - A[0]) / LEN, dz = (B[1] - A[1]) / LEN;
     const yA = gh(A[0], A[1]) + 0.1, yB = gh(B[0], B[1]) + 0.1;
     const P = (s, side, y) => V3(A[0] + dx * s - dz * side, y, A[1] + dz * s + dx * side);
@@ -716,8 +717,13 @@
     const Ht = 2.4, cab = (s) => sag(s) + Ht - 0.1 - (Ht - 0.6) * 4 * (s / LEN) * (1 - s / LEN);
     // 橋塔
     for (const [s, y] of [[0, yA], [LEN, yB]]) {
-      const yt = sag(s) + Ht; for (const sd of [-0.55, 0.55]) { const p = P(s, sd, y); K.box(white, 0.22, yt - y + 0.4, 0.22, p.x, (yt + y) / 2 - 0.2, p.z); }
-      const p = P(s, 0, y); K.at(p.x, 0, p.z, Math.atan2(dx, dz)); K.box(white, 1.34, 0.22, 0.26, 0, yt + 0.05, 0); K.box(white, 1.34, 0.12, 0.26, 0, yt - 0.6, 0); K.at(0, 0, 0, 0);
+      const yt = sag(s) + Ht; for (const sd of [-0.62, 0.62]) { const p = P(s, sd, y); K.box(white, 0.32, yt - y + 0.6, 0.32, p.x, (yt + y) / 2 - 0.3, p.z); }
+      // 門形橋塔：頂上一道橫梁，梁上是排灣族的紅、黃、黑三色紋帶與百步蛇菱形紋
+      const p = P(s, 0, y); K.at(p.x, 0, p.z, Math.atan2(dx, dz));
+      K.box(white, 1.6, 0.36, 0.34, 0, yt + 0.12, 0); K.box(white, 1.6, 0.16, 0.3, 0, yt - 0.75, 0);
+      for (const [k, m] of [[0, pw[0]], [1, pw[1]], [2, pw[2]]]) K.box(m, 1.62, 0.07, 0.36, 0, yt + 0.02 + k * 0.08, 0);
+      for (let i = 0; i < 5; i++) K.box(pw[2], 0.1, 0.1, 0.37, -0.6 + i * 0.3, yt + 0.1, 0, { rz: Math.PI / 4 });
+      K.at(0, 0, 0, 0);
     }
     const n = 60;
     for (let i = 0; i < n; i++) {
@@ -726,11 +732,11 @@
       const a = P((s0 + s1) / 2, 0, (sag(s0) + sag(s1)) / 2);
       K.at(a.x, a.y, a.z, Math.atan2(dx, dz)); K.box(deckM, 0.8, 0.05, s1 - s0 + 0.02, 0, 0, 0, { rx: -Math.atan2(sag(s1) - sag(s0), s1 - s0) }); K.at(0, 0, 0, 0);
       for (const sd of [-0.45, 0.45]) {
-        K.rod(steel, P(s0, sd * 1.1, cab(s0)), P(s1, sd * 1.1, cab(s1)), 0.035);                 // 主纜
+        K.rod(steel, P(s0, sd * 1.25, cab(s0)), P(s1, sd * 1.25, cab(s1)), 0.055);                 // 主纜
         K.rod(steel, P(s0, sd, sag(s0) + 0.35), P(s1, sd, sag(s1) + 0.35), 0.015);              // 扶手
         if (i % 2 === 0 && i > 0) {
-          K.rod(steel, P(s0, sd * 1.1, cab(s0)), P(s0, sd, sag(s0)), 0.008);                     // 吊索
-          for (let k = 1; k < 6; k++) { const t = k / 6, y = L(sag(s0), cab(s0), t); if (y - sag(s0) < 0.4) continue; K.add(beads[(i + k) % 4], new T.SphereGeometry(0.05, 6, 4), P(s0, sd * L(1, 1.1, t), y).x, y, P(s0, sd * L(1, 1.1, t), y).z); }
+          K.rod(steel, P(s0, sd * 1.25, cab(s0)), P(s0, sd, sag(s0)), 0.012);                     // 吊索
+          for (let k = 1; k < 7; k++) { const t = k / 7, y = L(sag(s0), cab(s0), t); if (y - sag(s0) < 0.35) continue; const q = P(s0, sd * L(1, 1.25, t), y); K.add(beads[(i + k) % 4], new T.SphereGeometry(0.055, 8, 6), q.x, y, q.z); }
         }
       }
     }
@@ -766,7 +772,7 @@
 
   // ---------------------------------------------------------------- 旗津 彩虹教堂
   // 旗津海岸公園的裝置藝術：一座只有骨架的白色拱門教堂，門框內側漆成彩虹色，站在沙灘上對著台灣海峽。
-  SITES.push({ region: 'south', key: 's2rainbow', name: '彩虹教堂', x: -2323.72, z: 3292.18, angle: 0.16, hu: 0.9, hv: 1.5, skip: [[-2322.78, 3293.6]], pad: 0.3 });
+  SITES.push({ region: 'south', key: 's2rainbow', name: '彩虹教堂', x: -2323.72, z: 3292.18, angle: 0.16, hu: 0.9, hv: 1.5, skip: [[-2322.78, 3293.6]], pad: 0.9 });
   LM.s2rainbow = (c, S) => {
     const K = Kit(c);
     const white = c.stdMat(0.97, 0.97, 0.96, { roughness: 0.5 }, [0.3, 0.3, 0.3]);
@@ -810,10 +816,14 @@
 
   // ---------------------------------------------------------------- 北門 南鯤鯓代天府
   // 全臺王爺廟的總廟（五府千歲），坐東南朝西北：寬闊的前埕、三川殿、正殿與後殿，屋頂滿是彩色剪黏。
-  SITES.push({ region: 'south', key: 's2nks', name: '南鯤鯓代天府', x: -3657.68, z: -4267.78, angle: -2.2, hu: 4.2, hv: 4.3, skip: [[-3652.4, -4269.88]], pad: 0.2 });
+  SITES.push({ region: 'south', key: 's2nks', name: '南鯤鯓代天府', x: -3657.68, z: -4267.78, angle: -2.2, hu: 4.2, hv: 4.3, skip: [[-3652.4, -4269.88], [-3652.09, -4270.13]], pad: 0.2 });
   LM.s2nks = (c, S) => {
     const K = Kit(c);
-    temple(K, templeMats(c, { tile: [0.95, 0.58, 0.18], ridge: [0.2, 0.6, 0.5] }), S);
+    const m = templeMats(c, { tile: [0.95, 0.58, 0.18], ridge: [0.2, 0.6, 0.5] });
+    temple(K, m, S);
+    // 東南側原本是一棟灰頂的長條殿（廟的側廂），換成同樣的紅柱黃瓦長殿
+    const q = toLocalPts(S, [-3650.15, -4267.64])[0];
+    K.at(q[0], 0, q[1], Math.PI / 2); hall(K, m, { hu: 2.6, hv: 0.75, H: 0.5, nu: 8, r: 0.03, ov: 0.25, gh: 0.3, swallow: true }); K.at(0, 0, 0, 0);
     K.done();
   };
 
@@ -865,7 +875,7 @@
   // ---------------------------------------------------------------- 臺南 祀典武廟
   // 全臺唯一官祀的關帝廟（明鄭時期創建），在赤崁樓對面、民族路南側：坐南朝北，沿著永福路是一道長長的朱紅山牆，
   // 上面是層層起伏的屋脊，是府城最有名的街景之一。
-  SITES.push({ region: 'south', key: 's2wumiao', name: '祀典武廟', x: -3050.1, z: -1064.8, angle: 2.656, hu: 2.4, hv: 4.9, skip: [[-3050.8, -1069.43], [-3049.58, -1064.37], [-3047.42, -1066.53], [-3047.02, -1068.48], [-3051.5, -1063.52], [-3051.55, -1061.86], [-3053.4, -1062.03], [-3053.29, -1062.01]], pad: 0.1 });
+  SITES.push({ region: 'south', key: 's2wumiao', name: '祀典武廟', x: -3050.05, z: -1064.95, angle: 2.656, hu: 2.4, hv: 4.7, skip: [[-3046.75, -1065.3], [-3050.8, -1069.43], [-3049.58, -1064.37], [-3047.42, -1066.53], [-3047.02, -1068.48], [-3051.5, -1063.52], [-3051.55, -1061.86], [-3053.4, -1062.03], [-3053.29, -1062.01]], pad: 0.1 });
   LM.s2wumiao = (c, S) => {
     const K = Kit(c);
     const m = templeMats(c, { tile: [0.88, 0.42, 0.16] });
@@ -971,7 +981,7 @@
     const ww = winTex('s2_kmfa', { nx: 8, ny: 2, frame: '#e4e3de', glass: ['#3a4850', '#45535b'], gx: 0.05, gy: 0.75, lit: 0.5, seed: 93 });
     const wall = c.stdMat(1, 1, 1, { roughness: 0.65, map: ww.map, emissiveMap: ww.emis }, LIT);
     const trim = c.stdMat(0.9, 0.89, 0.86, { roughness: 0.6 }, [0.2, 0.2, 0.18]);
-    const glass = c.stdMat(0.3, 0.4, 0.45, { roughness: 0.2, metalness: 0.3 }, [0.6, 0.5, 0.3]);
+    const glass = c.stdMat(0.3, 0.4, 0.45, { roughness: 0.2, metalness: 0.3 }, [0.22, 0.18, 0.11]);
     const y0 = gh(0, 0);
     let cx = 0, cz = 0; for (const q of P) { cx += q[0] / P.length; cz += q[1] / P.length; }
     K.loft(glass, P, [[y0 - 0.3, 0.98, 0.98], [y0 + 0.45, 0.98, 0.98]], { cap: false });
