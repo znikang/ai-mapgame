@@ -2523,6 +2523,13 @@ float waveH(vec2 p) {
           float fine = clamp(1.0 - (fpx - 0.25) / 1.2, 0.0, 1.0);
           diffuseColor.rgb *= mix(1.0, 0.66 + 0.62 * mix(0.5, clump, 0.35 + 0.65 * fine), forest);
         }
+        // 高山：3,400 公尺以上慢慢變成黃綠色的箭竹草坡，陡的地方露出灰色裸岩（玉山、雪山一帶）
+        float alp = smoothstep(340.0, 372.0, vWaterP.y) * (1.0 - waterMask);
+        if (alp > 0.0) {
+          float rk = smoothstep(0.35, 0.65, 1.0 - wny + 0.3 * vN(vWaterP.xz * 0.9));
+          vec3 alpC = mix(vec3(0.36, 0.42, 0.2), vec3(0.4, 0.39, 0.37), rk) * (0.86 + 0.28 * vN(vWaterP.xz * 2.3));
+          diffuseColor.rgb = mix(diffuseColor.rgb, alpC, alp);
+        }
         // 夜晚的街道：路面（深灰色）被路燈照成暖色，從空中看是一張發亮的路網
         float mx = max(diffuseColor.r, max(diffuseColor.g, diffuseColor.b)), mn = min(diffuseColor.r, min(diffuseColor.g, diffuseColor.b));
         roadGlow = (1.0 - smoothstep(0.008, 0.025, mx - mn)) * (1.0 - smoothstep(0.1, 0.14, mx)) * step(0.012, mx) * uNight;`}
