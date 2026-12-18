@@ -140,7 +140,7 @@
       for (let y = 0; y < 256; y += 8) { let x = 0; while (x < 256) { const w = 8 + r() * 40; g.fillStyle = r() < 0.08 ? '#2c3a44' : cols[(r() * cols.length) | 0]; g.fillRect(x, y, w - 1, 7); x += w; } } }
     const stoneT = mkTex(cv);
     const stone = c.stdMat(1, 1, 1, { roughness: 0.75, map: stoneT, side: T.DoubleSide }, [0.08, 0.08, 0.09]);
-    const ww = winTex('e_lanyang', { nx: 10, ny: 6, frame: '#6a6e70', glass: ['#2e3d47', '#6a6e70', '#4b4f52', '#6a6e70', '#8b8f90'], gx: 0.05, gy: 0.35, lit: 0.25, seed: 31 });
+    const ww = winTex('e_lanyang', { nx: 10, ny: 6, frame: '#6a6e70', glass: ['#2e3d47', '#6a6e70', '#4b4f52', '#6a6e70', '#8b8f90'], gx: 0.05, gy: 0.35, lit: 0.1, seed: 31 });
     const wall = c.stdMat(1, 1, 1, { roughness: 0.6, map: ww.map, emissiveMap: ww.emis, side: T.DoubleSide }, LIT);
     const W = [[4413.8, -12928.7], [4414.1, -12926.6], [4414.6, -12925.9], [4414.9, -12921.2], [4415.1, -12919.0], [4410.9, -12919.2], [4409.2, -12919.4], [4401.0, -12919.5], [4406.4, -12923.4], [4405.4, -12924.7], [4406.7, -12925.7], [4407.8, -12924.5], [4409.4, -12925.7], [4408.4, -12926.9], [4409.3, -12927.6], [4411.4, -12925.3], [4412.2, -12926.0], [4411.1, -12927.1], [4412.7, -12928.3]];
     const pts = W.map((p) => toLoc(S, p[0], p[1])).reverse();
@@ -155,13 +155,13 @@
 
   // ---------------------------------------------------------------- 南方澳跨港大橋（2022 年重建）
   // 舊橋 2019 年斷裂後重建：一道白色鋼拱跨過漁港出入口，拱腳分岔成兩支落在橋面兩側，斜吊索拉住橋面。
-  LM.nfa = (c) => {
+  LM.nfa = (c, S) => {
     const K = Kit(c);
     const white = c.stdMat(0.95, 0.95, 0.95, { roughness: 0.4, metalness: 0.2 }, [0.55, 0.6, 0.7]);
     const grey = c.stdMat(0.62, 0.63, 0.64, { roughness: 0.7 }, [0.12, 0.12, 0.13]);
     const road = c.stdMat(0.24, 0.24, 0.26, { roughness: 0.9 });
     const cable = c.stdMat(0.85, 0.85, 0.88, { roughness: 0.4, metalness: 0.4 }, [0.4, 0.45, 0.55]);
-    const D = 1.0, H = 3.6, HS = 7.0;                                          // 橋面高、拱高、半跨
+    const D = 1.0, H = 3.6, HS = S.hs || 7.0;                                          // 橋面高、拱高、半跨
     K.box(grey, HS * 2 + 1.0, 0.22, 1.5, 0, D - 0.11, 0);
     K.box(road, HS * 2 + 1.0, 0.02, 1.2, 0, D + 0.01, 0);
     for (const sz of [-1, 1]) { K.box(white, HS * 2 + 1.0, 0.1, 0.06, 0, D + 0.07, sz * 0.72); K.box(grey, HS * 2 + 1.0, 0.18, 0.1, 0, D - 0.3, sz * 0.62); }
@@ -204,7 +204,7 @@
     const K = Kit(c), hu = S.hu;
     const conc = c.stdMat(0.8, 0.8, 0.78, { roughness: 0.8 }, [0.2, 0.2, 0.19]);
     const green = c.stdMat(0.3, 0.55, 0.32, { roughness: 0.5, metalness: 0.3 }, [0.12, 0.3, 0.12]);
-    const glassR = c.stdMat(0.62, 0.8, 0.66, { roughness: 0.2, metalness: 0.1, transparent: true, opacity: 0.45, side: T.DoubleSide, depthWrite: false }, [0.2, 0.35, 0.2]);
+    const glassR = c.stdMat(0.62, 0.8, 0.66, { roughness: 0.2, metalness: 0.1, transparent: true, opacity: 0.45, side: T.DoubleSide, depthWrite: false }, [0.08, 0.16, 0.08]);
     const plat = c.stdMat(0.66, 0.64, 0.6, { roughness: 0.85 });
     const rail = c.stdMat(0.35, 0.3, 0.27, { roughness: 0.9 });
     const gw = winTex('e_dongshan', { nx: 12, ny: 2, frame: '#cfd6cf', glass: ['#4e6e66', '#5b7c72', '#46655c'], gx: 0.1, gy: 0.2, lit: 0.6, seed: 52 });
@@ -574,14 +574,14 @@
   // 太平山林場運下來的檜木曾經泡在這座大池子裡；池邊保留著小小的竹林車站。
   LM.logpond = (c, S) => {
     const K = Kit(c), r = rng(29);
-    const water = c.stdMat(0.24, 0.42, 0.44, { roughness: 0.12, metalness: 0.35, side: T.DoubleSide }, [0.02, 0.04, 0.05]);
-    const bank = c.stdMat(0.5, 0.46, 0.38, { roughness: 0.95 });
+    const water = c.stdMat(0.3, 0.52, 0.62, { roughness: 0.1, metalness: 0.3, side: T.DoubleSide }, [0.02, 0.04, 0.05]);
+    const bank = c.stdMat(0.42, 0.5, 0.32, { roughness: 0.95 });
     const logM = [c.stdMat(0.5, 0.36, 0.24, { roughness: 0.9 }), c.stdMat(0.42, 0.3, 0.2, { roughness: 0.9 }), c.stdMat(0.58, 0.44, 0.3, { roughness: 0.9 })];
     const end = c.stdMat(0.78, 0.64, 0.44, { roughness: 0.9 });
     const W = S.pond, pts = []; for (let i = 0; i < W.length; i += 2) pts.push(toLoc(S, W[i], W[i + 1]));
     const gh = S.gh || (() => 0);
     let wl = -1e9; for (const q of pts) wl = Math.max(wl, gh(q[0], q[1]));
-    wl += 0.25;
+    wl += 0.12;
     prismTo(K, bank, water, pts, () => wl, wl - 0.4, 1, 0.3);
     const inside = (x, z) => { let o = false; for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) { const a = pts[i], b = pts[j]; if ((a[1] > z) !== (b[1] > z) && x < (b[0] - a[0]) * (z - a[1]) / (b[1] - a[1]) + a[0]) o = !o; } return o; };
     let n = 0;
@@ -639,7 +639,7 @@
   // 1968 年完工的紅色拱橋，跨過秀姑巒溪口，是東海岸的代表風景；新長虹橋通車後改為步行橋。
   LM.changhong = (c, S) => {
     const K = Kit(c), gh = S.gh || (() => 0), HL = S.hu - 0.3;
-    const red = c.stdMat(0.78, 0.16, 0.12, { roughness: 0.5, metalness: 0.2 }, [0.45, 0.08, 0.05]);
+    const red = c.stdMat(0.78, 0.16, 0.12, { roughness: 0.5, metalness: 0.2 }, [0.22, 0.04, 0.03]);
     const conc = c.stdMat(0.72, 0.72, 0.7, { roughness: 0.85 }, [0.12, 0.12, 0.11]);
     const D = Math.max(gh(-HL, 0), gh(HL, 0), 0) + 0.35, A = 2.6;
     K.box(conc, HL * 2, 0.16, 0.95, 0, D - 0.08, 0);
@@ -681,7 +681,7 @@
 
   // ---------------------------------------------------------------- 北回歸線標誌（花蓮瑞穗舞鶴台地）
   // 白色的「八爪」日晷造型：八道弧形的白色肋從圓形基座升起，在中央上方會合，中間立著晷針。
-  LM.ruisui = (c) => {
+  LM.ruisui = (c, S) => {
     const K = Kit(c);
     const white = c.stdMat(0.96, 0.96, 0.94, { roughness: 0.45 }, [0.5, 0.5, 0.48]);
     const stone = c.stdMat(0.66, 0.64, 0.6, { roughness: 0.9 }, [0.12, 0.12, 0.1]);
@@ -698,6 +698,9 @@
     K.cyl(white, 0.12, 0.12, 0.05, 16, 0, H + 0.15, 0);
     K.lathe(white, [[0.02, 0], [0.06, 0.04], [0.06, 1.8], [0.001, 2.0]], 10, 0, 0.15, 0);          // 晷針
     K.add(white, new T.TorusGeometry(R * 0.75, 0.035, 6, 32), 0, 1.1, 0, { rx: Math.PI / 2 });
+    // 旁邊兩道白色的解說牆（資料裡是深灰色方塊）
+    for (const W of S.walls || []) { const b = obb(S, W); K.at(b.x, 0, b.z, b.ry); K.box(white, b.hu * 2, 0.45, b.hv * 2, 0, 0.225, 0); K.box(stone, b.hu * 2 + 0.06, 0.04, b.hv * 2 + 0.06, 0, 0.47, 0); }
+    K.at(0, 0, 0, 0);
     K.done();
   };
 
@@ -763,7 +766,7 @@
     const blue = c.stdMat(0.25, 0.5, 0.8, { roughness: 0.5 }, [0.08, 0.15, 0.25]);
     const white = c.stdMat(0.95, 0.95, 0.93, { roughness: 0.6 }, [0.3, 0.3, 0.28]);
     const roof = c.stdMat(0.3, 0.42, 0.6, { roughness: 0.5 }, [0.05, 0.07, 0.1]);
-    const HL = 2.4, PZ = 0.55, y0 = gh(0, PZ);
+    const HL = 2.4, PZ = 0.95, y0 = gh(0, PZ);
     K.box(conc, HL * 2, 0.3, 0.6, 0, y0 - 0.05, PZ);
     for (let i = 0; i <= 8; i++) { const x = L(-HL + 0.1, HL - 0.1, i / 8); K.rod(blue, V3(x, y0 + 0.1, PZ + 0.29), V3(x, y0 + 0.22, PZ + 0.29), 0.012); }
     K.box(blue, HL * 2, 0.025, 0.025, 0, y0 + 0.22, PZ + 0.29);
@@ -802,12 +805,12 @@
     { region: 'east', key: 'sanxiantai', name: '三仙台', x: 129.8, z: 6373.1, angle: 0.2477, hu: 17.5, hv: 0.6, zone: [129.8, 6373.1, 1, 1], skip: [] },
     { region: 'east', key: 'taroko', name: '太魯閣牌樓', x: 2259.1, z: -5036.69, angle: 0.877, hu: 1.1, hv: 0.4, dy: -1.9, skip: [] },
     { region: 'east', key: 'lanyang', name: '蘭陽博物館', x: 4410.45, z: -12924.3, angle: 0, hu: 7.3, hv: 5, skip: [[4414.09, -12926.64]] },
-    { region: 'east', key: 'nfa', name: '南方澳跨港大橋', x: 4801.1, z: -9797.1, angle: 0.114, hu: 7.5, hv: 0.8, zone: [4801.1, -9797.1, 1, 1], skip: [] },
+    { region: 'east', key: 'nfa', name: '南方澳跨港大橋', x: 4784.8, z: -9794.47, angle: 0.114, hu: 6.4, hv: 0.8, hs: 5.9, zone: [4784.8, -9794.47, 1, 1], skip: [] },
     { region: 'east', key: 'jingsi', name: '花蓮靜思堂', x: 1949.45, z: -3256.59, angle: -0.758, hu: 6.5, hv: 4, skip: [[1957.22, -3254.69]] },
     { region: 'east', key: 'dongshan', name: '冬山車站', x: 3996.85, z: -10357.2, angle: -0.833, hu: 8.9, hv: 1.3, skip: [[3990.77, -10364.63]] },
     { region: 'east', key: 'nantian', name: '南方澳南天宮', x: 4737.6, z: -9748.9, angle: 0.115, hu: 2.3, hv: 4.4, skip: [[4739.39, -9751.58], [4739.8, -9746.93], [4737.36, -9746.36], [4739.25, -9753.28], [4736.65, -9751.49], [4739.56, -9747.65], [4737.01, -9750.13], [4739.68, -9748.37], [4739.42, -9750.43], [4740.19, -9745.75], [4738.54, -9745.67]] },
     { region: 'east', key: 'ldlight', name: '綠島燈塔', x: 676.02, z: 11316.97, angle: 0, hu: 0.7, hv: 0.7, skip: [[675.74, 11316.91], [675.6, 11315.74]] },
-    { region: 'east', key: 'changchun', name: '長春祠', x: 2076.04, z: -5091.82, angle: 0, hu: 0.7, hv: 0.6, dy: -1.6, base: 0.5, fallZ: -3.0, fallY: -1.4, skip: [[2076.75, -5092.12]] },
+    { region: 'east', key: 'changchun', name: '長春祠', x: 2076.04, z: -5091.82, angle: 0, hu: 0.7, hv: 0.6, pad: 1.0, dy: -1.6, base: 0.5, fallZ: -3.0, fallY: -1.4, skip: [[2076.75, -5092.12]] },
     { region: 'east', key: 'diudiudang', name: '丟丟噹森林', x: 3639.18, z: -11661.25, angle: -0.327, hu: 3.3, hv: 2.6, skip: [[3642.41, -11661.55], [3637.1, -11659.72]] },
     { region: 'east', key: 'shezhi', name: '宜蘭設治紀念館', x: 3562.81, z: -11669.16, angle: -0.519, hu: 1.6, hv: 1.5, skip: [[3563.78, -11669.46]] },
     { region: 'east', key: 'qingxiu', name: '吉安慶修院', x: 1678.6, z: -3025.9, angle: -0.418, hu: 1.6, hv: 1.6, skip: [[1679.59, -3025.72], [1676.84, -3023.17], [1677.7, -3027.3], [1679.7, -3028.21], [1681.26, -3026.64]] },
@@ -873,15 +876,15 @@
       [720,-631.1,720.2,-632.3,719.4,-632.6,719,-631.5],
       [578.3,-489.3,579.4,-488.9,579.9,-490,578.9,-490.4,578.6,-490.1],
       [583,-503.9,581.6,-504.5,581,-502.8,582.4,-502.3]], skip: [[727.85, -577.9], [720.84, -572.22], [675.43, -568.77], [695.3, -588.82], [701.11, -615.91], [719.97, -631.14], [578.27, -489.3], [583.03, -503.93]] },
-    { region: 'east', key: 'ruisui', name: '北回歸線標誌（瑞穗）', x: -429.33, z: 2593.56, angle: 0, hu: 1.6, hv: 1.6, skip: [[-430.01, 2594.63]] },
+    { region: 'east', key: 'ruisui', name: '北回歸線標誌（瑞穗）', x: -429.33, z: 2593.56, angle: 0, hu: 1.6, hv: 1.6, walls: [[-431.6, 2594.7, -434.2, 2593.9, -434.3, 2594.2, -431.7, 2595.1], [-429.1, 2591.4, -428.9, 2591.1, -431.1, 2589.4, -431.3, 2589.7]], skip: [[-430.01, 2594.63], [-431.59, 2594.71], [-429.08, 2591.36]] },
     { region: 'east', key: 'qxtstone', name: '七星潭石雕', x: 2317.5, z: -3670, angle: 0, hu: 0.5, hv: 0.5, zone: [2317.5, -3670, 0.3, 0.3], pts: [[2324.16, -3636.19], [2320.08, -3642.5], [2322.67, -3650.48], [2314.58, -3650.06], [2317.2, -3664.14], [2313.71, -3667.55], [2320.87, -3668.64], [2312.99, -3672.15], [2312.86, -3669.97], [2314.02, -3673.2], [2315.72, -3674.63], [2316.68, -3675.41], [2319.37, -3673.08], [2319.34, -3670.61], [2313.3, -3678.75], [2315.85, -3683.73], [2302.75, -3709.46]], skip: [] },
     { region: 'east', key: 'jimmy', name: '幾米廣場', x: 3638.54, z: -11638.83, angle: 0.33, hu: 1.0, hv: 3.4, skip: [] },
-    { region: 'east', key: 'duoliang', name: '多良車站', x: -4494.5, z: 13185.4, angle: -1.911, hu: 2.5, hv: 1.0, skip: [] },
+    { region: 'east', key: 'duoliang', name: '多良車站', x: -4494.5, z: 13185.4, angle: -1.911, hu: 2.5, hv: 1.0, pad: 1.2, skip: [] },
     { region: 'east', key: 'jvillage', name: '花蓮鐵道文化園區', x: 2144.2, z: -3039.2, angle: 0, hu: 2.5, hv: 2.5, houses: [
       [0.32, 0.3, [2143.7,-3040.3,2143.2,-3040.9,2142.7,-3040.6,2142.2,-3040.3,2144.3,-3037.3,2144.8,-3037.7,2145.3,-3038.1]],
       [0.32, 0.3, [2146.3,-3039,2145.1,-3040.8,2144.6,-3040.5,2144,-3040.1,2144.8,-3038.8,2145.2,-3038.3,2145.7,-3038.8]],
       [0.32, 0.3, [2145.2,-3041.1,2144.8,-3041.7,2143.5,-3040.8,2143.9,-3040.2]],
-      [0.32, 0.3, [2145.3,-3037,2144,-3036.1,2144.3,-3035.7,2145.6,-3036.6]]], skip: [[2143.72, -3040.27], [2146.34, -3039.04], [2145.23, -3041.11], [2145.34, -3037.03]] },
+      [0.32, 0.3, [2145.3,-3037,2144,-3036.1,2144.3,-3035.7,2145.6,-3036.6]]], skip: [[2143.72, -3040.27], [2146.34, -3039.04], [2145.23, -3041.11], [2145.34, -3037.03], [2142.36, -3040.83]] },
     { region: 'east', key: 'xiaoyeliu', name: '小野柳', x: -2036.8, z: 9995, angle: 0, hu: 4, hv: 12, zone: [-2036.8, 9995, 0.3, 0.3], skip: [] },
     { region: 'east', key: 'jcwtree', name: '金城武樹', x: -1993.34, z: 6663.71, angle: 0, hu: 0.8, hv: 0.8, skip: [] },
   );
