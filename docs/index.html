@@ -52,6 +52,22 @@
   #elecCount em { font-style: normal; color: var(--muted); font-variant-numeric: tabular-nums; min-width: 5.5em; text-align: right; }
   #elecFast { margin-top: 6px; }
   @media (max-width: 640px) { #elecCount { left: 10px; right: 10px; width: auto; top: auto; bottom: 150px; } #elecCount em:last-child { display: none; } }
+  #ty { display: none; left: 10px; top: 64px; width: 400px; font-size: 14px; }
+  #ty .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; } #ty .hint { color: var(--muted); font-size: 12.5px; line-height: 1.5; }
+  #ty .kinds button { padding: 6px 9px; } #ty button:disabled { opacity: 0.45; cursor: default; } #tyToggle.on { background: #2f6fe0; color: #fff; }
+  #tyTime { font-size: 18px; font-variant-numeric: tabular-nums; } #tyMoney { margin-left: auto; color: #ffd76a; font-variant-numeric: tabular-nums; }
+  #ty .meter { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; font-size: 13px; } #ty .meter span { width: 5em; color: var(--muted); } #ty .meter i { flex: 1; height: 10px; background: #29333f; border-radius: 5px; overflow: hidden; }
+  #ty .meter b { display: block; height: 100%; width: 0; background: #6aa9ff; transition: width 0.4s; } #ty .meter b.river { background: #b8864b; } #ty .meter em { font-style: normal; color: var(--muted); font-size: 12px; }
+  #tyStats { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 13px; color: var(--muted); margin: 6px 0 8px; } #tyStats b { color: var(--text); }
+  #tyMine { font-size: 13px; margin-bottom: 6px; max-height: 80px; overflow: auto; } #tyMine span { color: var(--muted); }
+  #tyResult { display: none; position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); background: var(--panel); border-radius: 14px; padding: 18px 24px; min-width: 300px; max-height: 70vh; overflow: auto; text-align: center; }
+  #tyResult h3 { margin: 0 0 8px; font-size: 26px; } #tyResult .rows { text-align: left; font-size: 14px; margin: 10px 0; } #tyResult .rows span { display: inline-block; width: 8.5em; color: var(--muted); } #tyResult .hint { color: var(--muted); font-size: 12.5px; }
+  #tyResult .grade { display: inline-block; padding: 0 12px; border-radius: 8px; color: #fff; } .gS { background: #d4a017; } .gA { background: #2f9e44; } .gB { background: #2f6fe0; } .gC { background: #8a8f98; } .gD { background: #c0392b; }
+  #tyHelpBox { display: none; position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(640px, 92vw); max-height: 84vh; overflow: auto; background: var(--panel); border: 1px solid rgba(255,255,255,0.1); border-radius: 14px; padding: 18px 22px; z-index: 30; font-size: 14px; line-height: 1.6; }
+  #tyHelpBox h3 { margin: 0 0 6px; font-size: 20px; } #tyHelpBox h4 { margin: 14px 0 4px; font-size: 15px; color: #ffd76a; } #tyHelpBox .lead { color: var(--muted); margin: 0; } #tyHelpBox ul { margin: 4px 0; padding-left: 1.4em; }
+  #tyHelpBox table { border-collapse: collapse; width: 100%; } #tyHelpBox th, #tyHelpBox td { border-bottom: 1px solid rgba(255,255,255,0.1); padding: 4px 8px 4px 0; text-align: left; vertical-align: top; } #tyHelpBox td:first-child { white-space: nowrap; }
+  #tyHelpClose { margin-top: 12px; }
+  @media (max-width: 640px) { #ty { right: 10px; width: auto; top: 110px; } }
   #elec button:disabled { opacity: 0.45; cursor: default; }
   #elecResult { display: none; position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); background: var(--panel); border-radius: 14px; padding: 18px 24px; min-width: 300px; max-height: 70vh; overflow: auto; text-align: center; }
   #elecResult h3 { margin: 0 0 8px; font-size: 26px; } #elecResult .rows { columns: 2; text-align: left; font-size: 13px; margin: 10px 0; color: var(--muted); } #elecResult .rows span { display: inline-block; width: 4.5em; }
@@ -76,11 +92,12 @@
   <button id="play" title="讓時間自動前進">▶</button>
   <select id="weather" title="天氣"></select>
   <button id="elecToggle" title="在地圖上打一場虛構選舉">選舉模式</button>
+  <button id="tyToggle" title="守住一個社區，撐過三分鐘的颱風">颱風夜</button>
   <span class="spacer"></span>
   <span id="stat"></span>
 </div>
 <div id="help" class="panel">左鍵拖曳：平移　右鍵拖曳：旋轉與俯仰　滾輪：縮放　WASD：平移　Q/E：旋轉　N：日夜切換</div>
-<div id="credit">v45　地圖資料 © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors　建築 © <a href="https://overturemaps.org" target="_blank" rel="noopener">Overture Maps Foundation</a></div>
+<div id="credit">v46　地圖資料 © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors　建築 © <a href="https://overturemaps.org" target="_blank" rel="noopener">Overture Maps Foundation</a></div>
 <div id="army" class="panel"><span id="armyInfo">紅 0 人 0 屋　藍 0 人 0 屋</span> <button id="dropRed" title="按下後點地圖放紅隊，再按一次取消">放紅隊</button> <button id="dropBlue" title="按下後點地圖放藍隊，再按一次取消">放藍隊</button> <button id="armyClear">清空</button></div>
 <div id="walk" class="panel"><span id="walkInfo">小人</span> <button id="walkGo" title="直接飛到他附近">偷看位置</button> <button id="walkFollow">跟著他</button></div>
 <div id="elec" class="panel">
@@ -98,6 +115,52 @@
 </div>
 <div id="elecCount" class="panel"><div id="elecCountBody"></div><button id="elecFast">快轉 ×4</button></div>
 <div id="elecResult"></div>
+<div id="ty" class="panel">
+  <div class="row"><b id="tyTime">尚未開始</b><span id="tyMoney">經費 100</span></div>
+  <div class="meter"><span>雨量</span><i><b id="tyRain"></b></i></div>
+  <div class="meter"><span>河川水位</span><i><b id="tyRiver" class="river"></b></i><em id="tyRiverNote"></em></div>
+  <div id="tyStats"></div>
+  <div class="row"><button id="tyBack" style="display:none">回到責任區</button></div>
+  <div id="tyMine"></div>
+  <div class="row"><button id="tyStart" title="以畫面中央為責任區，重新開始">颱風來了</button><button id="tyRelief" title="把低窪的地方標成紅色">看地勢</button><button id="tyHelp">怎麼玩？</button></div>
+  <div class="row kinds"><button id="ty_sand" title="把一小塊墊高 1.2 公尺，水過不來；一直有效">沙包 10</button><button id="ty_drain" title="半徑 120 公尺內排水量變兩倍多，60 秒">清水溝 15</button><button id="ty_pump" title="半徑 60 公尺內把積水抽掉，50 秒">抽水機 30</button><button id="ty_bus" title="把半徑 100 公尺內一樓的人先載走，25 秒">撤離巴士 40</button><button id="ty_rescue" title="把半徑 120 公尺內受困的人救出來，40 秒">救援隊 25</button></div>
+  <div class="hint">按一種設備 → 點地圖放下去。沒按按鈕時點房子可以看積水和高程。屋頂紅旗＝有人受困、綠旗＝已撤離、黃旗＝土石流警戒。</div>
+</div>
+<div id="tyResult"></div>
+<div id="tyHelpBox">
+  <h3>颱風夜怎麼玩</h3>
+  <p class="lead">一場三分鐘。畫面中央半徑 800 公尺（黃色光牆以內）是你的責任區，你只要花經費把設備放到地圖上，其他全部自動。</p>
+  <h4>一、颱風怎麼來</h4>
+  <ul>
+    <li><b>外圍環流</b>（前 40 秒）：雨慢慢變大，趁這時候佈置。</li>
+    <li><b>暴風圈</b>（40～130 秒）：最大的雨。下水道排不完的水會沿著真實的地形往低處流，在低窪處積起來。</li>
+    <li><b>河水暴漲</b>：靠河的地方，河水大約一分鐘後開始漲，最多漲 3.5 公尺，會從比較低的河岸漫進來。</li>
+    <li><b>土石流</b>：山坡地的房子會先掛黃旗警戒，暴風圈後段可能發生土石流。</li>
+    <li><b>減弱、雨停退水</b>（最後 50 秒）：水慢慢退，受困的人等救援或等水退。</li>
+  </ul>
+  <h4>二、可以放的設備</h4>
+  <table>
+    <tr><th></th><th>花費</th><th>時效</th><th>做什麼</th></tr>
+    <tr><td>沙包</td><td>10</td><td>一直有效</td><td>把半徑 20 公尺墊高 1.2 公尺，水過不來。沿著河岸排一排可以擋河水，圍住低窪處的入口也行。</td></tr>
+    <tr><td>清水溝</td><td>15</td><td>60 秒</td><td>半徑 120 公尺內的下水道排水量變兩倍多。雨大之前放效果最好。</td></tr>
+    <tr><td>抽水機</td><td>30</td><td>50 秒</td><td>半徑 60 公尺內直接把積水抽掉。放在積水最深的地方。</td></tr>
+    <tr><td>撤離巴士</td><td>40</td><td>25 秒</td><td>把半徑 100 公尺內一樓的住戶先載走（水已經超過 60 公分的就來不及了）。撤離過的房子不會有人受困，山坡地也要靠它。</td></tr>
+    <tr><td>救援隊</td><td>25</td><td>40 秒</td><td>划船去救半徑 120 公尺內受困的人，每秒救出 5 人。</td></tr>
+  </table>
+  <h4>三、受困與計分</h4>
+  <ul>
+    <li>積水超過 30 公分算<b>淹水戶</b>；超過 90 公分，一樓的人就<b>受困</b>（屋頂掛紅旗）。矮房子一樓的人多，大樓的人可以往樓上躲。</li>
+    <li>受困的人要等救援隊，或等水退到 25 公分以下自己走出來。</li>
+    <li>結算：淹水戶的比例最多扣 50 分，受困人數乘上受困時間（人．分鐘）最多扣 50 分。S 級 90 分以上。</li>
+    <li>經費：開始 100，之後每秒 3。</li>
+  </ul>
+  <h4>四、小技巧</h4>
+  <ul>
+    <li>開場先按「看地勢」：紅色是低窪處，水會往那裡集中。</li>
+    <li>點房子可以看它的地面高程和目前積水幾公分。</li>
+  </ul>
+  <button id="tyHelpClose">知道了</button>
+</div>
 <div id="elecHelpBox">
   <h3>選舉模式怎麼玩</h3>
   <p class="lead">一場三分鐘：<b>第 1 回合</b>（1 分鐘）→ <b>第 2 回合</b>（1 分鐘）→ <b>開票夜</b>（1 分鐘）。在黃色光牆圍起來的選區裡爭取選票。你是橘隊，其他候選人是電腦。所有隊伍、議題與選民都是虛構的。</p>
@@ -156,7 +219,8 @@
 <div id="toast"></div>
 <div id="err"></div>
 <script src="three.global.js"></script>
-<script src="map.js?v=45"></script>
-<script src="election.js?v=16"></script>
+<script src="map.js?v=46"></script>
+<script src="election.js?v=17"></script>
+<script src="typhoon.js?v=1"></script>
 </body>
 </html>

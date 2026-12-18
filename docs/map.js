@@ -135,6 +135,7 @@ const WEATHERS = {
   rain: { label: '雨', g: 0.92, sun: 0.1, hemi: 1.1, fog: 2.6, cloud: 1, rain: 1 },
   fog: { label: '霧', g: 0.75, sun: 0.22, hemi: 1.25, fog: 6, cloud: 0.15, rain: 0 },
   snow: { label: '雪', g: 0.8, sun: 0.3, hemi: 1.4, fog: 2.4, cloud: 1, rain: 0, snow: 1 },
+  typhoon: { label: '颱風', g: 1, sun: 0.05, hemi: 0.95, fog: 3.6, cloud: 1, rain: 1, wind: 1 },   // 雨更密、斜著打
 };
 let weather = 'clear';
 const NIGHT_U = { value: 0 };       // 給天空著色器用的日夜值（跟 NIGHT 同步）
@@ -215,7 +216,7 @@ cloudLayer.renderOrder = 5;
 cloudLayer.frustumCulled = false;
 scene.add(cloudLayer);
 // 雨：一批短線段在視角中心周圍的方盒裡往下掉，位置全在著色器裡算，不佔 CPU
-const RAIN_N = 5000;
+const RAIN_N = 12000;                // 一般下雨只用其中約四成，颱風全開
 const rain = (() => {
   const pos = new Float32Array(RAIN_N * 6), tip = new Float32Array(RAIN_N * 2);
   for (let i = 0; i < RAIN_N; i++) {
@@ -228,14 +229,16 @@ const rain = (() => {
   g.setAttribute('aTip', new T.BufferAttribute(tip, 1));
   const m = new T.ShaderMaterial({
     transparent: true, depthWrite: false, fog: false,
-    uniforms: { uTime: ENV.time, uCenter: { value: new T.Vector3() }, uSize: { value: 100 }, uCol: { value: col(0.8, 0.85, 0.92) } },
-    vertexShader: `attribute float aTip; uniform float uTime; uniform vec3 uCenter; uniform float uSize; varying float vA;
+    uniforms: { uTime: ENV.time, uCenter: { value: new T.Vector3() }, uSize: { value: 100 }, uCol: { value: col(0.8, 0.85, 0.92) }, uDense: { value: 0.42 }, uWind: { value: 0 } },
+    vertexShader: `attribute float aTip; uniform float uTime; uniform vec3 uCenter; uniform float uSize; uniform float uDense; uniform float uWind; varying float vA;
       void main(){
         vec3 p = position;
-        p.y = fract(p.y - uTime * (1.1 + p.x * 0.5));
+        float on = step(position.z, uDense);
+        p.y = fract(p.y - uTime * (1.1 + p.x * 0.5) * (1.0 + uWind * 0.4));
+        p.x = fract(p.x + uTime * uWind * 0.35);
         vec3 w = uCenter + (p - vec3(0.5, 0.0, 0.5)) * vec3(uSize, uSize * 0.8, uSize);
-        w.y += aTip * uSize * 0.03; w.x += aTip * uSize * 0.006;
-        vA = 0.38 - aTip * 0.28;
+        w.y += aTip * uSize * 0.03; w.x += aTip * uSize * (0.006 + uWind * 0.03);
+        vA = (0.38 - aTip * 0.28) * on;
         gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.0);
       }`,
     fragmentShader: 'uniform vec3 uCol; varying float vA; void main(){ gl_FragColor = vec4(uCol, vA); }',
@@ -2487,6 +2490,8 @@ function applyEnv() {
   // 雲的顏色：晴天是白的，黃昏染上暖色，越陰越灰；夜晚只剩一點點亮度
   ENV.cloudCol.value.copy(col(1, 1, 1)).lerp(col(1.0, 0.78, 0.62), dk * 0.7).lerp(col(0.1, 0.11, 0.15), n).lerp(tmpC.copy(col(0.5, 0.53, 0.57)).lerp(col(0.05, 0.055, 0.07), n), W.g * 0.85);
   rain.visible = W.rain > 0;
+  rain.material.uniforms.uDense.value = W.wind ? 1 : 0.42;
+  rain.material.uniforms.uWind.value = W.wind || 0;
   snowfall.visible = !!W.snow;
   ENV.snow.value = W.snow ? 1 : 0;
   rain.material.uniforms.uCol.value.copy(col(0.8, 0.85, 0.92)).lerp(col(0.4, 0.45, 0.55), n);
@@ -3604,8 +3609,9 @@ function start() {
   applyQuality(quality, false);
   try { walkerInit(); armyInit(); } catch (e) { console.warn('[MAP] walker failed: ' + e.message); }
   // 給其他模式（election.js）用的介面：地圖的資料與幾個工具函式
-  window.TTMAP = { T, scene, view, tiles, OV, ARMY, OWN, CAP, FLAGS, TEAM_COL, WALKER, heightAt, tileCentres, screenToGround, toast, inWater, clamp, col, setWeather, getWeather: () => weather, ts: () => TS, onFrame: [], onClick: null };
+  window.TTMAP = { T, scene, view, tiles, OV, ARMY, OWN, CAP, FLAGS, TEAM_COL, WALKER, heightAt, tileCentres, screenToGround, toast, inWater, clamp, col, setWeather, getWeather: () => weather, setTime, getHour: () => HOUR, rainU: rain.material.uniforms, ts: () => TS, onFrame: [], onClick: null };
   if (window.TT_ELECTION) window.TT_ELECTION(window.TTMAP);
+  if (window.TT_TYPHOON) window.TT_TYPHOON(window.TTMAP);
   setTime(params.get('night') === '1' ? 21 : parseFloat(params.get('time')) || 13.5);
   setWeather(WEATHERS[params.get('weather')] ? params.get('weather') : 'clear');
   console.log('[MAP] overview built in ' + Math.round(performance.now() - t0) + ' ms, tiles available: ' + tileSet.size + ', terrain: ' + (OV.terrain ? 'yes' : 'no') + ', landmarks: ' + (OV.sp || []).length);

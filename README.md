@@ -41,6 +41,7 @@ docs/            網頁（GitHub Pages 的根目錄）
   index.html     頁面
   map.js         檢視器
   election.js    選舉模式（獨立的小遊戲，按上方「選舉模式」才啟用）
+  typhoon.js     颱風夜（獨立的小遊戲，按上方「颱風夜」才啟用：雨水沿真實地形流動積水、河水暴漲、土石流）
   three.global.js  three.js r187（MIT），打包成單一檔案以便從本機直接開啟
   north/         地圖資料：index.js、overview.js、t/<x>_<z>.js（3,683 個一公里見方的區塊）
 tools/
