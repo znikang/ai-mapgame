@@ -2672,10 +2672,11 @@ function updateCamera(dt) {
   const gy = heightAt(view.x, view.z);
   view.y = dt > 0 ? view.y + (gy - view.y) * Math.min(1, dt * 8) : gy;
   const cp = Math.cos(view.pitch) * view.dist;
-  camera.position.set(view.x + s * cp, view.y + Math.sin(view.pitch) * view.dist, view.z + c * cp);
+  const vy = view.y + (view.lift || 0);                   // lift：把視線中心抬高（看高樓用）
+  camera.position.set(view.x + s * cp, vy + Math.sin(view.pitch) * view.dist, view.z + c * cp);
   const floorY = heightAt(camera.position.x, camera.position.z) + 1.5;   // 鏡頭不鑽進山裡
   if (camera.position.y < floorY) camera.position.y = floorY;
-  camera.lookAt(view.x, view.y, view.z);
+  camera.lookAt(view.x, vy, view.z);
   // 近遠裁切面與霧跟著縮放調整，才能從一條巷子拉到整個北北基
   const near = clamp(view.dist / 120, 1, 80), far = view.dist * 9 + 3000;
   if (Math.abs(camera.near - near) > near * 0.1 || Math.abs(camera.far - far) > far * 0.1) {
@@ -2939,6 +2940,16 @@ function addSpecial(key, h, p) {
   g.position.set(fb.x, coarseH(fb.x, fb.z) - 0.05, fb.z);
   g.rotation.y = fb.angle;
   const hu = fb.hu, hv = fb.hv, box = (sx, sy, sz) => new T.BoxGeometry(sx, sy, sz);
+  // 細緻版的造型放在 landmarks.js；那邊沒有（或出錯）才用下面的簡易版
+  const LMF = window.TT_LM && window.TT_LM[key];
+  if (LMF) {
+    const cs = Math.cos(fb.angle), sn = Math.sin(fb.angle);
+    try {
+      LMF({ T, g, hu, hv, h, p, fb, angle: fb.angle, stdMat, rods, toLocal: (wx, wz) => [(wx - fb.x) * cs - (wz - fb.z) * sn, (wx - fb.x) * sn + (wz - fb.z) * cs] });
+      ovGroup.add(g);
+      return;
+    } catch (e) { console.warn('[MAP] landmark ' + key + ' detail failed: ' + e.message); g.clear(); }
+  }
   if (key === 't101') {
     // 台北 101：裙樓、漸縮的基座、八節倒梯形的塔身、塔頂與塔尖，總高 508 公尺
     const glass = stdMat(0.3, 0.52, 0.48, { roughness: 0.25, metalness: 0.35 }, [0.1, 0.28, 0.22]);
