@@ -62,7 +62,7 @@
   #wx .hint { color: var(--muted); font-size: 12.5px; line-height: 1.55; } #wxMeta b { color: var(--text); } #wx .src { margin-top: 8px; } #wx .now { margin-bottom: 8px; color: var(--text); font-size: 13px; } #wx .now span { color: var(--muted); font-size: 12px; } #wx .now b { color: #8fd0ff; } #wxToggle.on { background: #2f8fe0; color: #fff; }
   #wx .legend { display: flex; align-items: center; flex-wrap: wrap; gap: 3px; font-size: 11px; color: var(--muted); margin-top: 8px; } #wx .legend span { width: 12px; height: 8px; border-radius: 2px; margin-left: 4px; }
   @media (max-width: 640px) { #wx { right: 10px; width: auto; top: 110px; } }
-  #disList .none { color: var(--muted); padding: 10px 2px; } #disToggle.on { background: #e0702f; color: #fff; }
+  #disList .none { color: var(--muted); padding: 10px 2px; } #disToggle.on { background: #e0702f; color: #fff; } #fwToggle.on { background: #c8356e; color: #fff; }
   @media (max-width: 640px) { #dis { left: 10px; right: 10px; width: auto; top: 110px; max-height: 45vh; } }
   #fun { display: none; right: 10px; top: var(--topH, 64px); width: 380px; max-height: calc(100vh - 150px); overflow: auto; font-size: 14px; }
   #fun .row { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; } #fun .row b { font-size: 17px; } #funClose { margin-left: auto; padding: 2px 9px; } #fun .seg button { padding: 5px 11px; } #funToggle.on { background: #d94f8a; color: #fff; }
@@ -100,6 +100,7 @@
   <button id="elecToggle" title="在地圖上打一場虛構選舉">選舉模式</button>
   <button id="wxToggle" title="顯示氣象署雨量站的即時雨量">氣象提示</button>
   <button id="funToggle" title="地圖上的音樂、戲劇、舞蹈、展覽、電影活動（文化部公開資料）">娛樂地圖</button>
+  <button id="fwToggle" title="在台北 101 放一場跨年煙火（會切成夜晚、把鏡頭轉過去）">101 煙火</button>
   <button id="disToggle" title="顯示目前北北基的災害示警（國家災害防救科技中心公開資料）">災害示警</button>
   <span class="spacer"></span>
   <span id="stat"></span>
@@ -210,6 +211,7 @@
 <script src="election.js?v=17"></script>
 <script src="disaster.js?v=11"></script>
 <script src="fun.js?v=2"></script>
+<script src="fireworks.js?v=1"></script>
 <!-- 流量統計：Cloudflare Web Analytics（不用 cookie、不記個人資料；token 本來就是公開的） -->
 <script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "399e16123973415eb5c7cadec8ee5d93"}'></script>
 </body>
