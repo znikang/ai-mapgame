@@ -2,7 +2,7 @@
 // 部署在使用者自己的 Cloudflare 帳號；KV 綁定名稱 KV；氣象署授權碼放在 Secret CWA_KEY（沒有就不抓雨量）。
 //   每分鐘：抓國家災害防救科技中心「災害示警公開資料平台」的 JSON 摘要，新的示警再去抓 CAP 詳細內容
 //           （對方要求兩次請求間隔 3 秒以上，所以一次最多抓 10 則、每則間隔 3.2 秒）
-//   每 10 分鐘：有 CWA_KEY 時抓氣象署自動雨量站、自動氣象站（只留臺北市、新北市、基隆市）
+//   每 10 分鐘：有 CWA_KEY 時抓氣象署自動雨量站、自動氣象站（只留臺北市、新北市、基隆市、桃園市）
 //   GET /alerts    北北基相關的有效示警（地圖用）
 //   GET /districts 北北基與周邊的行政區界（事先放進 KV，不會變）
 //   GET /rain      雨量站
@@ -14,8 +14,8 @@
 // 只有內容變了才寫 KV（免費方案每天寫入 1,000 次）。
 const FEED = 'https://alerts.ncdr.nat.gov.tw/JSONAtomFeeds.ashx';
 const UA = { 'User-Agent': 'tt-map/1.0 (github.com/znikang/ai-mapgame)' };
-const REGION = /(臺北市|台北市|新北市|基隆市)/;
-const BOX = [24.66, 121.27, 25.31, 122.02];               // 地圖範圍：緯度下、經度左、緯度上、經度右
+const REGION = /(臺北市|台北市|新北市|基隆市|桃園市)/;
+const BOX = [24.66, 121.14, 25.31, 122.02];               // 地圖範圍：緯度下、經度左、緯度上、經度右
 const MAX_NEW = 10;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const unesc = (s) => s.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&').trim();
@@ -171,7 +171,7 @@ async function updateSyn(env) {
 // 雷達整合回波（O-A0059-001）：全台 921x881 格、約 9 MB 文字，只切出地圖這一塊（約 65x62 格）。
 // 格點從西南角（StartPointLongitude/Latitude）開始，先往東、再往北排（依欄位名稱推斷，下雨時再對照官方回波圖確認）。
 // 值：dBZ 四捨五入；-1 = 沒有回波，-2 = 雷達範圍外
-const RBOX = [121.25, 24.6, 122.05, 25.35];
+const RBOX = [121.1, 24.6, 122.05, 25.35];
 async function updateRadar(env) {
   if (!env.CWA_KEY) return 'no key';
   const r = await fetch('https://opendata.cwa.gov.tw/fileapi/v1/opendataapi/O-A0059-001?downloadType=WEB&format=JSON&Authorization=' + encodeURIComponent(String(env.CWA_KEY).trim()), { headers: UA });

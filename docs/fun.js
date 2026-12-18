@@ -1,6 +1,6 @@
 /* 娛樂地圖：文化部「藝文活動」開放資料（音樂、戲劇、舞蹈、展覽、電影、親子…）依場地標在地圖上。
    資料由 Cloudflare Worker（tools/worker/disaster.js 的 updateEvents）每半小時整理一次：
-   只留北北基、還沒結束、30 天內有場次的。售票只有「是否售票、票價說明、購票網址」，沒有即時剩餘座位。 */
+   只留北北基桃、還沒結束、30 天內有場次的。售票只有「是否售票、票價說明、購票網址」，沒有即時剩餘座位。 */
 window.TT_FUN = function (M) {
 'use strict';
 const API = 'https://tt-disaster.znikang-3b7.workers.dev';

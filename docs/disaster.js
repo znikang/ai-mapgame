@@ -1,4 +1,4 @@
-/* 災害示警圖層：把國家災害防救科技中心「災害示警公開資料平台」目前有效、跟北北基有關的示警畫在地圖上。
+/* 災害示警圖層：把國家災害防救科技中心「災害示警公開資料平台」目前有效、跟北北基桃有關的示警畫在地圖上。
    資料由使用者自己的 Cloudflare Worker（tools/worker/disaster.js）每分鐘去抓、整理好再給這裡讀；
    政府網站不允許網頁直接跨網域讀取，所以一定要經過 Worker。
    只是把公開資料畫出來，僅供參考，一切以官方發布為準。 */
@@ -28,6 +28,8 @@ function fmt(t) {
 async function load() {
   try {
     if (!D.districts) { const r = await fetch(API + '/districts'); D.districts = (await r.json()) || {}; }
+    // 桃園的行政區界放在網站自己的檔案裡（伺服器上那份只有北北基）
+    if (!D.tyDone) { D.tyDone = true; try { const r2 = await fetch('districts_taoyuan.json'); if (r2.ok) Object.assign(D.districts, await r2.json()); } catch (e) { /* 沒有也不影響北北基 */ } }
     const r = await fetch(API + '/alerts', { cache: 'no-store' });
     if (!r.ok) throw new Error('HTTP ' + r.status);
     D.alerts = await r.json(); D.err = ''; D.last = Date.now();
@@ -219,9 +221,9 @@ function frame(dt) {
 function panel() {
   const A = D.alerts, el = $('disList');
   $('disMeta').innerHTML = D.err ? '<span style="color:#ff8d8d">' + esc(D.err) + '</span>'
-    : A ? '平台最後更新 ' + esc(fmt(A.feedUpdated)) + '　全台有效示警 ' + A.total + ' 則，北北基相關 <b>' + A.items.length + '</b> 則' : '讀取中…';
+    : A ? '平台最後更新 ' + esc(fmt(A.feedUpdated)) + '　全台有效示警 ' + A.total + ' 則，北北基桃相關 <b>' + A.items.length + '</b> 則' : '讀取中…';
   if (!A) { el.innerHTML = ''; return; }
-  if (!A.items.length) { el.innerHTML = '<div class="none">目前北北基沒有有效的災害示警。</div>'; return; }
+  if (!A.items.length) { el.innerHTML = '<div class="none">目前北北基桃沒有有效的災害示警。</div>'; return; }
   el.innerHTML = A.items.map((it, i) => {
     const col = '#' + colorOf(it).getHexString(), names = (it.areas || []).map((a) => a.n);
     const more = it.nAreas > names.length ? '（全台共 ' + it.nAreas + ' 處）' : '';

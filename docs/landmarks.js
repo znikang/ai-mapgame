@@ -797,6 +797,11 @@ const SITES = [
   { key: 'post', name: '臺北郵局（北門）', x: -893.3, z: -522.9, angle: -0.262, hu: 2, hv: 2, skip: [[-891.81, -524.2]] },
   { key: 'gym', name: '新莊體育館', x: -1496.4, z: -450.8, angle: 0, hu: 5.2, hv: 5.2, skip: [[-1501.44, -450.63]] },
   { key: 'astro', name: '臺北市立天文科學教育館', x: -821.5, z: -1060.3, angle: 0.68, hu: 3.6, hv: 4.4, skip: [[-824.93, -1063.7]] },
+  { key: 'tpe1', name: '桃園機場第一航廈', x: -3658.2, z: -899.85, angle: -0.868, hu: 10.3, hv: 7.65, skip: [[-3645.6, -896.89]] },
+  { key: 'tpe2', name: '桃園機場第二航廈', x: -3710.7, z: -854.9, angle: -0.853, hu: 10.0, hv: 6.7, skip: [[-3699.06, -851.59]] },
+  { key: 'gym', name: '桃園巨蛋', x: -2794.1, z: 53.35, angle: 0, hu: 6.9, hv: 6.9, skip: [[-2793.35, 60.2]] },
+  { key: 'thsr', name: '高鐵桃園站', x: -3885.9, z: -144.1, angle: -0.724, hu: 7.4, hv: 7.4, skip: [[-3890.0, -144.52]] },
+  { key: 'ballpark', name: '樂天桃園棒球場', x: -4026.3, z: -4.6, angle: 0, hu: 7, hv: 7, zone: [-4032.3, -10.6, 6.6, 6.6], skip: [] },
   { key: 'xingtian', name: '行天宮', x: -666.83, z: -697.5, angle: -0.04, hu: 2.5, hv: 2.9, skip: [[-669.52, -694.71]] },
 ];
 
@@ -1594,6 +1599,100 @@ LM.astro = (c, S) => {
   K.cyl(m.trim, 1.5, 1.7, 0.7, 32, 0.16, 0.35, -6.6);
   K.add(ball, new T.SphereGeometry(1.9, 32, 20), 0.16, 2.0, -6.6);
   block(K, m, -0.9, 1.2, -5.2, -hv, 1.2, cell);
+  K.done();
+};
+
+// ---------------------------------------------------------------- 桃園機場第一航廈
+// 1979 年啟用、2013 年改建：原本的方盒子兩側各加上一片往外往下垂的白色大屋頂，底下是整片斜玻璃。
+LM.tpe1 = (c, S) => {
+  const K = Kit(c), hu = S.hu, hv = S.hv;
+  const gw = winTex('tpe', { nx: 16, ny: 2, frame: '#c9d2d6', glass: ['#49687c', '#527286', '#426074', '#5b7b8f'], gx: 0.08, gy: 0.14, lit: 0.6, litCols: ['#fff1c9', '#ffe2a0', '#d9f2ff'], seed: 101 });
+  const glass = c.stdMat(1, 1, 1, { roughness: 0.25, metalness: 0.2, map: gw.map, emissiveMap: gw.emis }, LIT);
+  const white = c.stdMat(0.93, 0.94, 0.94, { side: T.DoubleSide, roughness: 0.5, map: lineTex('panel2', 4, 2, '#ffffff', '#d8d8d4', 2) }, [0.4, 0.4, 0.42]);
+  const grey = c.stdMat(0.6, 0.62, 0.64, { roughness: 0.6 }, [0.2, 0.2, 0.22]);
+  const core = hv * 0.52;
+  K.box(grey, hu * 2, 0.3, hv * 2, 0, 0.15, 0);
+  K.box(glass, hu * 1.96, 2.3, core * 2, 0, 0.3 + 1.15, 0, { cell: [6.4, 2.3] });
+  K.box(white, hu * 2, 0.25, core * 2 + 0.3, 0, 2.72, 0);
+  K.box(grey, hu * 1.6, 0.3, core * 1.2, 0, 2.98, 0);
+  for (const sd of [-1, 1]) {
+    // 垂下來的大屋頂：從中央屋頂邊緣一路往外往下，尾端微微上揚
+    K.grid(white, (s, t) => [L(-hu, hu, t), 2.85 - 2.0 * s + 0.75 * s * s * s, sd * (core + s * (hv - core + 0.6))], 10, 12, [0, 1, 0], (s, t) => [t * 8, s * 3]);
+    // 屋頂底下的斜玻璃
+    K.grid(glass, (s, t) => [L(-hu * 0.98, hu * 0.98, t), 0.3 + 1.9 * (1 - s), sd * (core + s * (hv - core) * 0.8)], 2, 2, [0, 0.4, sd], (s, t) => [t * hu * 2 / 6.4, 1 - s]);
+    for (let i = 0; i <= 12; i++) K.rod(white, V3(L(-hu, hu, i / 12), 0.3, sd * (hv + 0.3)), V3(L(-hu, hu, i / 12), 1.5, sd * (hv + 0.45)), 0.07);
+  }
+  K.done();
+};
+
+// ---------------------------------------------------------------- 桃園機場第二航廈
+// 2000 年啟用：整棟罩在一道弧形的銀色大屋頂下面，兩側是高高的玻璃立面。
+LM.tpe2 = (c, S) => {
+  const K = Kit(c), hu = S.hu, hv = S.hv;
+  const gw = winTex('tpe', { nx: 16, ny: 2, frame: '#c9d2d6', glass: ['#49687c', '#527286', '#426074', '#5b7b8f'], gx: 0.08, gy: 0.14, lit: 0.6, litCols: ['#fff1c9', '#ffe2a0', '#d9f2ff'], seed: 101 });
+  const glass = c.stdMat(1, 1, 1, { roughness: 0.25, metalness: 0.2, map: gw.map, emissiveMap: gw.emis }, LIT);
+  const metal = c.stdMat(0.8, 0.82, 0.85, { side: T.DoubleSide, roughness: 0.35, metalness: 0.45, map: lineTex('dome', 4, 4, '#ffffff', '#a9afb8', 3) }, [0.14, 0.16, 0.2]);
+  const grey = c.stdMat(0.6, 0.62, 0.64, { roughness: 0.6 }, [0.2, 0.2, 0.22]);
+  const sky = c.stdMat(0.5, 0.7, 0.8, { roughness: 0.15, metalness: 0.2 }, [0.7, 0.8, 0.9]);
+  K.box(grey, hu * 2, 0.3, hv * 2, 0, 0.15, 0);
+  K.box(glass, hu * 1.9, 2.2, hv * 1.8, 0, 0.3 + 1.1, 0, { cell: [6.4, 2.2] });
+  // 弧形屋頂：橫跨短邊的扁拱，兩端出挑
+  const arch = (u) => 2.5 + 1.5 * Math.cos(u * Math.PI / 2);
+  K.grid(metal, (s, t) => [L(-hu - 0.4, hu + 0.4, t), arch(L(-1, 1, s)), L(-hv - 0.8, hv + 0.8, s)], 16, 12, [0, 1, 0], (s, t) => [t * 6, s * 4]);
+  for (const sx of [-1, 1]) { const P = []; for (let i = 0; i < 16; i++) { const a = L(-1, 1, i / 16), b = L(-1, 1, (i + 1) / 16), x = sx * hu * 0.95; P.push(x, 2.5, a * hv * 0.9, x, 2.5, b * hv * 0.9, x, arch(b) - 0.05, b * (hv + 0.8) * 0.9, x, 2.5, a * hv * 0.9, x, arch(b) - 0.05, b * (hv + 0.8) * 0.9, x, arch(a) - 0.05, a * (hv + 0.8) * 0.9); } for (let i = 0, n = P.length; i < n; i += 9) P.push(P[i], P[i + 1], P[i + 2], P[i + 6], P[i + 7], P[i + 8], P[i + 3], P[i + 4], P[i + 5]); K.tris(glass, P); }   // 兩端山牆的玻璃
+  K.box(sky, hu * 1.5, 0.08, 1.2, 0, 4.0, 0);                                                    // 屋脊的採光帶
+  for (let i = 0; i <= 10; i++) for (const sd of [-1, 1]) K.rod(metal, V3(L(-hu, hu, i / 10), 0.3, sd * (hv + 0.5)), V3(L(-hu, hu, i / 10), arch(sd * 0.95), sd * (hv + 0.8) * 0.95), 0.08);
+  K.done();
+};
+
+// ---------------------------------------------------------------- 高鐵桃園站
+// 青埔的高鐵站：月台在地下，地面上是十字形的玻璃站體，中央大廳上面蓋著一片出挑的白色平屋頂。
+LM.thsr = (c) => {
+  const K = Kit(c);
+  const gw = winTex('tpe', { nx: 16, ny: 2, frame: '#c9d2d6', glass: ['#49687c', '#527286', '#426074', '#5b7b8f'], gx: 0.08, gy: 0.14, lit: 0.6, litCols: ['#fff1c9', '#ffe2a0', '#d9f2ff'], seed: 101 });
+  const glass = c.stdMat(1, 1, 1, { roughness: 0.25, metalness: 0.2, map: gw.map, emissiveMap: gw.emis }, LIT);
+  const white = c.stdMat(0.93, 0.94, 0.94, { roughness: 0.5 }, [0.4, 0.4, 0.42]);
+  const grey = c.stdMat(0.62, 0.63, 0.65, { roughness: 0.6 }, [0.2, 0.2, 0.22]);
+  const orange = c.stdMat(0.92, 0.45, 0.12, { roughness: 0.5 }, [0.9, 0.4, 0.1]);
+  K.box(grey, 15, 0.16, 3.8, 0, 0.08, 0); K.box(grey, 3.8, 0.16, 15, 0, 0.08, 0);
+  K.box(glass, 14.4, 1.3, 3.4, 0, 0.16 + 0.65, 0, { cell: [6.4, 1.3] });
+  K.box(glass, 3.4, 1.3, 14.4, 0, 0.16 + 0.65, 0, { cell: [6.4, 1.3] });
+  K.box(white, 14.7, 0.12, 3.7, 0, 1.52, 0); K.box(white, 3.7, 0.12, 14.7, 0, 1.52, 0);
+  K.box(glass, 7.0, 2.1, 7.0, 0, 0.16 + 1.05, 0, { cell: [6.4, 2.1] });                          // 中央大廳
+  K.box(white, 9.4, 0.2, 9.4, 0, 2.46, 0);
+  K.box(grey, 9.0, 0.1, 9.0, 0, 2.3, 0);
+  K.colonnade(white, 4.4, 4.4, 0.16, 2.3, 4, 4, 0.09);
+  K.box(orange, 2.4, 0.3, 0.08, 0, 1.95, 3.54);                                                  // 高鐵的橘色招牌
+  K.done();
+};
+
+// ---------------------------------------------------------------- 樂天桃園棒球場
+// 看台用資料裡原本的建築，這裡補上球場本身：草皮、紅土內野、壘包、界線與全壘打牆。本壘在東南角，外野朝西北。
+LM.ballpark = (c) => {
+  const K = Kit(c);
+  const grass = c.stdMat(0.28, 0.56, 0.24, { roughness: 0.9 }, [0.1, 0.2, 0.08]);
+  const grass2 = c.stdMat(0.24, 0.5, 0.21, { roughness: 0.9 }, [0.09, 0.18, 0.07]);
+  const dirt = c.stdMat(0.66, 0.42, 0.26, { roughness: 0.95 }, [0.24, 0.15, 0.09]);
+  const white = c.stdMat(0.95, 0.95, 0.93, { roughness: 0.7 }, [0.6, 0.6, 0.58]);
+  const wall = c.stdMat(0.1, 0.3, 0.2, { roughness: 0.8 }, [0.04, 0.12, 0.08]);
+  const Q = { th0: Math.PI, thL: Math.PI / 2 };                                                    // 外野在 -x、-z 那一個象限
+  const fan = (mat, r, y) => K.cyl(mat, r, r, 0.04, 40, 0, y, 0, Q);
+  K.at(0.6, 0, 0.6, 0);
+  fan(dirt, 13.6, 0.1);                                                                            // 警戒區（連同本壘後方的紅土）
+  fan(grass, 12.9, 0.115);
+  for (let i = 0; i < 5; i++) fan(i % 2 ? grass : grass2, 11.5 - i * 1.6, 0.12 + i * 0.002);        // 割草的條紋
+  K.at(0, 0, 0, 0);
+  fan(dirt, 4.3, 0.14);                                                                            // 內野紅土
+  K.box(grass, 2.3, 0.03, 2.3, -1.6, 0.155, -1.6);                                                // 內野草皮
+  K.cyl(dirt, 0.28, 0.28, 0.05, 16, -1.37, 0.16, -1.37);                                           // 投手丘
+  K.cyl(dirt, 0.4, 0.4, 0.04, 16, 0, 0.15, 0);                                                     // 本壘區
+  for (const [x, z] of [[-2.74, 0], [-2.74, -2.74], [0, -2.74]]) K.box(white, 0.12, 0.04, 0.12, x, 0.17, z);   // 一、二、三壘
+  K.box(white, 12.2, 0.03, 0.05, -6.1, 0.165, 0); K.box(white, 0.05, 0.03, 12.2, 0, 0.165, -6.1);  // 界線
+  for (let i = 0; i < 24; i++) {                                                                    // 全壘打牆
+    const a0 = Math.PI + i / 24 * Math.PI / 2, a1 = Math.PI + (i + 1) / 24 * Math.PI / 2, r = 12.3;
+    K.rod(wall, V3(Math.sin(a0) * r, 0.3, Math.cos(a0) * r), V3(Math.sin(a1) * r, 0.3, Math.cos(a1) * r), 0.16);
+  }
+  for (const [x, z] of [[-12.3, 0], [0, -12.3]]) K.cyl(c.stdMat(0.95, 0.85, 0.2, {}, [0.8, 0.7, 0.1]), 0.03, 0.03, 1.6, 6, x, 0.9, z);   // 全壘打標竿
   K.done();
 };
 
