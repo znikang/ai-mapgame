@@ -1046,12 +1046,10 @@
     const face = c.stdMat(1, 1, 1, { roughness: 0.8, map: signTex }, [0.25, 0.25, 0.25]);
     const asph = c.stdMat(0.3, 0.3, 0.32, { roughness: 0.9 }, [0.04, 0.04, 0.05]);
     let lo = 0; for (const x of [-1.5, 0, 1.5]) for (const z of [-1, 0, 1]) lo = Math.min(lo, gh(x, z));
-    slab(K, asph, [[-1.6, -1.0], [1.6, -1.0], [1.6, 1.0], [-1.6, 1.0]], (x, z) => gh(x, z) + 0.03, lo - 0.3);
     const y0 = gh(0, -0.6);
     K.add(rock, new T.DodecahedronGeometry(0.42, 1), 0, y0 + 0.4, -0.65, { sx: 1.5, sy: 1.15, sz: 0.55, flat: true });
     const pg = new T.PlaneGeometry(0.85, 0.42);
     K.add(face, pg, 0, y0 + 0.5, -0.41);
-    for (const x of [-1.1, 1.1]) K.box(c.stdMat(0.9, 0.9, 0.88, { roughness: 0.6 }, [0.3, 0.3, 0.3]), 0.03, 0.5, 0.03, x, gh(x, 0.9) + 0.25, 0.9);
     K.done();
   };
 
@@ -1070,6 +1068,56 @@
     for (let i = 0; i < 9; i++) { const a = r() * Math.PI * 2, d = r() * 0.8, x = Math.sin(a) * d, z = Math.cos(a) * d, h = 0.35 + r() * 0.35; K.cyl(trunk, 0.03, 0.04, h, 6, x, 0.2 + h / 2, z); K.add(leaf[i % 2], new T.IcosahedronGeometry(0.22 + r() * 0.12, 0), x, 0.2 + h + 0.1, z, { flat: true }); }
     K.cyl(reed, 1.95, 1.95, 0.03, 40, 0, 0.0, 0, { open: true });
     K.add(reed, new T.TorusGeometry(1.95, 0.06, 4, 40), 0, 0.01, 0, { rx: Math.PI / 2 });
+    K.done();
+  };
+
+  // ---------------------------------------------------------------- 新竹市玻璃工藝博物館
+  // 1936 年的新竹州自治會館，戰後當過美軍招待所，現在是玻璃工藝博物館：兩層樓的 L 形紅磚建築、
+  // 灰黑色的四坡瓦頂，正面中央是有三個拱門的玄關。
+  LM.glassmus = (c) => {
+    const K = Kit(c), m = brickMats(c), H = 0.78, cell = [1.6, H * 0.5];
+    const tile = c.stdMat(0.3, 0.31, 0.33, { roughness: 0.55, map: tileTex() }, [0.05, 0.05, 0.06]);
+    const wing = (x0, x1, z0, z1) => {
+      const sx = x1 - x0, sz = z1 - z0, x = (x0 + x1) / 2, z = (z0 + z1) / 2, r = Math.min(sx, sz) / 2;
+      K.box(m.brick, sx, H, sz, x, H / 2, z, { cell });
+      K.box(m.white, sx + 0.04, 0.1, sz + 0.04, x, 0.05, z);
+      K.box(m.white, sx + 0.05, 0.05, sz + 0.05, x, H * 0.5, z);
+      K.at(x, H, z, 0);
+      K.skirt(tile, { hu: sx / 2 + 0.14, hv: sz / 2 + 0.14, iu: Math.max(0.02, sx / 2 - r * 0.9), iv: Math.max(0.02, sz / 2 - r * 0.9), h: r * 0.55, p: 1.1, lift: 0.02, cell: 0.1, fascia: m.white, fasciaH: 0.03 });
+      K.at(0, 0, 0, 0);
+    };
+    wing(-2.5, 1.45, -0.25, 1.86);
+    wing(-2.45, 0.15, -2.7, -0.2);
+    // 正面玄關：三個拱門
+    K.box(m.brick, 1.1, H + 0.2, 0.45, -0.5, (H + 0.2) / 2, 2.05, { cell });
+    for (const x of [-0.82, -0.5, -0.18]) { K.box(m.dark, 0.18, 0.28, 0.02, x, 0.16, 2.285); K.cyl(m.dark, 0.09, 0.09, 0.02, 12, x, 0.3, 2.285, { rx: Math.PI / 2, th0: -Math.PI / 2, thL: Math.PI }); }
+    K.box(m.white, 1.16, 0.06, 0.5, -0.5, H + 0.23, 2.05);
+    K.at(-0.5, 0, 2.05, Math.PI / 2);
+    K.gable(tile, m.brick, { hu: 0.25, hv: 0.58, h: 0.25, y: H + 0.26, over: 0.04, p: 1 });
+    K.at(0, 0, 0, 0);
+    K.done();
+  };
+
+  // ---------------------------------------------------------------- 彰化南瑤宮
+  // 彰化市最大的媽祖廟，坐西朝東：三川殿、正殿（重簷），最後面是三層樓、融合日式與西式風格的觀音殿。
+  LM.nanyao = (c) => {
+    const K = Kit(c), m = templeMats(c);
+    const at = (x, z, ry) => K.at(x, 0, z, ry || 0);
+    K.box(m.base, 4.6, 0.05, 8.6, 0, 0.025, -0.3);
+    at(0, 3.25); hall(K, m, { hu: 1.6, hv: 0.55, y0: 0.08, H: 0.45, nu: 6, r: 0.026, ov: 0.24, gh: 0.3, swallow: true, dbl: true, H2: 0.08 });
+    for (const sx of [-1, 1]) { at(sx * 1.45, 1.55, Math.PI / 2); hall(K, m, { hu: 1.0, hv: 0.22, H: 0.34, nu: 5, nv: 1, r: 0.018, ov: 0.1, gh: 0.12 }); }
+    at(0, 0.6); hall(K, m, { hu: 0.9, hv: 0.45, y0: 0.12, H: 0.42, nu: 4, r: 0.026, ov: 0.22, gh: 0.26, swallow: true });
+    at(0, -0.9); hall(K, m, { hu: 1.25, hv: 0.95, y0: 0.18, H: 0.52, nu: 6, nv: 5, r: 0.032, ov: 0.3, gh: 0.38, swallow: true, dbl: true, H2: 0.14 });
+    for (const sx of [-1, 1]) { at(sx * 1.6, -1.2, Math.PI / 2); hall(K, m, { hu: 1.1, hv: 0.22, H: 0.34, nu: 5, nv: 1, r: 0.018, ov: 0.1, gh: 0.12 }); }
+    // 觀音殿：三層樓、正面有洋式的柱列與山牆，上面是燕尾的歇山頂
+    at(0, -3.55);
+    const wh = c.stdMat(0.92, 0.88, 0.8, { roughness: 0.7 }, [0.4, 0.36, 0.28]);
+    K.box(m.wall, 3.8, 1.1, 1.3, 0, 0.55, 0, { cell: [0.9, 0.36] });
+    for (const y of [0.37, 0.74, 1.1]) K.box(wh, 3.9, 0.05, 1.4, 0, y, 0);
+    K.colonnade(m.col, 1.9, 0.62, 0, 1.1, 10, 2, 0.03);
+    K.at(0, 1.1, -3.55, 0); hall(K, m, { hu: 2.0, hv: 0.7, y0: 0, H: 0.36, nu: 8, r: 0.026, ov: 0.26, gh: 0.34, swallow: true, dbl: true, H2: 0.12 });
+    at(0, 0);
+    censer(K, c.stdMat(0.35, 0.3, 0.22, { roughness: 0.5, metalness: 0.4 }, [0.2, 0.1, 0.05]), 0, 2.0, 1.2);
     K.done();
   };
 
@@ -1098,6 +1146,8 @@
     { region: 'central', key: 'cmp', name: '勤美誠品綠園道', x: -1382.1, z: 538.6, angle: 0, hu: 3.4, hv: 3.4, skip: [[-1378.7, 535.21]] },
     { region: 'central', key: 'wuling', name: '武嶺', x: 4834.55, z: 695.4, angle: 0, hu: 1.6, hv: 1.0, skip: [[4836.05, 697.38]] },
     { region: 'central', key: 'lalu', name: '拉魯島', x: 1130.2, z: 3807.3, angle: 0, hu: 2.0, hv: 2.0 },
+    { region: 'central', key: 'glassmus', name: '新竹市玻璃工藝博物館', x: 1809.4, z: -6649.2, angle: 0.571, hu: 2.6, hv: 2.9, skip: [[1805.86, -6650.16]] },
+    { region: 'central', key: 'nanyao', name: '南瑤宮', x: -2658.3, z: 1462.3, angle: 1.306, hu: 2.3, hv: 4.5, skip: [[-2661.52, 1463.49], [-2656.33, 1462.25], [-2658, 1461.84], [-2654.19, 1462.22], [-2657.95, 1461.69], [-2658.45, 1463.57], [-2655.15, 1462.39], [-2655.67, 1464.22], [-2660.99, 1462.81]] },
     { region: 'central', key: 'hcstation', name: '新竹車站', x: 1742.8, z: -6652.0, angle: 3.691, hu: 7.2, hv: 1.0, skip: [[1736.95, -6647.84]] },
     { region: 'central', key: 'tzhall', name: '臺中州廳', x: -1235.5, z: 679.4, angle: 0, hu: 2.6, hv: 4.6, skip: [[-1238.02, 676.18]] },
     { region: 'central', key: 'bagua', name: '八卦山大佛', x: -2549.96, z: 1342.7, angle: -Math.PI / 2, hu: 1.2, hv: 1.4 },

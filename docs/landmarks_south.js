@@ -639,4 +639,29 @@
     K.done();
   };
 
+  // ---------------------------------------------------------------- 高雄市立圖書館總館
+  // 方正的玻璃盒子，樓板從屋頂的大桁架吊下來（底層幾乎沒有柱子），每層邊緣種滿植物，屋頂是空中花園。
+  SITES.push({ region: 'south', key: 'kslib', name: '高雄市立圖書館總館', x: -2031.85, z: 3205.9, angle: 0.344, hu: 3.55, hv: 3.5, skip: [[-2035.62, 3203.55]] });
+  LM.kslib = (c, S) => {
+    const K = Kit(c), hu = S.hu * 0.95, hv = S.hv * 0.95, R = rng(2014);
+    const gw = winTex('s_lib', { nx: 10, ny: 1, frame: '#e9eef0', glass: ['#5a7a88', '#668896', '#4e6e7c'], gx: 0.06, gy: 0.12, lit: 0.8, litCols: ['#fff1c9', '#ffe7b0'], seed: 61 });
+    const glass = c.stdMat(1, 1, 1, { roughness: 0.15, metalness: 0.25, map: gw.map, emissiveMap: gw.emis }, LIT);
+    const white = c.stdMat(0.95, 0.96, 0.96, { roughness: 0.45 }, [0.4, 0.4, 0.42]);
+    const leaf = c.stdMat(0.24, 0.5, 0.24, { roughness: 0.85, flatShading: true }, [0.03, 0.07, 0.03]);
+    const NF = 8, FH = 0.36, y0 = 0.5;
+    K.box(glass, hu * 1.4, y0, hv * 1.4, 0, y0 / 2, 0, { cell: [1.2, y0] });                               // 內縮的一樓大廳
+    for (let f = 0; f < NF; f++) {
+      const y = y0 + f * FH, inset = 0.25 + (f % 3 === 1 ? 0.35 : 0);
+      K.box(glass, hu * 2 - inset * 2, FH - 0.06, hv * 2 - inset * 2, 0, y + FH / 2, 0, { cell: [1.4, FH] });
+      K.box(white, hu * 2, 0.06, hv * 2, 0, y + FH - 0.03, 0);
+      for (let i = 0; i < 10; i++) { const side = (R() * 4) | 0, t = (R() - 0.5) * 2, x = side < 2 ? (side ? 1 : -1) * (hu - 0.15) : t * (hu - 0.3), z = side < 2 ? t * (hv - 0.3) : (side === 2 ? 1 : -1) * (hv - 0.15); K.add(leaf, new T.IcosahedronGeometry(0.14 + R() * 0.08, 0), x, y + FH + 0.06, z); }
+    }
+    const top = y0 + NF * FH;
+    // 屋頂桁架：四周一圈白色的格子梁
+    K.box(white, hu * 2 + 0.1, 0.3, hv * 2 + 0.1, 0, top + 0.15, 0);
+    for (let i = -3; i <= 3; i++) { K.box(white, 0.06, 0.32, hv * 2, i * hu / 3.5, top + 0.15, 0); K.box(white, hu * 2, 0.32, 0.06, 0, top + 0.15, i * hv / 3.5); }
+    for (let i = 0; i < 14; i++) K.add(leaf, new T.IcosahedronGeometry(0.25 + R() * 0.15, 0), (R() - 0.5) * hu * 1.6, top + 0.45, (R() - 0.5) * hv * 1.6);
+    K.done();
+  };
+
 })();
