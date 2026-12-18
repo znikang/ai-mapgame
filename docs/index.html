@@ -43,6 +43,15 @@
   #elecIssues label, #elecStance label { margin-right: 6px; white-space: nowrap; } #elecIssues input, #elecStance input { width: auto; margin-right: 2px; }
   #elecList { margin-bottom: 8px; font-size: 13px; } #elecList div { display: flex; gap: 8px; align-items: center; padding: 2px 0; } #elecList i { width: 10px; height: 10px; border-radius: 50%; flex: none; } #elecList b { width: 5.2em; } #elecList span { color: var(--muted); } #elecList span:nth-child(3) { width: 5.5em; }
   #elecMine { font-size: 13px; margin: 6px 0 8px; max-height: 96px; overflow: auto; } #elecMine b { color: #f6a94a; font-weight: 600; } #elecMine span { color: var(--muted); }
+  #elec .kinds button { padding: 6px 9px; }
+  #elec .hot { color: #ff7a45; font-weight: 600; } #elecIssues b.hot { font-size: 11px; margin-left: 1px; }
+  #elecCount { display: none; right: 10px; top: 64px; width: min(470px, 94vw); font-size: 14px; }
+  #elecCount .ct { font-size: 18px; margin-bottom: 6px; } #elecCount .ct b { color: #ffd76a; } #elecCount .ct span { color: var(--muted); font-size: 13px; }
+  #elecCount .cr { display: flex; align-items: center; gap: 8px; padding: 3px 0; } #elecCount .cr i { width: 10px; height: 10px; border-radius: 50%; flex: none; } #elecCount .cr b { width: 5.2em; }
+  #elecCount .bar { flex: 1; height: 12px; background: #29333f; border-radius: 6px; overflow: hidden; } #elecCount .bar span { display: block; height: 100%; transition: width 0.2s; }
+  #elecCount em { font-style: normal; color: var(--muted); font-variant-numeric: tabular-nums; min-width: 5.5em; text-align: right; }
+  #elecFast { margin-top: 6px; }
+  @media (max-width: 640px) { #elecCount { left: 10px; right: 10px; width: auto; top: auto; bottom: 150px; } #elecCount em:last-child { display: none; } }
   #elec button:disabled { opacity: 0.45; cursor: default; }
   #elecResult { display: none; position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); background: var(--panel); border-radius: 14px; padding: 18px 24px; min-width: 300px; max-height: 70vh; overflow: auto; text-align: center; }
   #elecResult h3 { margin: 0 0 8px; font-size: 26px; } #elecResult .rows { columns: 2; text-align: left; font-size: 13px; margin: 10px 0; color: var(--muted); } #elecResult .rows span { display: inline-block; width: 4.5em; }
@@ -71,7 +80,7 @@
   <span id="stat"></span>
 </div>
 <div id="help" class="panel">左鍵拖曳：平移　右鍵拖曳：旋轉與俯仰　滾輪：縮放　WASD：平移　Q/E：旋轉　N：日夜切換</div>
-<div id="credit">v44　地圖資料 © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors　建築 © <a href="https://overturemaps.org" target="_blank" rel="noopener">Overture Maps Foundation</a></div>
+<div id="credit">v45　地圖資料 © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors　建築 © <a href="https://overturemaps.org" target="_blank" rel="noopener">Overture Maps Foundation</a></div>
 <div id="army" class="panel"><span id="armyInfo">紅 0 人 0 屋　藍 0 人 0 屋</span> <button id="dropRed" title="按下後點地圖放紅隊，再按一次取消">放紅隊</button> <button id="dropBlue" title="按下後點地圖放藍隊，再按一次取消">放藍隊</button> <button id="armyClear">清空</button></div>
 <div id="walk" class="panel"><span id="walkInfo">小人</span> <button id="walkGo" title="直接飛到他附近">偷看位置</button> <button id="walkFollow">跟著他</button></div>
 <div id="elec" class="panel">
@@ -83,25 +92,30 @@
   <div class="row">立場：<span id="elecStance"></span></div>
   <div id="elecLie" class="hint" style="color:#ffb86b"></div>
   <div id="elecMine"></div>
-  <div class="row">候選人數：<select id="elecN"><option value="2">2 位</option><option value="3" selected>3 位</option><option value="4">4 位</option></select><span class="hint">（含你自己）</span>　一場：<select id="elecLen"><option value="3" selected>3 分鐘</option><option value="5">5 分鐘</option><option value="10">10 分鐘</option></select></div>
-  <div class="row"><button id="elecStart" title="以畫面中央為選區，重新開始一輪">開始選戰</button><button id="elec_walk" title="按下後點地圖放一位助選員">助選員 10</button><button id="elec_truck" title="按下後點地圖放一輛宣傳車">宣傳車 80</button><button id="elecHelp">怎麼玩？</button></div>
-  <div class="hint">你是橘隊。選議題和立場 → 按助選員或宣傳車 → 點地圖放下去。沒按按鈕時點房子可以傾聽。</div>
+  <div class="row">候選人數：<select id="elecN"><option value="2">2 位</option><option value="3" selected>3 位</option><option value="4">4 位</option></select><span class="hint">（含你自己）</span><button id="elecStart" title="以畫面中央為選區，重新開始一場" style="margin-left:auto">開始選戰</button><button id="elecHelp">怎麼玩？</button></div>
+  <div class="row kinds"><button id="elec_walk" title="一戶一戶拜票">助選員 10</button><button id="elec_teacher" title="年輕家庭特別聽，鄰居也會聽到">老師 15</button><button id="elec_dentist" title="待在診所看診，看人說話，拉票快但很容易穿幫">牙醫 20</button><button id="elec_lawyer" title="被抓包時放：被嗆時間減半、穿幫消息壓下一半">律師 25</button><button id="elec_chief" title="顧一整個里，不談政見；一個里只能一位">里長 50</button><button id="elec_truck" title="沿大馬路衝知名度">宣傳車 80</button></div>
+  <div class="hint">你是橘隊。選議題和立場 → 按一種人 → 點地圖放下去。沒按按鈕時點房子可以傾聽。</div>
 </div>
+<div id="elecCount" class="panel"><div id="elecCountBody"></div><button id="elecFast">快轉 ×4</button></div>
 <div id="elecResult"></div>
 <div id="elecHelpBox">
   <h3>選舉模式怎麼玩</h3>
-  <p class="lead">一場可以選 3、5 或 10 分鐘（短的場次就是整體快轉，下面的秒數以 10 分鐘場為準）。時間內，在黃色光牆圍起來的選區裡爭取選票。你是橘隊，其他候選人是電腦。所有隊伍、議題與選民都是虛構的。</p>
+  <p class="lead">一場三分鐘：<b>第 1 回合</b>（1 分鐘）→ <b>第 2 回合</b>（1 分鐘）→ <b>開票夜</b>（1 分鐘）。在黃色光牆圍起來的選區裡爭取選票。你是橘隊，其他候選人是電腦。所有隊伍、議題與選民都是虛構的。</p>
   <h4>一、你能做的事</h4>
   <ol>
     <li><b>傾聽</b>：沒按任何按鈕時點一棟房子，會告訴你這戶大約幾人、最在意哪兩個議題、各想要哪種立場。</li>
     <li><b>選議題和立場</b>：議題庫有十二個（交通、房價、綠地、治安、防災、停車、都更、托育、長照、攤販、噪音、單車），每一場抽六個，開始時會告訴你。每個議題各有兩種相反的立場。</li>
-    <li><b>投放</b>：按「助選員」或「宣傳車」，再點地圖。再按一次同個按鈕可取消。</li>
+    <li><b>投放</b>：按一種人（助選員、老師、牙醫、律師、里長、宣傳車），再點地圖。再按一次同個按鈕可取消。</li>
   </ol>
-  <h4>二、兩種可以放的東西</h4>
+  <h4>二、可以放的人</h4>
   <table>
     <tr><th></th><th>花費</th><th>時效</th><th>特性</th></tr>
-    <tr><td>助選員</td><td>10</td><td>90 秒</td><td>一次放一位，一戶一戶拜票。慢，但拉到的好感很實在，每拜一戶有小額捐款。</td></tr>
-    <tr><td>宣傳車</td><td>80</td><td>60 秒</td><td>沿著大馬路開，兩旁三十公尺內都聽得到。知名度衝得快，好感只加一點點。</td></tr>
+    <tr><td>助選員</td><td>10</td><td>24 秒</td><td>一戶一戶拜票，照你選的議題和立場講。每拜一戶有小額捐款。</td></tr>
+    <tr><td>老師</td><td>15</td><td>24 秒</td><td>也是拜票，但年輕家庭（電梯大樓）特別聽，老社區比較不買帳。學生回家會轉述：拜一戶，<b>鄰居也聽到</b>——說謊的話也傳得比較快。</td></tr>
+    <tr><td>牙醫</td><td>20</td><td>40 秒</td><td>待在診所不動，附近的人輪流來看診。你只選議題，立場他<b>看人說話</b>：病人想聽哪邊就講哪邊。好感拉得很快、老人家特別信他，但等於一直在說謊，口碑一傳就容易穿幫。</td></tr>
+    <tr><td>律師</td><td>25</td><td>20 秒</td><td>不拉票。一到場，被嗆的時間先砍一半；在場期間被嗆消得快三倍、一半的穿幫消息壓得下來、新醜聞的懲罰減半。適合被抓包之後放。</td></tr>
+    <tr><td>里長</td><td>50</td><td>40 秒</td><td>顧他所在的那一個「里」：整個里的人慢慢認識你、靠過來。不談政見所以不會說謊。一個里只能放一位。</td></tr>
+    <tr><td>宣傳車</td><td>80</td><td>16 秒</td><td>沿著大馬路開，兩旁三十公尺內都聽得到。知名度衝得快，好感只加一點點。</td></tr>
   </table>
   <p>時效快到時小人會閃白，到了就收工離開。</p>
   <h4>三、選票怎麼來</h4>
@@ -130,17 +144,19 @@
     <li>面板上的橘色字會提醒你在哪些議題上講過兩種立場。</li>
     <li><b>牌子</b>：每一批人、每一輛車頭上都有一塊牌子寫著他們在講什麼，底色是隊伍的顏色。面板上也列出你場上每一批講的內容和剩餘時間。對手的牌子同樣看得到，可以留意他在哪裡講了相反的話。</li>
   </ul>
-  <h4>六、時間</h4>
+  <h4>六、回合與開票夜</h4>
   <ul>
-    <li>最後五分之一的時間是<b>衝刺</b>：所有效果加倍、不再退燒。</li>
-    <li>同時有<b>媒體查核</b>：講過兩種立場的隊伍會被隨機抽查。</li>
+    <li><b>熱門議題</b>：每一回合有一個熱門議題（議題選項旁標「熱」），這一回合大家特別在意它，講這個議題效果加 60%。第 2 回合會換一個。</li>
+    <li><b>回合結束</b>：公布期中民調，每一隊再拿 60 補助。</li>
+    <li>第 2 回合最後 20 秒是<b>衝刺</b>：所有效果加倍、不再退燒。同時有<b>媒體查核</b>：講過兩種立場的隊伍會被隨機抽查。</li>
+    <li><b>開票夜</b>：投票結束後一個里一個里開票，屋頂的旗子換成目前在那個里領先的隊伍。每一隊的票開出來的快慢不同，前面領先的不一定贏。可以按「快轉 ×4」。開完才公布當選。</li>
   </ul>
   <button id="elecHelpClose">知道了</button>
 </div>
 <div id="toast"></div>
 <div id="err"></div>
 <script src="three.global.js"></script>
-<script src="map.js?v=44"></script>
-<script src="election.js?v=15"></script>
+<script src="map.js?v=45"></script>
+<script src="election.js?v=16"></script>
 </body>
 </html>
