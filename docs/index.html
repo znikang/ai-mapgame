@@ -12,12 +12,12 @@
   canvas#view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; }
   canvas#view.drag { cursor: grabbing; }
   .panel { position: fixed; background: var(--panel); border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; padding: 10px; }
-  #top { top: 8px; left: 10px; right: 10px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  #top { top: 8px; left: 10px; right: 10px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
   #title { font-size: 18px; font-weight: 600; margin-right: 6px; }
   .spacer { flex: 1; }
   input, select { font: inherit; color: var(--text); background: var(--btn); border: 0; border-radius: 8px; padding: 7px 10px; }
-  input { width: 220px; }
-  #time { width: 120px; padding: 0; accent-color: #5aa9f0; }
+  input { width: 180px; }
+  #time { width: 100px; padding: 0; accent-color: #5aa9f0; }
   #clock { color: var(--muted); font-variant-numeric: tabular-nums; }
   button { font: inherit; color: var(--text); background: var(--btn); border: 0; border-radius: 8px; padding: 7px 13px; cursor: pointer; }
   button:hover { background: #3a4a5e; }
@@ -35,7 +35,7 @@
   #walk { right: 10px; bottom: 34px; display: flex; align-items: center; gap: 8px; font-size: 14px; }
   #toast { position: fixed; left: 50%; top: 22%; transform: translateX(-50%); background: rgba(255, 207, 51, 0.96); color: #3a2a00; font-size: 20px; font-weight: 600; padding: 12px 22px; border-radius: 14px; opacity: 0; transition: opacity 0.4s; pointer-events: none; }
   @media (max-width: 640px) { #walk { left: 10px; right: 10px; bottom: 92px; flex-wrap: wrap; } #army { left: 10px; right: 10px; bottom: 150px; flex-wrap: wrap; } }
-  #elec { display: none; left: 10px; top: 64px; width: 400px; font-size: 14px; }
+  #elec { display: none; left: 10px; top: var(--topH, 64px); width: 400px; font-size: 14px; }
   #elec .row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
   #elec .hint { color: var(--muted); font-size: 12.5px; line-height: 1.5; }
   #elecTime { font-size: 18px; font-variant-numeric: tabular-nums; } #elecMoney { margin-left: auto; color: #ffd76a; font-variant-numeric: tabular-nums; }
@@ -45,20 +45,23 @@
   #elecMine { font-size: 13px; margin: 6px 0 8px; max-height: 96px; overflow: auto; } #elecMine b { color: #f6a94a; font-weight: 600; } #elecMine span { color: var(--muted); }
   #elec .kinds button { padding: 6px 9px; }
   #elec .hot { color: #ff7a45; font-weight: 600; } #elecIssues b.hot { font-size: 11px; margin-left: 1px; }
-  #elecCount { display: none; right: 10px; top: 64px; width: min(470px, 94vw); font-size: 14px; }
+  #elecCount { display: none; right: 10px; top: var(--topH, 64px); width: min(470px, 94vw); font-size: 14px; }
   #elecCount .ct { font-size: 18px; margin-bottom: 6px; } #elecCount .ct b { color: #ffd76a; } #elecCount .ct span { color: var(--muted); font-size: 13px; }
   #elecCount .cr { display: flex; align-items: center; gap: 8px; padding: 3px 0; } #elecCount .cr i { width: 10px; height: 10px; border-radius: 50%; flex: none; } #elecCount .cr b { width: 5.2em; }
   #elecCount .bar { flex: 1; height: 12px; background: #29333f; border-radius: 6px; overflow: hidden; } #elecCount .bar span { display: block; height: 100%; transition: width 0.2s; }
   #elecCount em { font-style: normal; color: var(--muted); font-variant-numeric: tabular-nums; min-width: 5.5em; text-align: right; }
   #elecFast { margin-top: 6px; }
   @media (max-width: 640px) { #elecCount { left: 10px; right: 10px; width: auto; top: auto; bottom: 150px; } #elecCount em:last-child { display: none; } }
-  #dis { display: none; right: 10px; top: 64px; width: 380px; max-height: calc(100vh - 140px); overflow: auto; font-size: 14px; }
+  #dis { display: none; right: 10px; top: var(--topH, 64px); width: 380px; max-height: calc(100vh - 140px); overflow: auto; font-size: 14px; }
   #dis .row { display: flex; align-items: center; margin-bottom: 6px; } #dis .row b { font-size: 17px; } #disClose { margin-left: auto; padding: 2px 9px; }
   #dis .hint { color: var(--muted); font-size: 12.5px; line-height: 1.5; } #dis .src { margin-top: 8px; } #disMeta b { color: var(--text); }
   #disList .it { border-top: 1px solid rgba(255,255,255,0.08); padding: 8px 2px; cursor: pointer; } #disList .it:hover { background: rgba(255,255,255,0.04); }
   #disList .h { display: flex; gap: 8px; align-items: baseline; } #disList .h i { width: 10px; height: 10px; border-radius: 50%; flex: none; transform: translateY(1px); }
   #disList .s { color: var(--muted); font-size: 12.5px; margin: 2px 0 0 18px; } #disList .d { margin: 6px 0 0 18px; font-size: 13px; line-height: 1.55; } #disList .d a { color: #8ab4ff; }
-  #dis .rain { margin: 6px 0 8px; font-size: 13px; } #disRain b { color: var(--text); } #dis .legend { display: flex; align-items: center; gap: 3px; font-size: 11px; color: var(--muted); margin-top: 3px; } #dis .legend span { width: 12px; height: 8px; border-radius: 2px; margin-left: 4px; }
+  #wx { display: none; left: 10px; top: var(--topH, 64px); width: 340px; font-size: 14px; } #wx .row { display: flex; align-items: center; margin-bottom: 6px; } #wx .row b { font-size: 17px; } #wxClose { margin-left: auto; padding: 2px 9px; }
+  #wx .hint { color: var(--muted); font-size: 12.5px; line-height: 1.55; } #wxMeta b { color: var(--text); } #wx .src { margin-top: 8px; } #wxToggle.on { background: #2f8fe0; color: #fff; }
+  #wx .legend { display: flex; align-items: center; flex-wrap: wrap; gap: 3px; font-size: 11px; color: var(--muted); margin-top: 8px; } #wx .legend span { width: 12px; height: 8px; border-radius: 2px; margin-left: 4px; }
+  @media (max-width: 640px) { #wx { right: 10px; width: auto; top: 110px; } }
   #disList .none { color: var(--muted); padding: 10px 2px; } #disToggle.on { background: #e0702f; color: #fff; }
   @media (max-width: 640px) { #dis { left: 10px; right: 10px; width: auto; top: 110px; max-height: 45vh; } }
   #elec button:disabled { opacity: 0.45; cursor: default; }
@@ -85,12 +88,13 @@
   <button id="play" title="讓時間自動前進">▶</button>
   <select id="weather" title="天氣"></select>
   <button id="elecToggle" title="在地圖上打一場虛構選舉">選舉模式</button>
+  <button id="wxToggle" title="顯示氣象署雨量站的即時雨量">氣象提示</button>
   <button id="disToggle" title="顯示目前北北基的災害示警（國家災害防救科技中心公開資料）">災害示警</button>
   <span class="spacer"></span>
   <span id="stat"></span>
 </div>
 <div id="help" class="panel">左鍵拖曳：平移　右鍵拖曳：旋轉與俯仰　滾輪：縮放　WASD：平移　Q/E：旋轉　N：日夜切換</div>
-<div id="credit">v50　地圖資料 © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors　建築 © <a href="https://overturemaps.org" target="_blank" rel="noopener">Overture Maps Foundation</a></div>
+<div id="credit">v51　地圖資料 © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors　建築 © <a href="https://overturemaps.org" target="_blank" rel="noopener">Overture Maps Foundation</a></div>
 <div id="army" class="panel"><span id="armyInfo">紅 0 人 0 屋　藍 0 人 0 屋</span> <button id="dropRed" title="按下後點地圖放紅隊，再按一次取消">放紅隊</button> <button id="dropBlue" title="按下後點地圖放藍隊，再按一次取消">放藍隊</button> <button id="armyClear">清空</button></div>
 <div id="walk" class="panel"><span id="walkInfo">小人</span> <button id="walkGo" title="直接飛到他附近">偷看位置</button> <button id="walkFollow">跟著他</button></div>
 <div id="elec" class="panel">
@@ -108,13 +112,17 @@
 </div>
 <div id="elecCount" class="panel"><div id="elecCountBody"></div><button id="elecFast">快轉 ×4</button></div>
 <div id="elecResult"></div>
+<div id="wx" class="panel">
+  <div class="row"><b>氣象提示</b><button id="wxClose" title="關閉">✕</button></div>
+  <div id="wxMeta" class="hint">讀取中…</div>
+  <div class="legend">過去 1 小時雨量：<span style="background:#dff3ff"></span>0<span style="background:#9fe6ff"></span>0.5<span style="background:#3fb7ff"></span>2<span style="background:#2b6cff"></span>6<span style="background:#2fc24a"></span>15<span style="background:#f5d020"></span>30<span style="background:#ff8a1f"></span>50<span style="background:#ff2d2d"></span>80<span style="background:#c42bd6"></span>mm</div>
+  <div class="hint src">每根柱子是一個雨量站，雨越大越高、顏色越深。拉近會顯示站名，點柱子看那一站的雨量。資料來源：中央氣象署自動雨量站（每 10 分鐘更新），僅供參考。</div>
+</div>
 <div id="dis" class="panel">
   <div class="row"><b>災害示警</b><button id="disClose" title="關閉">✕</button></div>
   <div id="disMeta" class="hint">讀取中…</div>
-  <div class="rain"><label style="display:flex;align-items:center;gap:6px;cursor:pointer"><input type="checkbox" id="disRainOn" checked style="margin:0;width:auto"> 雨量柱（過去 1 小時）</label><div id="disRain" class="hint"></div>
-    <div class="legend"><span style="background:#9fe6ff"></span>0.5<span style="background:#3fb7ff"></span>2<span style="background:#2b6cff"></span>6<span style="background:#2fc24a"></span>15<span style="background:#f5d020"></span>30<span style="background:#ff8a1f"></span>50<span style="background:#ff2d2d"></span>80<span style="background:#c42bd6"></span>mm</div></div>
   <div id="disList"></div>
-  <div class="hint src">資料來源：國家災害防救科技中心「災害示警公開資料平台」（每分鐘更新）、中央氣象署自動雨量站（每 10 分鐘更新）。僅供參考，一切以官方發布為準。點一則示警可以看說明並移到該區；點雨量柱可以看那一站的雨量，拉近會顯示站名。</div>
+  <div class="hint src">資料來源：國家災害防救科技中心「災害示警公開資料平台」（每分鐘更新）。僅供參考，一切以官方發布為準。點一則示警可以看說明並移到該區。</div>
 </div>
 <div id="elecHelpBox">
   <h3>選舉模式怎麼玩</h3>
@@ -174,8 +182,8 @@
 <div id="toast"></div>
 <div id="err"></div>
 <script src="three.global.js"></script>
-<script src="map.js?v=50"></script>
+<script src="map.js?v=51"></script>
 <script src="election.js?v=17"></script>
-<script src="disaster.js?v=4"></script>
+<script src="disaster.js?v=6"></script>
 </body>
 </html>

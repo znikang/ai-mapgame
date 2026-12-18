@@ -6,7 +6,7 @@ window.TT_DISASTER = function (M) {
 'use strict';
 const API = 'https://tt-disaster.znikang-3b7.workers.dev';
 const T = M.T, $ = (id) => document.getElementById(id), clamp = M.clamp;
-const D = { on: false, alerts: null, districts: null, rain: null, showRain: true, err: '', timer: 0, objs: [], open: null, last: 0, rainMesh: null, rainLabels: [] };
+const D = { on: false, alerts: null, districts: null, rain: null, wx: false, wxLast: 0, err: '', timer: 0, objs: [], open: null, last: 0, rainMesh: null, rainLabels: [] };
 const norm = (s) => String(s || '').replace(/台/g, '臺').replace(/\s/g, '');
 const esc = (s) => String(s || '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 // 沒附顏色的示警，依類型配色
@@ -31,9 +31,14 @@ async function load() {
     const r = await fetch(API + '/alerts', { cache: 'no-store' });
     if (!r.ok) throw new Error('HTTP ' + r.status);
     D.alerts = await r.json(); D.err = ''; D.last = Date.now();
-    try { const rr = await fetch(API + '/rain', { cache: 'no-store' }); D.rain = rr.ok ? await rr.json() : null; } catch (e) { D.rain = null; }
-  } catch (e) { D.err = '暫時連不上資料來源（' + (e.message || e) + '）'; }
+  } catch (e) { D.err = '暫時連不上資料來源（' + (e.message || e) + '）'; D.last = Date.now(); }
   if (D.on) { draw(); panel(); }
+}
+async function loadRain() {
+  try { const r = await fetch(API + '/rain', { cache: 'no-store' }); if (!r.ok) throw new Error('HTTP ' + r.status); D.rain = await r.json(); D.wxErr = ''; }
+  catch (e) { D.wxErr = '暫時連不上資料來源（' + (e.message || e) + '）'; }
+  D.wxLast = Date.now();
+  if (D.wx) wxPanel();
 }
 
 // ---- 地圖上的範圍：沿邊界立一圈半透明的光牆，中間掛牌子 ----
@@ -117,43 +122,50 @@ function draw() {
 const RAINCOL = [[0.5, '#9fe6ff'], [2, '#3fb7ff'], [6, '#2b6cff'], [15, '#2fc24a'], [30, '#f5d020'], [50, '#ff8a1f'], [80, '#ff2d2d'], [1e9, '#c42bd6']];
 const rainCol = (mm) => { for (const [v, c] of RAINCOL) if (mm < v) return c; return '#c42bd6'; };
 const rainSt = () => (D.rain && D.rain.st ? D.rain.st.filter((s) => s[3] != null && s[1] > 24.66 && s[1] < 25.31 && s[2] > 121.27 && s[2] < 122.02) : []);   // 只留地圖範圍內（彭佳嶼等外島不算）
+const colH = (mm) => (mm > 0 ? 14 + mm * 1.6 : 9);   // 沒雨也有一根看得到的柱子；下雨越大越高
 function drawRain() {
   const st = rainSt();
   if (!D.rainMesh) {
-    D.rainMesh = new T.InstancedMesh(new T.CylinderGeometry(0.5, 0.5, 1, 12).translate(0, 0.5, 0), new T.MeshBasicMaterial({ transparent: true, opacity: 0.85, depthWrite: false }), 600);
-    D.rainMesh.frustumCulled = false; D.rainMesh.renderOrder = 22; D.rainMesh.count = 0;
+    // 柱身＋頂端一顆球：不透明、不受光影響、永遠畫在最上層，遠看也一眼看得到
+    D.rainMesh = new T.InstancedMesh(new T.CylinderGeometry(0.5, 0.5, 1, 14).translate(0, 0.5, 0), new T.MeshBasicMaterial({ fog: false }), 600);
+    D.rainCap = new T.InstancedMesh(new T.SphereGeometry(1, 16, 10), new T.MeshBasicMaterial({ fog: false }), 600);
+    for (const m of [D.rainMesh, D.rainCap]) { m.frustumCulled = false; m.renderOrder = 22; m.count = 0; }
   }
-  if (!D.on || !D.showRain || !st.length) { if (D.rainMesh.parent) M.scene.remove(D.rainMesh); for (const l of D.rainLabels) if (l) l.visible = false; return; }
-  if (!D.rainMesh.parent) M.scene.add(D.rainMesh);
-  const m4 = new T.Matrix4(), q = new T.Quaternion(), c = new T.Color(), s = clamp(M.view.dist / 120, 0.8, 14);
+  if (!D.wx || !st.length) { for (const m of [D.rainMesh, D.rainCap]) if (m.parent) M.scene.remove(m); for (const l of D.rainLabels) if (l) l.visible = false; return; }
+  if (!D.rainMesh.parent) { M.scene.add(D.rainMesh); M.scene.add(D.rainCap); }
+  const m4 = new T.Matrix4(), q = new T.Quaternion(), c = new T.Color(), s = clamp(M.view.dist / 120, 0.8, 16), pulse = 1 + 0.12 * Math.sin(performance.now() / 300);
   let n = 0;
   for (const [, la, lo, h1] of st) {
     if (n >= 600) break;
-    const [x, z] = M.ll(lo, la), y = M.heightAt(x, z), mm = h1 || 0;
-    m4.compose(new T.Vector3(x, y, z), q, new T.Vector3(2.6 * s, (mm > 0 ? 3 + mm * 0.3 : 1.6) * s, 2.6 * s));
-    D.rainMesh.setMatrixAt(n, m4); D.rainMesh.setColorAt(n, c.set(mm > 0 ? rainCol(mm) : '#e8eef5')); n++;
+    const [x, z] = M.ll(lo, la), y = M.heightAt(x, z), mm = h1 || 0, h = colH(mm) * s;
+    c.set(mm > 0 ? rainCol(mm) : '#dff3ff');
+    m4.compose(new T.Vector3(x, y, z), q, new T.Vector3(1.4 * s, h, 1.4 * s)); D.rainMesh.setMatrixAt(n, m4); D.rainMesh.setColorAt(n, c);
+    const r = (mm > 0 ? 1.9 * pulse : 1.5) * s;
+    m4.compose(new T.Vector3(x, y + h + r * 0.6, z), q, new T.Vector3(r, r, r)); D.rainCap.setMatrixAt(n, m4); D.rainCap.setColorAt(n, c);
+    n++;
   }
-  D.rainMesh.count = n; D.rainMesh.instanceMatrix.needsUpdate = true;
+  for (const m of [D.rainMesh, D.rainCap]) { m.count = n; m.instanceMatrix.needsUpdate = true; if (m.instanceColor) m.instanceColor.needsUpdate = true; }
   // 拉近時，最近的 30 站頭上掛「站名 雨量」
-  const near = M.view.dist < 600 ? st.map((v) => { const [x, z] = M.ll(v[2], v[1]); return { v, x, z, d: Math.hypot(x - M.view.x, z - M.view.z) }; }).filter((o) => o.d < M.view.dist * 1.5).sort((a, b) => a.d - b.d).slice(0, 30) : [];
+  const near = M.view.dist < 900 ? st.map((v) => { const [x, z] = M.ll(v[2], v[1]); return { v, x, z, d: Math.hypot(x - M.view.x, z - M.view.z) }; }).filter((o) => o.d < M.view.dist * 1.5).sort((a, b) => a.d - b.d).slice(0, 30) : [];
   const ls = clamp(M.view.dist * 0.13, 4, 80);
   for (let i = 0; i < near.length; i++) {
     const o = near[i], mm = o.v[3] || 0, txt = o.v[0] + ' ' + mm + ' mm';
     let sp = D.rainLabels[i];
     if (!sp || sp.userData.t !== txt) { if (sp) { M.scene.remove(sp); sp.material.dispose(); } sp = D.rainLabels[i] = label(txt, new T.Color(mm > 0 ? rainCol(mm) : '#9aa7b4')); sp.userData.t = txt; M.scene.add(sp); }
     sp.visible = true;
-    sp.position.set(o.x, M.heightAt(o.x, o.z) + (mm > 0 ? 3 + mm * 0.3 : 1.6) * s + ls * 0.05, o.z); sp.scale.set(ls, ls * 0.1875, 1);
+    sp.position.set(o.x, M.heightAt(o.x, o.z) + colH(mm) * s + 3.6 * s, o.z); sp.scale.set(ls, ls * 0.1875, 1);
   }
-  for (let i = near.length; i < D.rainLabels.length; i++) if (D.rainLabels[i]) D.rainLabels[i].visible = false; if (D.rainMesh.instanceColor) D.rainMesh.instanceColor.needsUpdate = true;
+  for (let i = near.length; i < D.rainLabels.length; i++) if (D.rainLabels[i]) D.rainLabels[i].visible = false;
 }
 function frame(dt) {
+  drawRain();
+  if (D.wx && Date.now() - D.wxLast > 60000 && !D.wxLoading) { D.wxLoading = true; loadRain().finally(() => { D.wxLoading = false; }); }
   if (!D.on) return;
   const s = clamp(M.view.dist * 0.11, 3, 160);
   for (const o of D.objs) {
     if (o.sprite) { o.obj.position.set(o.x, M.heightAt(o.x, o.z) + s * 0.12, o.z); o.obj.scale.set(s, s * 0.1875, 1); }
     else { o.obj.material.uniforms.uT.value += dt; o.obj.material.uniforms.uH.value = clamp(M.view.dist * 0.05, 3, 80); }   // 光牆高度跟著鏡頭距離，拉遠也看得到
   }
-  drawRain();
   if (Date.now() - D.last > 60000 && !D.loading) { D.loading = true; load().finally(() => { D.loading = false; }); }
 }
 
@@ -162,9 +174,6 @@ function panel() {
   const A = D.alerts, el = $('disList');
   $('disMeta').innerHTML = D.err ? '<span style="color:#ff8d8d">' + esc(D.err) + '</span>'
     : A ? '平台最後更新 ' + esc(fmt(A.feedUpdated)) + '　全台有效示警 ' + A.total + ' 則，北北基相關 <b>' + A.items.length + '</b> 則' : '讀取中…';
-  const R = D.rain, rs = rainSt();
-  $('disRain').innerHTML = !R ? '雨量：尚無資料（伺服器每 10 分鐘更新一次）' : '雨量站 ' + rs.length + ' 站（觀測 ' + esc(fmt(R.time)) + '）　' +
-    (rs.some((s) => s[3] > 0) ? '過去 1 小時最大：' + rs.slice().sort((a, b) => b[3] - a[3]).slice(0, 3).map((s) => esc(s[0]) + ' <b>' + s[3] + '</b> mm').join('、') : '過去 1 小時都沒有下雨');
   if (!A) { el.innerHTML = ''; return; }
   if (!A.items.length) { el.innerHTML = '<div class="none">目前北北基沒有有效的災害示警。</div>'; return; }
   el.innerHTML = A.items.map((it, i) => {
@@ -186,25 +195,40 @@ $('disList').addEventListener('click', (e) => {
   if (it._c && D.open) { M.view.x = it._c[0]; M.view.z = it._c[1]; M.view.dist = Math.max(M.view.dist, 300); }
   panel();
 });
-$('disRainOn').addEventListener('change', (e) => { D.showRain = e.target.checked; });
+function wxPanel() {
+  const R = D.rain, rs = rainSt();
+  $('wxMeta').innerHTML = D.wxErr ? '<span style="color:#ff8d8d">' + esc(D.wxErr) + '</span>' : !R ? '讀取中…' :
+    '雨量站 ' + rs.length + ' 站，觀測時間 ' + esc(fmt(R.time)) + '<br>' + (rs.some((s) => s[3] > 0) ? '過去 1 小時最大：' + rs.slice().sort((a, b) => b[3] - a[3]).slice(0, 3).map((s) => esc(s[0]) + ' <b>' + s[3] + '</b> mm').join('、') : '過去 1 小時北北基都<b>沒有下雨</b>');
+}
+function wxToggle(on) {
+  D.wx = on;
+  $('wx').style.display = on ? 'block' : 'none';
+  $('wxToggle').classList.toggle('on', on);
+  if (on) { wxPanel(); loadRain(); }
+}
+$('wxToggle').addEventListener('click', () => { wxToggle(!D.wx); $('wxToggle').blur(); });
+$('wxClose').addEventListener('click', () => wxToggle(false));
 function toggle(on) {
   D.on = on;
   $('dis').style.display = on ? 'block' : 'none';
   $('disToggle').classList.toggle('on', on);
-  if (on) { panel(); load(); } else { clear(); drawRain(); }
+  if (on) { panel(); load(); } else clear();
 }
 $('disToggle').addEventListener('click', () => { toggle(!D.on); $('disToggle').blur(); });
 $('disClose').addEventListener('click', () => toggle(false));
 // 點雨量柱附近：顯示那一站的雨量
 const prevClick = M.onClick;
 M.onClick = (x, z) => {
-  if (D.on && D.showRain) {
-    let best = null, bd = clamp(M.view.dist * 0.03, 2, 40);
+  if (D.wx) {
+    let best = null, bd = clamp(M.view.dist * 0.05, 3, 60);
     for (const v of rainSt()) { const [sx, sz] = M.ll(v[2], v[1]), d = Math.hypot(sx - x, sz - z); if (d < bd) { bd = d; best = v; } }
     if (best) { M.toast(best[0] + ' 雨量站　過去 1 小時 ' + (best[3] || 0) + ' mm　今日累積 ' + (best[5] != null ? best[5] : '—') + ' mm　24 小時 ' + (best[4] != null ? best[4] : '—') + ' mm'); return true; }
   }
   return prevClick ? prevClick(x, z) : false;
 };
+// 上方工具列在窄螢幕會換行：讓左右的面板跟著往下，不要蓋住按鈕
+function topH() { const t = document.getElementById('top'); if (t) document.documentElement.style.setProperty('--topH', (t.getBoundingClientRect().bottom + 8) + 'px'); }
+window.addEventListener('resize', topH); topH(); setTimeout(topH, 500);
 M.onFrame.push(frame);
-M.disaster = { D, load, toggle };
+M.disaster = { D, load, toggle, wxToggle };
 };
