@@ -41,6 +41,8 @@ async function loadRain() {
     const [r, w, sy, rd, aq] = await Promise.all(['/rain', '/wx', '/syn', '/radar', '/aqi'].map((u) => fetch(API + u, { cache: 'no-store' })));
     if (!r.ok) throw new Error('HTTP ' + r.status);
     D.rain = await r.json(); D.temp = w.ok ? await w.json() : null; D.syn = sy.ok ? await sy.json() : null; D.radar = rd.ok ? await rd.json() : null; D.aqi = aq.ok ? await aq.json() : null; D.wxErr = '';
+    // 伺服器是照縣市留測站的，桃園有些站在地圖範圍外（沿海、復興山區），這裡只留畫得到的
+    for (const j of [D.rain, D.temp, D.syn, D.aqi]) if (j && j.st) j.st = j.st.filter((q) => q[2] >= 121.15 && q[2] <= 122.01 && q[1] >= 24.67 && q[1] <= 25.30);
     live();
   } catch (e) { D.wxErr = '暫時連不上資料來源（' + (e.message || e) + '）'; }
   D.wxLast = Date.now();
