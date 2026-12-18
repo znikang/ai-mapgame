@@ -576,6 +576,18 @@ function windStep(dt) {
   WIND.rotor.instanceMatrix.needsUpdate = true;
   if (WIND.redMat) { const ph = (WIND.t * 0.5) % 1; WIND.redMat.opacity = ph < 0.45 ? 0.95 : 0.12; }
 }
+// 建築密度貼圖（tools/extras.py 算出每個區塊的建築數，存在 <區>/extra.js）：地面著色用來分辨城鎮與鄉間
+const DENS = { tex: null, o: new T.Vector2(0, 0), s: new T.Vector2(1, 1) };
+function densTex() {
+  if (DENS.tex) return DENS.tex;
+  const D = window.TT_EXTRA && window.TT_EXTRA.dens;
+  let data = new Uint8Array([255]), cols = 1, rows = 1;
+  if (D) { const bin = atob(D.d); data = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) data[i] = bin.charCodeAt(i); cols = D.cols; rows = D.rows; DENS.o.set(D.tx0 * TS, D.tz0 * TS); DENS.s.set(cols * TS, rows * TS); }
+  DENS.tex = new T.DataTexture(data, cols, rows, T.RedFormat, T.UnsignedByteType);
+  DENS.tex.magFilter = DENS.tex.minFilter = T.LinearFilter; DENS.tex.wrapS = DENS.tex.wrapT = T.ClampToEdgeWrapping;
+  DENS.tex.needsUpdate = true;
+  return DENS.tex;
+}
 const LM_TRACK = [];
 function lmTrack(g, r) { LM_TRACK.push([g, r * 130]); }
 // 地標一開始用粗網格的高度擺；所在區塊的細地形載入後再貼一次地面（山坡、岬角上的地標才不會埋進地裡或浮在空中）
@@ -2490,10 +2502,13 @@ function withWater(sh, mode) {
   sh.uniforms.uNight = NIGHT;
   sh.uniforms.uSeaRef = { value: DAY.sea };
   sh.uniforms.uHill = { value: col(0.3, 0.52, 0.26) };
+  sh.uniforms.uLand = { value: col(0.62, 0.61, 0.56) };
+  sh.uniforms.uDensTex = { value: densTex() }; sh.uniforms.uDensO = { value: DENS.o }; sh.uniforms.uDensS = { value: DENS.s };
+  sh.uniforms.uFarm = { value: col(0.47, 0.6, 0.32) };
   sh.uniforms.uSkyTop = sky.material.uniforms.top;
   sh.uniforms.uSkyBot = sky.material.uniforms.bottom;
   sh.vertexShader = 'varying vec3 vWaterP;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vWaterP = (modelMatrix * vec4(transformed, 1.0)).xyz;');
-  sh.fragmentShader = 'uniform float uTime;\nuniform sampler2D uDetTex;\nuniform vec2 uDetO;\nuniform float uDetS;\nuniform float uDetOn;\nuniform float uSnow;\nuniform float uNight;\nuniform vec3 uSeaRef;\nuniform vec3 uHill;\nfloat roadGlow = 0.0;\nuniform vec3 uWaterRef;\nuniform vec3 uSkyTop;\nuniform vec3 uSkyBot;\nvarying vec3 vWaterP;\nfloat waterMask = 0.0;\nvec3 waterN = vec3(0.0, 1.0, 0.0);\n' + NOISE_GLSL + CLOUD_GLSL + `
+  sh.fragmentShader = 'uniform float uTime;\nuniform sampler2D uDetTex;\nuniform vec2 uDetO;\nuniform float uDetS;\nuniform float uDetOn;\nuniform float uSnow;\nuniform float uNight;\nuniform vec3 uSeaRef;\nuniform vec3 uHill;\nuniform vec3 uLand;\nuniform vec3 uFarm;\nuniform sampler2D uDensTex;\nuniform vec2 uDensO;\nuniform vec2 uDensS;\nfloat roadGlow = 0.0;\nuniform vec3 uWaterRef;\nuniform vec3 uSkyTop;\nuniform vec3 uSkyBot;\nvarying vec3 vWaterP;\nfloat waterMask = 0.0;\nvec3 waterN = vec3(0.0, 1.0, 0.0);\n' + NOISE_GLSL + CLOUD_GLSL + `
 float waveH(vec2 p) {
   return vN(p * 1.3 + vec2(uTime * 0.32, uTime * 0.18)) * 0.6 + vN(p * 3.4 - vec2(uTime * 0.45, -uTime * 0.3)) * 0.3 + vN(p * 8.0 + vec2(-uTime * 0.6, uTime * 0.7)) * 0.1;
 }
@@ -2520,6 +2535,17 @@ float waveH(vec2 p) {
         float wny = dot(vec3(viewMatrix[1][0], viewMatrix[1][1], viewMatrix[1][2]), normalize(vNormal));   // 法線在世界座標的 y（viewMatrix 的第二「欄」才是世界的上方向）
         float steep = (1.0 - smoothstep(0.7, 0.82, wny)) * smoothstep(0.3, 0.6, vWaterP.y) * waterMask;
         if (steep > 0.0) { diffuseColor.rgb = mix(diffuseColor.rgb, uHill, steep); waterMask *= 1.0 - steep; }
+        // 沒有土地使用資料的地面（預設的米色），在約 100 公尺以上多半是農地或山林：緩坡畫成農地的淺綠，陡坡與更高處畫成森林（例如佛光山一帶的丘陵）
+        float landK = 1.0 - smoothstep(0.015, 0.045, distance(diffuseColor.rgb, uLand));
+        if (landK > 0.0) {
+          float dens = texture2D(uDensTex, (vWaterP.xz - uDensO) / uDensS).r;  // 每平方公里的建築數 / 8 / 255
+          float rural = 1.0 - smoothstep(0.05, 0.2, dens);                       // 約 100 棟以下是鄉間，400 棟以上是城鎮
+          float sl = 1.0 - smoothstep(0.93, 0.99, wny);
+          float hi = smoothstep(50.0, 70.0, vWaterP.y);                          // 600 公尺以上的山區一律是山林
+          float k = max(max(rural * smoothstep(0.2, 0.8, vWaterP.y), sl * smoothstep(1.0, 3.0, vWaterP.y) * (0.4 + 0.6 * rural)), hi);
+          vec3 veg = mix(uFarm, uHill, clamp(sl * 1.4 + hi + smoothstep(8.0, 30.0, vWaterP.y) * 0.6, 0.0, 1.0)) * (0.92 + 0.16 * vN(vWaterP.xz * 0.35));
+          diffuseColor.rgb = mix(diffuseColor.rgb, veg, landK * k);
+        }
         // 森林的地面：畫上一團團深淺不一的樹冠紋理，遠處不畫樹的時候山看起來仍然是樹林
         float forest = 1.0 - smoothstep(0.02, 0.06, distance(diffuseColor.rgb, uHill));
         if (forest > 0.0) {

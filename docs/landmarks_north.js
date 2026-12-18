@@ -620,7 +620,7 @@
     const roofM = c.stdMat(0.36, 0.42, 0.46, { roughness: 0.6 }, [0.05, 0.06, 0.07]);
     for (const [wx, wz, w, d] of [[3263.83, -1422.16, 1.49, 0.92], [3263.72, -1424.6, 0.62, 1.06], [3264.6, -1426.38, 0.62, 0.86]]) {
       const l = toL(S, wx, wz), y = gh(l[0], l[1]);
-      K.at(l[0], y, l[1], -1.49); K.box(m.white, w, 0.32, d, 0, 0.16, 0); K.box(roofM, w + 0.06, 0.05, d + 0.06, 0, 0.34, 0); K.at(0, 0, 0, 0);
+      K.at(l[0], y, l[1], -1.49); K.box(m.white, w, 0.72, d, 0, -0.04, 0); K.box(roofM, w + 0.06, 0.05, d + 0.06, 0, 0.34, 0); K.at(0, 0, 0, 0);
     }
     K.done();
   };
@@ -1248,10 +1248,10 @@
 
   // ---------------------------------------------------------------- 陰陽海
   // 濂洞灣的海水一半是金黃色、一半是藍色：山上礦區的溪水帶著鐵離子流進海灣，在灣口形成明顯的分界。
-  SITES.push({ region: 'north', key: 'yinyang', name: '陰陽海', x: 2666.0, z: -1357.0, angle: 0, hu: 6, hv: 5, skip: [] });
+  SITES.push({ region: 'north', key: 'yinyang', name: '陰陽海', x: 2664.5, z: -1355.3, angle: 0, hu: 6, hv: 5, skip: [] });
   LM.yinyang = (c, S) => {
     const K = Kit(c);
-    const gold = c.stdMat(0.85, 0.62, 0.22, { roughness: 0.3, transparent: true, opacity: 0.5, depthWrite: false }, [0.15, 0.1, 0.03]);
+    const gold = c.stdMat(0.85, 0.62, 0.22, { roughness: 0.3, transparent: true, opacity: 0.45, depthWrite: false }, [0.12, 0.09, 0.04]);
     const y = Math.max(0, -c.g.position.y) + 0.1;   // 浮在海面上一點點
     const P = [];
     const n = 28;
@@ -1265,16 +1265,22 @@
 
   // ---------------------------------------------------------------- 金瓜石黃金瀑布
   // 礦區的地下水流過岩壁，岩石被染成一片金黃，白色的水一階一階往下流。
-  SITES.push({ region: 'north', key: 'goldfall', name: '黃金瀑布', x: 2636.96, z: -1295.16, angle: 0.6, hu: 1.2, hv: 3.2, skip: [] });
+  SITES.push({ region: 'north', key: 'goldfall', name: '黃金瀑布', x: 2636.9, z: -1295.0, angle: 0, hu: 2.5, hv: 5, skip: [] });
   LM.goldfall = (c, S) => {
     const K = Kit(c), gh = S.gh || (() => 0);
     const rock = c.stdMat(0.82, 0.58, 0.22, { roughness: 0.9 }, [0.2, 0.12, 0.03]);
-    const water = c.stdMat(0.95, 0.97, 1, { roughness: 0.2, transparent: true, opacity: 0.4, depthWrite: false }, [0.3, 0.3, 0.35]);
-    const n = 8;
-    for (let i = 0; i < n; i++) {
-      const z = L(-3, 3, i / (n - 1)), y = gh(0, z);
-      K.box(rock, 2.0 - i * 0.05, 0.35, 0.9, 0, y - 0.05, z);
-      K.box(water, 1.2, 0.36, 0.06, 0, y + 0.0, z + 0.42);
+    const water = c.stdMat(0.95, 0.97, 1, { roughness: 0.2, transparent: true, opacity: 0.55, depthWrite: false, emissive: new T.Color(0.25, 0.26, 0.28) });
+    // 沿著溪流一段一段：被染成金黃的岩床（埋進地面，不會懸空），上面一層薄薄的白水
+    const P = poly(S, [2638.03, -1290.65, 2636.39, -1294.37, 2636.88, -1296.93, 2637.68, -1297.9, 2637.27, -1299.12]);
+    for (let i = 0; i + 1 < P.length; i++) {
+      const a = P[i], b = P[i + 1], l = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.max(1, Math.round(l / 0.5)), ry = Math.atan2(b[0] - a[0], b[1] - a[1]);
+      for (let k = 0; k < n; k++) {
+        const x = L(a[0], b[0], (k + 0.5) / n), z = L(a[1], b[1], (k + 0.5) / n), y = gh(x, z);
+        K.at(x, y, z, ry);
+        K.box(rock, 1.5 + 0.3 * Math.sin(i * 3 + k), 0.7, l / n + 0.05, 0, -0.29, 0);
+        K.box(water, 0.5, 0.02, l / n + 0.05, 0, 0.08, 0);
+        K.at(0, 0, 0, 0);
+      }
     }
     K.done();
   };
@@ -1370,10 +1376,10 @@
   LM.shifenfall = (c, S) => {
     const K = Kit(c), gh = S.gh || (() => 0);
     const rock = c.stdMat(0.42, 0.36, 0.28, { roughness: 0.95 }, [0.08, 0.07, 0.06]);
-    const water = c.stdMat(0.95, 0.97, 1, { roughness: 0.15, transparent: true, opacity: 0.85, depthWrite: false, side: T.DoubleSide, emissive: new T.Color(0.4, 0.42, 0.46), map: lineTex('n_fall', 40, 1, '#ffffff', '#b8cfe0', 3) });
+    const water = c.stdMat(0.95, 0.97, 1, { roughness: 0.15, transparent: true, opacity: 0.85, depthWrite: false, side: T.DoubleSide, emissive: new T.Color(0.22, 0.23, 0.25), map: lineTex('n_fall', 40, 1, '#ffffff', '#b8cfe0', 3) });
     const river = c.stdMat(0.3, 0.5, 0.65, { roughness: 0.1, metalness: 0.2 }, [0.03, 0.06, 0.1]);
     const foam = c.stdMat(1, 1, 1, { roughness: 0.6, transparent: true, opacity: 0.8, depthWrite: false }, [0.45, 0.45, 0.45]);
-    const y0 = gh(0, 0) + 0.02, Hh = 1.3, R = 2.2;
+    const y0 = gh(0, 0) + 0.02, Hh = 0.8, R = 2.2;
     // 上游（西邊）的岩床：馬蹄形往下游凸出
     const n = 20, P = [], W = [];
     for (let i = 0; i < n; i++) {
@@ -1427,14 +1433,14 @@
   };
   // ---------------------------------------------------------------- 基隆正濱漁港彩色屋
   // 正濱漁港邊一排老房子，2016 年起漆成粉紅、鵝黃、湛藍、薄荷綠……倒映在港裡，被稱作「基隆的威尼斯」。
-  SITES.push({ region: 'north', key: 'zhengbin', name: '正濱漁港彩色屋', x: 1699.94, z: -1687.4, angle: -0.422, hu: 2.72, hv: 0.67, skip: [[1698.23, -1688.9]] });
+  SITES.push({ region: 'north', key: 'zhengbin', name: '正濱漁港彩色屋', x: 1699.94, z: -1687.4, angle: -0.422, hu: 2.72, hv: 0.67, skip: [[1698.23, -1688.9]] });   // 港邊碼頭上那一長條建築，正面朝北對著港內
   LM.zhengbin = (c, S) => {
     const K = Kit(c), r = rng(171);
     const pal = ['#f08aa8', '#f6d55c', '#5bb6e8', '#8fd6b4', '#f3a25b', '#b79ce0', '#ef6f6c', '#9fd46a', '#f7e6a8'];
     const trim = c.stdMat(0.97, 0.97, 0.95, { roughness: 0.6 }, [0.4, 0.4, 0.38]);
     const n = 9, w = 5.4 / n;
     for (let i = 0; i < n; i++) {
-      const ww = winTex('n_zb' + i, { nx: 2, ny: 3, frame: pal[i], glass: ['#2e3a44', '#384652'], gx: 0.45, gy: 0.45, lit: 0.6, sill: '#ffffff', seed: 180 + i });
+      const ww = winTex('n_zb' + (i % 9), { nx: 2, ny: 3, frame: pal[i % 9], glass: ['#2e3a44', '#384652'], gx: 0.45, gy: 0.45, lit: 0.6, sill: '#ffffff', seed: 180 + i });
       const wall = c.stdMat(1, 1, 1, { roughness: 0.65, map: ww.map, emissiveMap: ww.emis }, LIT);
       const h = 0.85 + ((i * 7) % 4) * 0.12 + r() * 0.05, x = -2.7 + (i + 0.5) * w;
       K.box(wall, w - 0.02, h, 1.3, x, h / 2, 0, { cell: [w, h] });
@@ -1603,7 +1609,7 @@
 
   // ---------------------------------------------------------------- 臺北府城隍廟
   // 武昌街上的小廟，夾在大樓之間：一進的閩南式殿宇，燕尾脊、紅牆，香客終年不斷。
-  SITES.push({ region: 'north', key: 'tpchg', name: '臺北府城隍廟', x: -883.0, z: -494.33, angle: 0, hu: 0.5, hv: 0.45, skip: [[-882.61, -493.89]] });
+  SITES.push({ region: 'north', key: 'tpchg', name: '臺北府城隍廟', x: -880.97, z: -484.23, angle: 0, hu: 0.75, hv: 1.3, skip: [[-880.21, -485.5]] });   // 武昌街一段 16 巷口東側那塊窄長的地，正面朝北對著武昌街
   LM.tpchg = (c, S) => {
     const K = Kit(c), tt = tileTex();
     const m = {
@@ -1615,7 +1621,8 @@
       tileD: c.stdMat(0.64, 0.27, 0.1, { side: T.DoubleSide, roughness: 0.55 }, [0.2, 0.08, 0.02]),
       ridge: c.stdMat(0.86, 0.36, 0.16, { roughness: 0.5 }, [0.3, 0.1, 0.04]),
     };
-    K.at(0, 0, 0, Math.PI); hall(K, m, { hu: 0.42, hv: 0.38, y0: 0.06, H: 0.38, nu: 3, r: 0.022, ov: 0.12, gh: 0.18, swallow: true, dbl: true, H2: 0.1 }); K.at(0, 0, 0, 0);
+    K.at(0, 0, -0.8, Math.PI); hall(K, m, { hu: 0.62, hv: 0.36, y0: 0.06, H: 0.36, nu: 3, r: 0.022, ov: 0.1, gh: 0.16, swallow: true }); K.at(0, 0, 0, 0);   // 前殿（面街）
+    K.at(0, 0, 0.45, Math.PI); hall(K, m, { hu: 0.62, hv: 0.62, y0: 0.08, H: 0.42, nu: 3, nv: 3, r: 0.024, ov: 0.1, gh: 0.2, swallow: true, dbl: true, H2: 0.1 }); K.at(0, 0, 0, 0);   // 正殿
     K.done();
   };
   // ---------------------------------------------------------------- 基隆和平島公園
