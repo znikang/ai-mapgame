@@ -779,7 +779,12 @@ const SITES = [
   { key: 'tpac', name: '臺北表演藝術中心', x: -765.2, z: -941.4, angle: 0.151, hu: 3.3, hv: 3.0, skip: [[-767.55, -944.07]] },
   { key: 'ntm', name: '國立臺灣博物館', x: -857.55, z: -472.7, angle: Math.PI, hu: 4.55, hv: 1.25, skip: [[-858.47, -474.26]] },
   { key: 'redhouse', name: '西門紅樓', x: -939.9, z: -464.55, angle: -0.251, hu: 1.15, hv: 1.15, skip: [[-945.1, -466.27]] },
-  { key: 'nanshan', name: '臺北南山廣場', x: -331.6, z: -380.45, angle: 0, hu: 2.95, hv: 3.0, skip: [[-334.51, -381.79]] },
+  { key: 'nanshan', far: true, name: '臺北南山廣場', x: -331.6, z: -380.45, angle: 0, hu: 2.95, hv: 3.0, skip: [[-334.51, -381.79]] },
+  { key: 'arena', name: '臺北小巨蛋', x: -503.6, z: -560.8, angle: 0, hu: 7.7, hv: 7.7, skip: [[-510.24, -566.35]] },
+  { key: 'tmc', name: '臺北流行音樂中心', x: -15.8, z: -583.2, angle: 0, hu: 6, hv: 6, skip: [[-19.08, -588.84]], ring: [-3.3,-5.6,-6.4,-2.3,-5.6,-0.2,-5.2,2.3,-4.6,3.8,-4.0,4.0,-3.7,4.9,-2.5,5.2,-1.9,5.8,-1.0,5.6,-0.1,6.1,0.6,5.4,1.7,5.7,2.2,4.9,3.2,4.7,3.4,3.7,4.4,3.3,4.6,2.3,5.3,1.8,5.0,0.7,5.5,-0.1,5.0,-1.0,5.2,-1.9,4.5,-2.4,4.1,-3.6,3.2,-3.8,3.0,-4.4,1.5,-4.8,0.4,-4.9,0.3,-5.0,-2.8,-6.0,-3.1,-5.6] },
+  { key: 'ntpc', far: true, name: '新北市政府', x: -1357.34, z: -139.61, angle: -1.099, hu: 7.0, hv: 5.4, skip: [[-1364.53, -133.96]] },
+  { key: 'tfam', name: '臺北市立美術館', x: -761.0, z: -795.6, angle: -0.342, hu: 5.2, hv: 5.5, skip: [[-764.09, -798.93]] },
+  { key: 'fort', name: '淡水紅毛城', x: -1685.7, z: -1939.3, angle: -0.263, hu: 0.8, hv: 0.8, skip: [[-1685.15, -1938.02], [-1679.16, -1940.58]] },
   { key: 'xingtian', name: '行天宮', x: -666.83, z: -697.5, angle: -0.04, hu: 2.5, hv: 2.9, skip: [[-669.52, -694.71]] },
 ];
 
@@ -1095,6 +1100,149 @@ LM.xingtian = (c, S) => {
   K.at(0, 0, -hv + 1.15, 0); hall(K, m, { hu: 1.5, hv: 0.85, y0: 0.22, H: 0.72, nu: 6, nv: 3, r: 0.045, ov: 0.4, gh: 0.46, swallow: true, dbl: true, H2: 0.16 });   // 正殿
   K.stairs(m.base, 1.0, 0.22, 3, 0.08, 0, 0, 1.1);
   for (const sx of [-1, 1]) { K.at(sx * (hu - 0.42), 0, -0.2, Math.PI / 2); hall(K, m, { hu: hv - 1.6, hv: 0.3, H: 0.42, nu: 8, r: 0.028, ov: 0.16, gh: 0.18 }); }   // 兩側迴廊
+  K.at(0, 0, 0, 0);
+  K.done();
+};
+
+// ---------------------------------------------------------------- 臺北小巨蛋
+// 圓形的多功能體育館：一圈往外傾的玻璃帷幕，上面是出挑的銀色屋頂；東側接一棟附屬建築。
+LM.arena = (c, S) => {
+  const K = Kit(c), R = S.hu;
+  const gw = winTex('arena', { nx: 16, ny: 4, frame: '#b8c2c8', glass: ['#4d7088', '#567a92', '#466a82', '#5f839b'], gx: 0.1, gy: 0.16, lit: 0.5, litCols: ['#fff1c9', '#d9f2ff', '#ffe2a0'], seed: 61 });
+  const glass = c.stdMat(1, 1, 1, { roughness: 0.25, metalness: 0.2, map: gw.map, emissiveMap: gw.emis }, LIT);
+  const metal = c.stdMat(0.8, 0.82, 0.85, { roughness: 0.35, metalness: 0.45, map: lineTex('dome', 4, 4, '#ffffff', '#a9afb8', 3) }, [0.14, 0.16, 0.2]);
+  const rim = c.stdMat(0.6, 0.62, 0.66, { roughness: 0.5, metalness: 0.3 }, [0.3, 0.32, 0.4]);
+  const stone = c.stdMat(0.72, 0.72, 0.7, { roughness: 0.8 }, [0.22, 0.2, 0.17]);
+  const led = c.stdMat(0.1, 0.12, 0.16, { roughness: 0.3 }, [0.5, 0.8, 1.0]);
+  K.cyl(stone, R * 0.99, R * 1.0, 0.3, 64, 0, 0.15, 0);
+  K.cyl(glass, R * 0.98, R * 0.9, 2.5, 64, 0, 0.3 + 1.25, 0, { cell: [6.4, 2.5], open: true });
+  K.cyl(rim, R * 1.06, R * 1.0, 0.3, 64, 0, 2.95, 0);
+  K.cyl(rim, R * 1.02, R * 1.06, 0.12, 64, 0, 3.16, 0);
+  const prof = [];
+  for (let i = 0; i <= 8; i++) { const a = i / 8 * Math.PI / 2; prof.push([Math.max(0.01, Math.cos(a)) * R * 1.0, 3.22 + Math.sin(a) * R * 0.13]); }
+  K.lathe(metal, prof, 64, 0, 0, 0, { cell: [16, 4] });
+  for (let i = 0; i < 24; i++) { const a = i / 24 * Math.PI * 2; K.rod(rim, V3(Math.sin(a) * R * 0.955, 0.3, Math.cos(a) * R * 0.955), V3(Math.sin(a) * R * 1.0, 2.8, Math.cos(a) * R * 1.0), 0.06); }
+  K.box(led, 3.4, 1.3, 0.1, 0, 1.7, R * 0.99);                                               // 正面的大螢幕
+  // 東側的附屬建築
+  K.box(glass, 3.9, 2.2, 8.4, R + 0.3, 1.1, -0.9, { cell: [3.2, 2.2] });
+  K.box(rim, 4.0, 0.12, 8.5, R + 0.3, 2.26, -0.9);
+  K.done();
+};
+
+// ---------------------------------------------------------------- 臺北流行音樂中心（表演廳）
+// 像一座山的多面體建築：金屬屋面折成好幾道山稜，最高約 60 公尺。
+LM.tmc = (c, S) => {
+  const K = Kit(c), ring = S.ring, n = ring.length / 2, r = rng(77);
+  const metal = c.stdMat(0.74, 0.72, 0.66, { roughness: 0.42, metalness: 0.4 }, [0.16, 0.15, 0.12]);
+  const metal2 = c.stdMat(0.62, 0.6, 0.55, { roughness: 0.5, metalness: 0.35 }, [0.14, 0.13, 0.1]);
+  const glass = c.stdMat(0.2, 0.3, 0.38, { roughness: 0.25, metalness: 0.2 }, [0.8, 0.65, 0.4]);
+  // 三圈高度：外圈是屋簷（高低交錯），中圈是山稜，內圈靠近山頂
+  const rings = [[1.0, (i) => 1.3 + (i % 2) * 1.1 + r() * 0.5], [0.62, (i) => 3.0 + ((i + 1) % 2) * 1.5 + r() * 0.8], [0.28, (i) => 4.6 + (i % 3 === 0 ? 1.3 : 0.3) + r() * 0.4]].map(([k, hf]) => { const a = []; for (let i = 0; i < n; i++) a.push([ring[i * 2] * k, hf(i), ring[i * 2 + 1] * k]); return a; });
+  const up = (P, a, b, d) => { const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = d[0] - a[0], vy = d[1] - a[1], vz = d[2] - a[2]; if (uz * vx - ux * vz > 0) P.push(...a, ...b, ...d); else P.push(...a, ...d, ...b); };
+  const A = [], B = [], W = [];
+  for (let k = 0; k < 2; k++) for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n, p0 = rings[k][i], p1 = rings[k][j], q0 = rings[k + 1][i], q1 = rings[k + 1][j];
+    up(i % 2 ? A : B, p0, p1, q1); up(i % 2 ? B : A, p0, q1, q0);
+  }
+  const top = [0.2, 6.1, -0.1];
+  for (let i = 0; i < n; i++) up(i % 2 ? A : B, rings[2][i], rings[2][(i + 1) % n], top);
+  K.tris(metal, A); K.tris(metal2, B);
+  // 牆：屋簷以下是深色玻璃
+  for (let i = 0; i < n; i++) {
+    const a = rings[0][i], b = rings[0][(i + 1) % n], a0 = [a[0] * 0.97, 0, a[2] * 0.97], b0 = [b[0] * 0.97, 0, b[2] * 0.97];
+    const nx = (b[2] - a[2]), nz = -(b[0] - a[0]), out = nx * (a[0] + b[0]) + nz * (a[2] + b[2]) > 0;
+    if (out) W.push(...a0, ...b0, ...b, ...a0, ...b, ...a); else W.push(...a0, ...b, ...b0, ...a0, ...a, ...b);
+  }
+  K.tris(glass, W);
+  K.done();
+};
+
+// ---------------------------------------------------------------- 新北市政府
+// 板橋的 33 層市政大樓，高約 140 公尺：兩片高樓中間夾著玻璃帷幕，頂端是一道拱形的冠；下面是寬大的裙樓。
+LM.ntpc = (c, S) => {
+  const K = Kit(c), hu = S.hu, hv = S.hv;
+  const gw = winTex('ntpc', { nx: 8, ny: 8, frame: '#d5d9d6', glass: ['#52788a', '#5b8294', '#4a7082', '#648b9d'], gx: 0.3, gy: 0.3, lit: 0.4, seed: 71 });
+  const cw = winTex('ntpc2', { nx: 8, ny: 8, frame: '#7fa3b0', glass: ['#4f8296', '#588ca0', '#47798c'], gx: 0.08, gy: 0.12, lit: 0.4, seed: 72 });
+  const wall = c.stdMat(1, 1, 1, { roughness: 0.5, map: gw.map, emissiveMap: gw.emis }, LIT);
+  const glass = c.stdMat(1, 1, 1, { roughness: 0.22, metalness: 0.25, map: cw.map, emissiveMap: cw.emis }, LIT);
+  const stone = c.stdMat(0.84, 0.85, 0.83, { roughness: 0.65 }, [0.3, 0.3, 0.26]);
+  const cell = [2.4, 3.2];
+  // 裙樓：中央高、兩翼低
+  K.box(wall, hu * 2, 2.2, hv * 1.3, 0, 1.1, -hv * 0.1, { cell });
+  K.box(stone, hu * 2 + 0.1, 0.12, hv * 1.3 + 0.1, 0, 2.26, -hv * 0.1);
+  K.box(wall, hu * 1.1, 3.4, hv * 1.7, 0, 1.7, 0, { cell });
+  K.box(stone, hu * 1.1 + 0.1, 0.12, hv * 1.7 + 0.1, 0, 3.46, 0);
+  K.colonnade(stone, hu * 0.5, hv * 0.9, 0, 3.4, 6, 1, 0.12);
+  // 塔樓：兩片實牆夾著中間的玻璃
+  const tw = 3.1, td = 1.8, H = 12.4;
+  for (const sx of [-1, 1]) {
+    K.box(wall, tw * 0.56, H, td * 2, sx * tw * 0.72, H / 2, 0, { cell });
+    K.box(wall, tw * 0.4, 1.3, td * 1.7, sx * tw * 0.76, H + 0.65, 0, { cell });
+    K.box(stone, tw * 0.44, 0.14, td * 1.76, sx * tw * 0.76, H + 1.37, 0);
+    K.box(wall, tw * 0.22, 0.5, td * 1.2, sx * tw * 0.8, H + 1.69, 0, { cell });
+  }
+  K.box(glass, tw * 0.9, H - 0.6, td * 1.84, 0, (H - 0.6) / 2, 0, { cell });
+  K.box(stone, tw * 2 + 0.08, 0.16, td * 2 + 0.08, 0, H + 0.08, 0);
+  // 頂端的拱
+  K.cyl(stone, tw * 0.56, tw * 0.56, td * 1.5, 24, 0, H + 0.16, 0, { rx: Math.PI / 2, thL: Math.PI, th0: Math.PI / 2 });
+  K.cyl(glass, tw * 0.46, tw * 0.46, td * 1.54, 24, 0, H + 0.16, 0, { rx: Math.PI / 2, thL: Math.PI, th0: Math.PI / 2 });
+  K.cyl(stone, 0.03, 0.06, 1.2, 6, 0, H + 0.16 + tw * 0.56 + 0.6, 0);
+  K.done();
+};
+
+// ---------------------------------------------------------------- 臺北市立美術館
+// 1983 年的白色現代建築：幾支方形的長管子一層疊一層、交叉成「井」字，管子兩端是整片玻璃。
+LM.tfam = (c, S) => {
+  const K = Kit(c), hu = S.hu, hv = S.hv;
+  const white = c.stdMat(0.94, 0.94, 0.92, { roughness: 0.6, map: lineTex('panel2', 4, 2, '#ffffff', '#d8d8d4', 2) }, [0.4, 0.4, 0.36]);
+  const glass = c.stdMat(0.16, 0.22, 0.28, { roughness: 0.2, metalness: 0.2 }, [0.9, 0.75, 0.5]);
+  const stone = c.stdMat(0.76, 0.76, 0.73, { roughness: 0.8 }, [0.22, 0.2, 0.17]);
+  K.box(stone, hu * 2, 0.16, hv * 2, 0, 0.08, 0);
+  K.box(white, hu * 1.25, 1.0, hv * 1.25, 0, 0.16 + 0.5, 0, { cell: [2, 1] });
+  K.box(glass, hu * 1.27, 0.5, hv * 0.5, 0, 0.6, 0);
+  K.box(glass, hu * 0.5, 0.5, hv * 1.27, 0, 0.6, 0);
+  // 一支管子：白色外殼、兩端玻璃
+  const tube = (len, w, h, x, y, z, ry) => { K.box(white, len, h, w, x, y + h / 2, z, { ry, cell: [2, 1] }); K.box(glass, len + 0.04, h * 0.76, w * 0.84, x, y + h / 2, z, { ry }); };
+  for (const sz of [-1, 1]) tube(hu * 2, 1.5, 1.0, 0, 1.2, sz * hv * 0.36, 0);
+  for (const sx of [-1, 1]) tube(hv * 1.9, 1.5, 1.0, sx * hu * 0.38, 2.24, 0, Math.PI / 2);
+  for (const sz of [-1, 1]) tube(hu * 1.1, 1.3, 0.9, 0, 3.28, sz * hv * 0.3, 0);
+  K.box(white, hu * 0.5, 3.0, hv * 0.5, 0, 1.66, 0, { cell: [2, 1] });                         // 中央的大廳
+  K.box(glass, hu * 0.42, 0.1, hv * 0.42, 0, 3.2, 0);
+  K.done();
+};
+
+// ---------------------------------------------------------------- 淡水紅毛城
+// 山丘上的朱紅色方形城堡（主堡，荷蘭人 1644 年所建），屋頂有雉堞、對角各一座角樓；東邊是紅磚拱廊的前英國領事官邸。
+LM.fort = (c, S) => {
+  const K = Kit(c), hu = S.hu, hv = S.hv, tt = tileTex();
+  const red = c.stdMat(0.72, 0.2, 0.14, { roughness: 0.8, map: lineTex('fortw', 2, 4, '#ffffff', '#e3c8c0', 2) }, [0.5, 0.14, 0.08]);
+  const redD = c.stdMat(0.6, 0.15, 0.1, { roughness: 0.8 }, [0.4, 0.1, 0.06]);
+  const dark = c.stdMat(0.08, 0.07, 0.07, { roughness: 0.7 }, [0.7, 0.5, 0.25]);
+  const white = c.stdMat(0.9, 0.87, 0.8, { roughness: 0.7 }, [0.5, 0.45, 0.35]);
+  const bw = winTex('brick3', { nx: 6, ny: 2, frame: '#a8402f', glass: ['#2b2018', '#3a2a20'], gx: 0.4, gy: 0.3, lit: 0.6, bandEvery: 1, band: '#e9e2d3', seed: 81 });
+  const brick = c.stdMat(1, 1, 1, { roughness: 0.75, map: bw.map, emissiveMap: bw.emis }, LIT);
+  const roof = c.stdMat(0.6, 0.34, 0.26, { roughness: 0.6, map: tt }, [0.15, 0.07, 0.04]);
+  const roofD = c.stdMat(0.46, 0.25, 0.18, { side: T.DoubleSide, roughness: 0.65 }, [0.12, 0.06, 0.03]);
+  // 主堡
+  K.loft(red, SQ, [[0, hu * 1.03, hv * 1.03], [0.2, hu, hv], [1.3, hu, hv]], { cell: [0.8, 0.65] });
+  K.box(redD, hu * 2 + 0.06, 0.06, hv * 2 + 0.06, 0, 1.3, 0);
+  for (let i = 0; i < 7; i++) for (const sd of [-1, 1]) { K.box(red, 0.12, 0.12, 0.06, L(-hu + 0.06, hu - 0.06, i / 6), 1.39, sd * (hv - 0.03)); K.box(red, 0.06, 0.12, 0.12, sd * (hu - 0.03), 1.39, L(-hv + 0.06, hv - 0.06, i / 6)); }   // 雉堞
+  for (const [sx, sz] of [[1, -1], [-1, 1]]) {                                                                   // 對角的兩座角樓
+    K.cyl(red, 0.15, 0.15, 0.5, 10, sx * hu, 1.25, sz * hv);
+    K.cyl(redD, 0.02, 0.19, 0.22, 10, sx * hu, 1.61, sz * hv);
+  }
+  for (const sd of [-1, 1]) for (const u of [-0.45, 0.45]) { K.box(dark, 0.1, 0.18, 0.02, u * hu, 0.95, sd * (hv + 0.005)); K.box(dark, 0.02, 0.18, 0.1, sd * (hu + 0.005), 0.95, u * hv); K.box(dark, 0.1, 0.16, 0.02, u * hu, 0.45, sd * (hv + 0.005)); }
+  K.box(dark, 0.16, 0.3, 0.02, 0, 0.15, hv + 0.03);
+  K.cyl(white, 0.008, 0.012, 0.9, 6, 0, 1.75, 0);
+  // 領事官邸：兩層紅磚樓，正面與側面是連續拱圈的迴廊，四坡屋頂
+  K.at(5.6, 0, -1.14, 0);
+  K.box(white, 3.1, 0.12, 2.3, 0, 0.06, 0);
+  K.box(brick, 2.9, 0.95, 2.1, 0, 0.12 + 0.475, 0, { cell: [0.9, 0.95] });
+  for (let i = 0; i <= 8; i++) for (const y of [0.12, 0.6]) K.box(white, 0.05, 0.42, 0.05, L(-1.45, 1.45, i / 8), y + 0.21, 1.08);
+  K.box(white, 2.96, 0.05, 0.1, 0, 0.58, 1.08);
+  K.box(white, 3.0, 0.06, 2.2, 0, 1.1, 0);
+  K.skirt(roof, { hu: 1.6, hv: 1.2, iu: 0.7, iv: 0.03, h: 0.5, y: 1.13, p: 1.1, fascia: roofD, fasciaH: 0.03, ridge: roofD, ridgeR: 0.02, ns: 3, nt: 6, cell: 0.14, soffit: 0.9 });
+  for (const sx of [-0.7, 0.7]) K.box(brick, 0.14, 0.5, 0.14, sx, 1.6, 0);                                         // 煙囪
   K.at(0, 0, 0, 0);
   K.done();
 };

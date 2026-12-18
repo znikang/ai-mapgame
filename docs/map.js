@@ -484,10 +484,16 @@ const isBridgeTower = (x, z) => {
 // 中國宮殿式建築：白色台基、一圈紅柱、重簷的黃色琉璃瓦屋頂。
 // 戲劇院是四面斜下來的廡殿頂，音樂廳是上半有山牆的歇山頂。
 // 細緻版的造型放在 landmarks.js；那邊沒有（或出錯）就回傳 false，改用這裡的簡易版
+// 地標離鏡頭太遠（在畫面上只剩幾個點）就不畫，省下繪製次數。r 是地標的大小，高樓看得遠所以算大一點
+const LM_TRACK = [];
+function lmTrack(g, r) { LM_TRACK.push([g, r * 260]); }
+function lmCull() {
+  for (const [g, lim] of LM_TRACK) g.visible = Math.hypot(camera.position.x - g.position.x, camera.position.y - g.position.y, camera.position.z - g.position.z) < lim;
+}
 function lmDetail(key, g, arg) {
   const f = window.TT_LM && window.TT_LM[key];
   if (!f) return false;
-  try { f({ T, g, stdMat, rods }, arg); return true; } catch (e) { console.warn('[MAP] landmark ' + key + ' detail failed: ' + e.message); g.clear(); return false; }
+  try { f({ T, g, stdMat, rods }, arg); lmTrack(g, arg && arg.far ? 1e6 : arg && arg.hu ? Math.max(arg.hu, arg.hv) * (g.scale.x || 1) + 1 : 5); return true; } catch (e) { console.warn('[MAP] landmark ' + key + ' detail failed: ' + e.message); g.clear(); return false; }
 }
 function addGate() {
   if (!tileSet.has(Math.floor(GATE.x / TS) + '_' + Math.floor(GATE.z / TS))) return;
@@ -2700,6 +2706,7 @@ function updateCamera(dt) {
   const floorY = heightAt(camera.position.x, camera.position.z) + 1.5;   // 鏡頭不鑽進山裡
   if (camera.position.y < floorY) camera.position.y = floorY;
   camera.lookAt(view.x, vy, view.z);
+  lmCull();
   // 近遠裁切面與霧跟著縮放調整，才能從一條巷子拉到整個北北基
   const near = clamp(view.dist / 120, 1, 80), far = view.dist * 9 + 3000;
   if (Math.abs(camera.near - near) > near * 0.1 || Math.abs(camera.far - far) > far * 0.1) {
@@ -2969,6 +2976,7 @@ function addSpecial(key, h, p) {
     const cs = Math.cos(fb.angle), sn = Math.sin(fb.angle);
     try {
       LMF({ T, g, hu, hv, h, p, fb, angle: fb.angle, stdMat, rods, toLocal: (wx, wz) => [(wx - fb.x) * cs - (wz - fb.z) * sn, (wx - fb.x) * sn + (wz - fb.z) * cs] });
+      lmTrack(g, Math.max(hu, hv, h * 2));
       ovGroup.add(g);
       return;
     } catch (e) { console.warn('[MAP] landmark ' + key + ' detail failed: ' + e.message); g.clear(); }
