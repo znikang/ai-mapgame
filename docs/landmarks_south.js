@@ -595,4 +595,23 @@
     K.done();
   };
 
+  // ---------------------------------------------------------------- 墾丁船帆石
+  // 海中一塊約 18 公尺高的珊瑚礁岩，遠看像一艘揚帆的船（也有人說像尼克森的側臉）。
+  SITES.push({ region: 'south', key: 'sailrock', name: '船帆石', x: 3319.99, z: 10712.43, angle: 0.5, hu: 0.9, hv: 0.6, skip: [] });
+  LM.sailrock = (c, S) => {
+    const K = Kit(c);
+    const rock = c.stdMat(0.52, 0.48, 0.42, { roughness: 0.95, flatShading: true }, [0.06, 0.05, 0.05]);
+    const leaf = c.stdMat(0.3, 0.46, 0.22, { roughness: 0.85, flatShading: true }, [0.03, 0.06, 0.03]);
+    // 帆：側面是不規則的梯形，往上變薄，頂部斜削
+    const prof = [[-0.75, 0], [0.8, 0], [0.62, 0.9], [0.35, 1.65], [-0.05, 1.85], [-0.4, 1.55], [-0.62, 0.8]];
+    const sh = new T.Shape(prof.map((p) => new T.Vector2(p[0], p[1])));
+    const g = new T.ExtrudeGeometry(sh, { depth: 0.6, bevelEnabled: true, bevelThickness: 0.12, bevelSize: 0.1, bevelSegments: 1, steps: 1 }).translate(0, 0, -0.3);
+    const P = g.attributes.position, R = rng(1871);
+    for (let i = 0; i < P.count; i++) { const y = P.getY(i), k = 1 - y * 0.22; P.setZ(i, P.getZ(i) * k + (R() - 0.5) * 0.06); P.setX(i, P.getX(i) + (R() - 0.5) * 0.05); }
+    K.add(rock, g, 0, -0.3, 0, { flat: true });
+    K.add(rock, new T.IcosahedronGeometry(0.45, 0).scale(1.6, 0.4, 1.1), 0.1, -0.1, 0);
+    K.add(leaf, new T.IcosahedronGeometry(0.14, 0).scale(1.4, 0.5, 1), -0.1, 1.55, 0);
+    K.done();
+  };
+
 })();
