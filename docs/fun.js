@@ -20,7 +20,9 @@ const groupOf = (cat) => GROUPS.find((g) => g[3].test(cat || '')) || GROUPS[GROU
 const F = { on: false, data: null, err: '', last: 0, range: 'today', cats: new Set(GROUPS.map((g) => g[0])), sel: null, vis: [], mesh: null, cap: null, labels: [] };
 
 async function load() {
-  try { const r = await fetch(API + '/events', { cache: 'no-store' }); if (!r.ok) throw new Error('HTTP ' + r.status); F.data = await r.json(); F.err = ''; }
+  try { const r = await fetch(API + '/events', { cache: 'no-store' }); if (!r.ok) throw new Error('HTTP ' + r.status); F.data = await r.json(); F.err = '';
+    // 伺服器給的是全台本島的活動，只留這一區地圖範圍內的場地
+    const b = M.bounds; if (b && F.data && F.data.venues) F.data.venues = F.data.venues.filter((v) => { const q = M.ll(v[3], v[2]); return q[0] >= b[0] && q[0] <= b[2] && q[1] >= b[1] && q[1] <= b[3]; }); }
   catch (e) { F.err = '暫時連不上資料來源（' + (e.message || e) + '）'; }
   F.last = Date.now();
   if (F.on) { filter(); panel(); }

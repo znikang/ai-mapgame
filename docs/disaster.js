@@ -24,15 +24,32 @@ function fmt(t) {
   return (d.getMonth() + 1) + '/' + d.getDate() + ' ' + p(d.getHours()) + ':' + p(d.getMinutes());
 }
 
+// ---- 分區：伺服器收的是全台本島的資料，這裡只留目前這一區的 ----
+// [名稱, 這一區的縣市, 當代表的氣象站, 行政區界的檔案, 伺服器上有沒有這一區的行政區界]
+const RG = ({
+  north: ['北北基桃', /(臺北市|台北市|新北市|基隆市|桃園市)/, '臺北', ['districts_taoyuan.json'], true],
+  central: ['竹苗中彰投', /(新竹|苗栗|臺中市|台中市|彰化|南投)/, '臺中', ['districts_central.json'], false],
+  south: ['雲嘉南高屏', /(雲林|嘉義|臺南市|台南市|高雄市|屏東)/, '高雄', ['districts_south.json'], false],
+  east: ['宜花東', /(宜蘭|花蓮|臺東|台東)/, '花蓮', ['districts_east.json'], false],
+})[M.region] || ['北北基桃', /(臺北市|台北市|新北市|基隆市|桃園市)/, '臺北', ['districts_taoyuan.json'], true];
+const BD = M.bounds || [-1e9, -1e9, 1e9, 1e9];
+const inB = (lon, lat) => { const q = M.ll(lon, lat); return q[0] >= BD[0] && q[0] <= BD[2] && q[1] >= BD[1] && q[1] <= BD[3]; };
+function mine(it) {
+  const areas = (it.areas || []).filter((a) => RG[1].test(a.n || '') || (a.poly || []).some((pg) => pg.some(([lo, la]) => inB(lo, la))) || (a.circ || []).some(([lo, la]) => inB(lo, la)));
+  if (areas.length) return Object.assign({}, it, { areas });
+  return !(it.areas && it.areas.length) && RG[1].test((it.head || '') + (it.desc || '') + (it.summary || '')) ? it : null;
+}
+
 // ---- 讀資料 ----
 async function load() {
   try {
-    if (!D.districts) { const r = await fetch(API + '/districts'); D.districts = (await r.json()) || {}; }
-    // 桃園的行政區界放在網站自己的檔案裡（伺服器上那份只有北北基）
-    if (!D.tyDone) { D.tyDone = true; try { const r2 = await fetch('districts_taoyuan.json'); if (r2.ok) Object.assign(D.districts, await r2.json()); } catch (e) { /* 沒有也不影響北北基 */ } }
+    if (!D.districts) { D.districts = {}; if (RG[4]) { const r = await fetch(API + '/districts'); D.districts = (await r.json()) || {}; } }
+    // 其他的行政區界放在網站自己的檔案裡（伺服器上那份只有北北基）
+    if (!D.tyDone) { D.tyDone = true; for (const f of RG[3]) { try { const r2 = await fetch(f); if (r2.ok) Object.assign(D.districts, await r2.json()); } catch (e) { /* 沒有就只是畫不出範圍 */ } } }
     const r = await fetch(API + '/alerts', { cache: 'no-store' });
     if (!r.ok) throw new Error('HTTP ' + r.status);
     D.alerts = await r.json(); D.err = ''; D.last = Date.now();
+    if (D.alerts && D.alerts.items) D.alerts.items = D.alerts.items.map(mine).filter(Boolean);
   } catch (e) { D.err = '暫時連不上資料來源（' + (e.message || e) + '）'; D.last = Date.now(); }
   if (D.on) { draw(); panel(); }
 }
@@ -42,7 +59,7 @@ async function loadRain() {
     if (!r.ok) throw new Error('HTTP ' + r.status);
     D.rain = await r.json(); D.temp = w.ok ? await w.json() : null; D.syn = sy.ok ? await sy.json() : null; D.radar = rd.ok ? await rd.json() : null; D.aqi = aq.ok ? await aq.json() : null; D.wxErr = '';
     // 伺服器是照縣市留測站的，桃園有些站在地圖範圍外（沿海、復興山區），這裡只留畫得到的
-    for (const j of [D.rain, D.temp, D.syn, D.aqi]) if (j && j.st) j.st = j.st.filter((q) => q[2] >= 121.15 && q[2] <= 122.01 && q[1] >= 24.67 && q[1] <= 25.30);
+    for (const j of [D.rain, D.temp, D.syn, D.aqi]) if (j && j.st) j.st = j.st.filter((q) => inB(q[2], q[1]));
     live();
   } catch (e) { D.wxErr = '暫時連不上資料來源（' + (e.message || e) + '）'; }
   D.wxLast = Date.now();
@@ -223,9 +240,9 @@ function frame(dt) {
 function panel() {
   const A = D.alerts, el = $('disList');
   $('disMeta').innerHTML = D.err ? '<span style="color:#ff8d8d">' + esc(D.err) + '</span>'
-    : A ? '平台最後更新 ' + esc(fmt(A.feedUpdated)) + '　全台有效示警 ' + A.total + ' 則，北北基桃相關 <b>' + A.items.length + '</b> 則' : '讀取中…';
+    : A ? '平台最後更新 ' + esc(fmt(A.feedUpdated)) + '　全台有效示警 ' + A.total + ' 則，' + RG[0] + '相關 <b>' + A.items.length + '</b> 則' : '讀取中…';
   if (!A) { el.innerHTML = ''; return; }
-  if (!A.items.length) { el.innerHTML = '<div class="none">目前北北基桃沒有有效的災害示警。</div>'; return; }
+  if (!A.items.length) { el.innerHTML = '<div class="none">目前' + RG[0] + '沒有有效的災害示警。</div>'; return; }
   el.innerHTML = A.items.map((it, i) => {
     const col = '#' + colorOf(it).getHexString(), names = (it.areas || []).map((a) => a.n);
     const more = it.nAreas > names.length ? '（全台共 ' + it.nAreas + ' 處）' : '';
@@ -253,7 +270,15 @@ function live() {
   const syn = D.syn && D.syn.st ? D.syn.st : [], rd = D.radar, ws = (D.temp && D.temp.st) || [];
   // 雷達：dBZ 15 以上算有雨
   let wet = 0, mx = -1, n = 0;
-  if (rd && rd.v) for (const v of rd.v) { if (v >= -1) n++; if (v >= 15) wet++; if (v > mx) mx = v; }
+  // 雷達給的是全台本島，只算落在這一區地圖範圍裡的格子
+  if (rd && rd.v) {
+    const W = rd.w || rd.nx, H = rd.h || rd.ny;
+    for (let r = 0; r < H; r++) for (let c = 0; c < W; c++) {
+      if (!inB(rd.lon0 + (c + 0.5) * rd.res, rd.lat0 + (r + 0.5) * rd.res)) continue;
+      const v = rd.v[r * W + c];
+      if (v >= -1) n++; if (v >= 15) wet++; if (v > mx) mx = v;
+    }
+  }
   const frac = n ? wet / n : 0, cnt = (re) => syn.filter((s) => re.test(s[3] || '')).length;
   const rainSt = cnt(/雨|雷/), fogSt = cnt(/霧/) + syn.filter((s) => /^<\s*[0-2](\D|$)/.test(s[4] || '')).length;
   let w = 'clear', why = '';
@@ -297,8 +322,8 @@ const WNAME = { clear: '晴', cloudy: '多雲', overcast: '陰', rain: '下雨',
 const dirName = (d) => d == null ? '' : ['北', '東北', '東', '東南', '南', '西南', '西', '西北'][Math.round(d / 45) % 8] + '風';
 function wxPanel() {
   const N = D.now;
-  const ts0 = tempSt(), tp0 = ts0.find((x) => x[0] === '臺北'), avg0 = ts0.length ? ts0.reduce((q, x) => q + x[3], 0) / ts0.length : null;
-  const tline = tp0 ? '　臺北 <b>' + tp0[3].toFixed(1) + '°C</b>' + (tp0[4] != null ? ' 濕度 ' + tp0[4] + '%' : '') : avg0 != null ? '　平均 <b>' + avg0.toFixed(1) + '°C</b>' : '';
+  const ts0 = tempSt(), tp0 = ts0.find((x) => x[0] === RG[2]), avg0 = ts0.length ? ts0.reduce((q, x) => q + x[3], 0) / ts0.length : null;
+  const tline = tp0 ? '　' + RG[2] + ' <b>' + tp0[3].toFixed(1) + '°C</b>' + (tp0[4] != null ? ' 濕度 ' + tp0[4] + '%' : '') : avg0 != null ? '　平均 <b>' + avg0.toFixed(1) + '°C</b>' : '';
   $('wxNow').innerHTML = !N ? '' : '地圖已換成<b>現在的天氣</b>：' + WNAME[N.w] + tline + '（' + esc(N.why) + '）' + (N.dir != null ? '　' + dirName(N.dir) + ' 平均 ' + N.spd.toFixed(1) + ' m/s' : '') +
     '<br><span>時間已對到現在，雲和雨照風向飄' + (M.rainU.uMaskOn.value ? '，雨只下在雷達有回波的地方' : '') + '。雷達 ' + esc(fmt(D.radar && D.radar.time)) + '、測站 ' + esc(fmt(D.syn && D.syn.time)) + '</span>';
   const R = D.rain, rs = rainSt(), W = D.temp, ts = tempSt(), rain = D.wxMode === 'rain';
@@ -306,7 +331,7 @@ function wxPanel() {
   $('wxLegendRain').style.display = rain ? '' : 'none'; $('wxLegendTemp').style.display = D.wxMode === 'temp' ? '' : 'none'; $('wxLegendAqi').style.display = D.wxMode === 'aqi' ? '' : 'none';
   if (D.wxErr) { $('wxMeta').innerHTML = '<span style="color:#ff8d8d">' + esc(D.wxErr) + '</span>'; return; }
   if (rain) {
-    $('wxMeta').innerHTML = !R ? '讀取中…' : '雨量站 ' + rs.length + ' 站，觀測時間 ' + esc(fmt(R.time)) + '<br>' + (rs.some((s) => s[3] > 0) ? '過去 1 小時最大：' + rs.slice().sort((a, b) => b[3] - a[3]).slice(0, 3).map((s) => esc(s[0]) + ' <b>' + s[3] + '</b> mm').join('、') : '過去 1 小時北北基都<b>沒有下雨</b>');
+    $('wxMeta').innerHTML = !R ? '讀取中…' : '雨量站 ' + rs.length + ' 站，觀測時間 ' + esc(fmt(R.time)) + '<br>' + (rs.some((s) => s[3] > 0) ? '過去 1 小時最大：' + rs.slice().sort((a, b) => b[3] - a[3]).slice(0, 3).map((s) => esc(s[0]) + ' <b>' + s[3] + '</b> mm').join('、') : '過去 1 小時這一區都<b>沒有下雨</b>');
     return;
   }
   if (D.wxMode === 'aqi') {
@@ -317,9 +342,9 @@ function wxPanel() {
     return;
   }
   if (!W || !ts.length) { $('wxMeta').innerHTML = W ? '目前沒有氣溫資料' : '讀取中…'; return; }
-  const by = ts.slice().sort((a, b) => b[3] - a[3]), tp = ts.find((s) => s[0] === '臺北'), avg = ts.reduce((a, s) => a + s[3], 0) / ts.length;
+  const by = ts.slice().sort((a, b) => b[3] - a[3]), tp = ts.find((s) => s[0] === RG[2]), avg = ts.reduce((a, s) => a + s[3], 0) / ts.length;
   $('wxMeta').innerHTML = '氣象站 ' + ts.length + ' 站，觀測時間 ' + esc(fmt(W.time)) + '<br>' +
-    (tp ? '臺北站 <b>' + tp[3].toFixed(1) + '°C</b>　濕度 ' + (tp[4] != null ? tp[4] + '%' : '—') + (tp[7] ? '　' + esc(tp[7]) : '') + (tp[8] != null ? '　今日 ' + tp[9] + '～' + tp[8] + '°' : '') + '<br>' : '') +
+    (tp ? RG[2] + '站 <b>' + tp[3].toFixed(1) + '°C</b>　濕度 ' + (tp[4] != null ? tp[4] + '%' : '—') + (tp[7] ? '　' + esc(tp[7]) : '') + (tp[8] != null ? '　今日 ' + tp[9] + '～' + tp[8] + '°' : '') + '<br>' : '') +
     '平均 <b>' + avg.toFixed(1) + '°</b>　最高 ' + esc(by[0][0]) + ' <b>' + by[0][3].toFixed(1) + '°</b>　最低 ' + esc(by[by.length - 1][0]) + ' <b>' + by[by.length - 1][3].toFixed(1) + '°</b>';
 }
 for (const k of ['rain', 'temp', 'aqi']) $('wxMode_' + k).addEventListener('click', () => { D.wxMode = k; wxPanel(); $('wxMode_' + k).blur(); });

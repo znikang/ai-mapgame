@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """把 OpenStreetMap + Overture 建築資料切成一公里見方的區塊，給 docs/index.html 分塊載入。
-用法: python3 tools/build_tiles.py [輸出資料夾=docs/north] [minlat minlon maxlat maxlon]
+用法: python3 tools/build_tiles.py [輸出資料夾=docs/north] [minlat minlon maxlat maxlon] [原點緯度 原點經度]
+每一區（北、中、南、東）各有自己的資料夾與座標原點；原點不給就用北區的 25.0, 121.6。
 輸入一律從 info/ 找：
   - 道路等：info/*.osm.pbf（有的話優先，需要 bbox），否則 info/*.osm（範圍取各檔 bounds 的聯集）
-  - 建築：info/overture_*.geojson 中最大的一個；沒有就用 OSM 自己的建築
+  - 建築：info/overture_<輸出資料夾的名字>.geojson；沒有的話取 info/overture_*.geojson 中最大的一個；再沒有就用 OSM 自己的建築
 座標：以 (LAT0, LON0) 為原點，x 向東、z 向南，1 單位 = 10 公尺；區塊邊長 100 單位。
 資料 (c) OpenStreetMap contributors (ODbL)；Overture Maps Foundation（含 CC-BY 4.0 的東亞建築資料集）。"""
 import json, math, random, sys, collections, os, re, html, glob, time, zlib
@@ -13,6 +14,7 @@ INFO = os.path.join(ROOT, 'info')
 OUT = os.path.join(ROOT, sys.argv[1] if len(sys.argv) > 1 else 'docs/north')
 BBOX = [float(v) for v in sys.argv[2:6]] if len(sys.argv) >= 6 else None
 LAT0, LON0, S, TS = 25.0, 121.6, 0.1, 100.0
+if len(sys.argv) >= 8: LAT0, LON0 = float(sys.argv[6]), float(sys.argv[7])
 KX = 111320 * math.cos(math.radians(LAT0)) * S; KZ = 110574 * S
 T0 = time.time()
 def log(*a): print('[%6.1fs]' % (time.time() - T0), *a, flush=True)
@@ -344,6 +346,7 @@ SPECIAL = [
     ('sys', ['國父紀念館'], 25.0400, 121.5603, True),
     ('wheel', ['美麗華'], 25.0835, 121.5573, False),   # 摩天輪加在原建築上，不取代
 ]
+if BBOX: SPECIAL = [sp for sp in SPECIAL if BBOX[0] <= sp[2] <= BBOX[2] and BBOX[1] <= sp[3] <= BBOX[3]]   # 這些地標都在北區
 SP_XY = [P(lat, lon) for _, _, lat, lon, _ in SPECIAL]
 def near_special(p): return any(abs(p[0] - x) < 25 and abs(p[1] - z) < 25 for x, z in SP_XY)
 ovt = [f for f in glob.glob(os.path.join(INFO, 'overture_*.geojson')) if os.path.getsize(f) > 1000]
@@ -354,7 +357,8 @@ SUBTYPE = {'residential': 1, 'commercial': 2, 'industrial': 3, 'religious': 4, '
 CLASS = {'roof': 7, 'shelter': 7, 'carport': 7, 'shed': 7, 'greenhouse': 7, 'office': 2, 'hotel': 2, 'retail': 2, 'commercial': 2,
          'temple': 4, 'shrine': 4, 'church': 4, 'school': 5, 'university': 5, 'kindergarten': 5, 'hospital': 6}
 if ovt:
-    src = max(ovt, key=os.path.getsize)
+    own = os.path.join(INFO, 'overture_%s.geojson' % os.path.basename(OUT.rstrip('/')))
+    src = own if os.path.exists(own) else max(ovt, key=os.path.getsize)
     log('buildings from', os.path.basename(src))
     with open(src, encoding='utf-8') as f:
         for line in f:
@@ -560,6 +564,13 @@ if dem_files:
             z_, x_, y_ = [int(v) for v in os.path.basename(f)[:-4].split('_')]
             zs_.setdefault(z_, []).append((x_, y_, f))
         DZ = max(zs_); lst = zs_[DZ]
+        if BBOX:
+            # info/dem 裡可能放了好幾區的地形，只拼這一區用得到的
+            def _txy(lat, lon):
+                n_ = 2 ** DZ
+                return int((lon + 180) / 360 * n_), int((1 - math.asinh(math.tan(math.radians(lat))) / math.pi) / 2 * n_)
+            ax_, by_ = _txy(BBOX[0] - 0.03, BBOX[1] - 0.03); bx_, ay_ = _txy(BBOX[2] + 0.03, BBOX[3] + 0.03)
+            lst = [t for t in lst if ax_ <= t[0] <= bx_ and ay_ <= t[1] <= by_]
         dx0 = min(t[0] for t in lst); dy0 = min(t[1] for t in lst); dx1 = max(t[0] for t in lst); dy1 = max(t[1] for t in lst)
         dem = np.zeros(((dy1 - dy0 + 1) * 256, (dx1 - dx0 + 1) * 256), dtype=np.float32)
         for x_, y_, f in lst:

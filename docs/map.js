@@ -12,7 +12,12 @@ const $ = (id) => document.getElementById(id);
 const T = window.THREE;
 const params = new URLSearchParams(location.search);
 const TEST = params.get('test') === '1';
-const DATA = params.get('data') || 'north';
+// 地圖分區：每一區是 docs/ 底下一個資料夾（north、central、south、east），各有自己的座標原點
+const DATA = (params.get('region') || params.get('data') || 'north').replace(/[^a-z0-9_-]/gi, '');
+const IS_NORTH = DATA === 'north';             // 地標、專屬造型的橋都寫死在北區的座標上，別區不能套用
+window.TT_REGION = DATA;
+// [資料夾, 選單上的名字, 網頁標題]；做好一區就加一行
+const REGIONS = [['north', '北區', '北北基桃實景地圖'], ['central', '中區', '竹苗中彰投實景地圖']];
 const FONT = '"Microsoft JhengHei UI","Microsoft JhengHei","PingFang TC","Noto Sans TC","Noto Sans CJK TC",sans-serif';
 function fail(msg) { const e = $('err'); e.style.display = 'flex'; e.textContent = msg; }
 if (!T) { fail('載入失敗：找不到 three.global.js。'); return; }
@@ -443,6 +448,7 @@ const DJ_ROUTE = [[-1940, -1800, 0.7], [-1902, -1832, 1.4], [-1874, -1854.5, 1.8
 const DJ_OUT = [0, 0];
 function bridgeTarget(x, z) {
   DJ_OUT[0] = 0;
+  if (!IS_NORTH) return DJ_OUT;
   if (x < -1950 || x > -1810 || z < -1996 || z > -1790) return DJ_OUT;
   let best = 1e9, h = 0;
   for (let i = 0; i + 1 < DJ_ROUTE.length; i++) {
@@ -475,6 +481,7 @@ const CITY_GATES = [
 const SITE_SKIP = [];
 for (const S of window.TT_LM_SITES || []) if (window.TT_LM && window.TT_LM[S.key]) for (const q of S.skip || []) SITE_SKIP.push(q);
 const isBridgeTower = (x, z) => {
+  if (!IS_NORTH) return false;
   for (const q of SITE_SKIP) if (Math.abs(x - q[0]) + Math.abs(z - q[1]) < 0.06) return true;
   if (Math.hypot(x - (DJ.ax + DJ.dx * DJ.tower), z - (DJ.az + DJ.dz * DJ.tower)) < 4) return true;
   for (const P of PALACES) if (Math.abs(x - P.first[0]) + Math.abs(z - P.first[1]) < 0.3) return true;
@@ -1040,7 +1047,7 @@ const buildingMat = makeBuildingMaterial(false);
 let landmarkMat = null;            // 遠景地標用，需要遮罩，等遮罩貼圖建立後才產生
 
 const GREEN = [c8(0.4, 0.62, 0.3), c8(0.5, 0.68, 0.33), c8(0.3, 0.52, 0.26), c8(0.35, 0.6, 0.42), c8(0.6, 0.6, 0.58), c8(0.55, 0.52, 0.47)];   // 後兩個：停機坪、鐵路用地與工地
-const WATER = c8(0.16, 0.42, 0.58);
+const WATER = c8(0.12, 0.4, 0.56);        // 跟海的底色要差得夠多：山上的湖（日月潭）才不會被當成「貼到山坡上的海」而畫成樹林
 const SIDE = c8(0.48, 0.48, 0.46), RWY_MARK = c8(0.9, 0.9, 0.88), TWY_MARK = c8(0.85, 0.7, 0.2);
 const ROAD = [c8(0.15, 0.15, 0.16), c8(0.17, 0.17, 0.18), c8(0.2, 0.2, 0.21), c8(0.25, 0.25, 0.26), c8(0.33, 0.33, 0.33), c8(0.62, 0.57, 0.48), c8(0.68, 0.63, 0.52), c8(0.21, 0.21, 0.23)];   // 最後一個（第 7 級）：機場跑道與滑行道
 const RAIL = c8(0.3, 0.26, 0.24);
@@ -2430,7 +2437,7 @@ float waveH(vec2 p) {
           waterMask *= 1.0 - hk;
         }
         // 水的顏色出現在陡坡上（水域範圍的資料畫過了山頭）：水不可能掛在陡坡上，改畫成山坡
-        float wny = dot(vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]), normalize(vNormal));
+        float wny = dot(vec3(viewMatrix[1][0], viewMatrix[1][1], viewMatrix[1][2]), normalize(vNormal));   // 法線在世界座標的 y（viewMatrix 的第二「欄」才是世界的上方向）
         float steep = (1.0 - smoothstep(0.7, 0.82, wny)) * smoothstep(0.3, 0.6, vWaterP.y) * waterMask;
         if (steep > 0.0) { diffuseColor.rgb = mix(diffuseColor.rgb, uHill, steep); waterMask *= 1.0 - steep; }
         // 森林的地面：畫上一團團深淺不一的樹冠紋理，遠處不畫樹的時候山看起來仍然是樹林
@@ -2888,9 +2895,11 @@ function buildOverview() {
   const lmesh = lm.mesh(landmarkMat);
   if (lmesh) { lmesh.castShadow = true; lmesh.receiveShadow = true; ovGroup.add(lmesh); }
   DECK_OX = 0; DECK_OZ = 0;
-  if (tileSet.has('-19_-20')) { try { addDanjiangBridge(); } catch (e) { console.warn('[MAP] danjiang bridge failed: ' + e.message); } }
-  try { addPalaces(); } catch (e) { console.warn('[MAP] palaces failed: ' + e.message); }
-  try { addBridges(); } catch (e) { console.warn('[MAP] bridges failed: ' + e.message); }
+  if (IS_NORTH && tileSet.has('-19_-20')) { try { addDanjiangBridge(); } catch (e) { console.warn('[MAP] danjiang bridge failed: ' + e.message); } }
+  if (IS_NORTH) {
+    try { addPalaces(); } catch (e) { console.warn('[MAP] palaces failed: ' + e.message); }
+    try { addBridges(); } catch (e) { console.warn('[MAP] bridges failed: ' + e.message); }
+  }
   for (const sp of OV.sp || []) { try { addSpecial(sp[0], sp[1], sp[2]); } catch (e) { console.warn('[MAP] landmark ' + sp[0] + ' failed: ' + e.message); } }
   for (const p of OV.pl) addSprite(p[0], p[1], p[2], 'place', p[3]);
   for (const s of OV.st) addSprite(s[0], s[1], s[2], s[3] ? 'subway' : 'rail', 0);
@@ -3540,6 +3549,16 @@ function buildUi() {
   for (const k of Object.keys(WEATHERS)) { const o = document.createElement('option'); o.value = k; o.textContent = '天氣：' + WEATHERS[k].label; ws.appendChild(o); }
   ws.addEventListener('change', () => { setWeather(ws.value); ws.blur(); });
   $('night').addEventListener('click', () => { setNight(!DARK); $('night').blur(); });
+  // 分區選單：換區就是帶著 ?region= 重新載入（每一區有自己的資料與座標原點）
+  const rs = $('region');
+  if (rs) {
+    rs.innerHTML = REGIONS.map((r) => '<option value="' + r[0] + '"' + (r[0] === DATA ? ' selected' : '') + '>' + r[1] + '</option>').join('');
+    rs.addEventListener('change', () => { const u = new URL(location.href); u.searchParams.set('region', rs.value); u.searchParams.delete('data'); location.href = u.toString(); });
+    const me = REGIONS.find((r) => r[0] === DATA);
+    if (me) { $('title').textContent = me[2]; document.title = window.TT_TR ? window.TT_TR(me[2]) : me[2]; }
+  }
+  // 101 煙火只有北區有
+  if (!IS_NORTH) { const b = $('fwToggle'); if (b) b.style.display = 'none'; }
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
   canvas.addEventListener('mousedown', (e) => { mouse.downX = e.clientX; mouse.downY = e.clientY; mouse.drag = e.button === 0 ? 1 : 2; canvas.classList.add('drag'); e.preventDefault(); if (document.activeElement) document.activeElement.blur(); });
   // 沒有拖動就放開算是「點一下」：放兵模式下在那個位置放下一小隊
@@ -3675,7 +3694,7 @@ function start() {
   applyQuality(quality, false);
   try { walkerInit(); armyInit(); } catch (e) { console.warn('[MAP] walker failed: ' + e.message); }
   // 給其他模式（election.js）用的介面：地圖的資料與幾個工具函式
-  window.TTMAP = { T, scene, view, tiles, OV, ARMY, OWN, CAP, FLAGS, TEAM_COL, WALKER, heightAt, tileCentres, screenToGround, toast, inWater, clamp, col, setWeather, getWeather: () => weather, setTime, getHour: () => HOUR, rainU: rain.material.uniforms, drift: ENV.drift, ll: (lon, lat) => [(lon - INDEX.lon0) * INDEX.kx, (INDEX.lat0 - lat) * INDEX.kz], ts: () => TS, onFrame: [], onClick: null };
+  window.TTMAP = { region: DATA, bounds: INDEX.bounds, T, scene, view, tiles, OV, ARMY, OWN, CAP, FLAGS, TEAM_COL, WALKER, heightAt, tileCentres, screenToGround, toast, inWater, clamp, col, setWeather, getWeather: () => weather, setTime, getHour: () => HOUR, rainU: rain.material.uniforms, drift: ENV.drift, ll: (lon, lat) => [(lon - INDEX.lon0) * INDEX.kx, (INDEX.lat0 - lat) * INDEX.kz], ts: () => TS, onFrame: [], onClick: null };
   if (window.TT_ELECTION) window.TT_ELECTION(window.TTMAP);
   if (window.TT_DISASTER) window.TT_DISASTER(window.TTMAP);
   if (window.TT_FUN) window.TT_FUN(window.TTMAP);

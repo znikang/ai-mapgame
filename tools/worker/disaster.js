@@ -14,8 +14,9 @@
 // 只有內容變了才寫 KV（免費方案每天寫入 1,000 次）。
 const FEED = 'https://alerts.ncdr.nat.gov.tw/JSONAtomFeeds.ashx';
 const UA = { 'User-Agent': 'tt-map/1.0 (github.com/znikang/ai-mapgame)' };
-const REGION = /(臺北市|台北市|新北市|基隆市|桃園市)/;
-const BOX = [24.66, 121.14, 25.31, 122.02];               // 地圖範圍：緯度下、經度左、緯度上、經度右
+// 全台本島的縣市；網頁再依目前看的那一區（北、中、南、東）篩選
+const REGION = /(臺北市|台北市|新北市|基隆市|桃園市|新竹|苗栗|臺中市|台中市|彰化|南投|雲林|嘉義|臺南市|台南市|高雄市|屏東|宜蘭|花蓮|臺東|台東)/;
+const BOX = [21.85, 119.95, 25.35, 122.05];               // 地圖範圍：緯度下、經度左、緯度上、經度右
 const MAX_NEW = 10;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const unesc = (s) => s.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, '&').trim();
@@ -171,7 +172,7 @@ async function updateSyn(env) {
 // 雷達整合回波（O-A0059-001）：全台 921x881 格、約 9 MB 文字，只切出地圖這一塊（約 65x62 格）。
 // 格點從西南角（StartPointLongitude/Latitude）開始，先往東、再往北排（依欄位名稱推斷，下雨時再對照官方回波圖確認）。
 // 值：dBZ 四捨五入；-1 = 沒有回波，-2 = 雷達範圍外
-const RBOX = [121.1, 24.6, 122.05, 25.35];
+const RBOX = [119.95, 21.85, 122.05, 25.35];
 async function updateRadar(env) {
   if (!env.CWA_KEY) return 'no key';
   const r = await fetch('https://opendata.cwa.gov.tw/fileapi/v1/opendataapi/O-A0059-001?downloadType=WEB&format=JSON&Authorization=' + encodeURIComponent(String(env.CWA_KEY).trim()), { headers: UA });

@@ -53,7 +53,7 @@ const EXACT = Object.assign({"北北基桃實景地圖": "Taipei Metro 3D Map", 
   臺北南山廣場: 'Taipei Nan Shan Plaza', 行天宮: 'Xingtian Temple', 臺北小巨蛋: 'Taipei Arena', 臺北流行音樂中心: 'Taipei Music Center', 新北市政府: 'New Taipei City Hall', 臺北市立美術館: 'Taipei Fine Arts Museum', 淡水紅毛城: 'Fort San Domingo',
   大龍峒保安宮: 'Bao-an Temple', 臺北孔廟: 'Confucius Temple', 司法大廈: 'Judicial Yuan', 臺北賓館: 'Taipei Guest House', 臺北清真寺: 'Taipei Grand Mosque', 監察院: 'Control Yuan', 臺北市政府: 'Taipei City Hall', 中山堂: 'Zhongshan Hall',
   臺大醫院舊館: 'NTU Hospital (old building)', '臺北郵局（北門）': 'Taipei Post Office', 新莊體育館: 'Xinzhuang Gymnasium', 臺北市立天文科學教育館: 'Taipei Astronomical Museum',
-  桃園機場第一航廈: 'Taoyuan Airport T1', 桃園機場第二航廈: 'Taoyuan Airport T2', 桃園巨蛋: 'Taoyuan Arena', 高鐵桃園站: 'HSR Taoyuan Station', 樂天桃園棒球場: 'Rakuten Taoyuan Baseball Stadium', 陶朱隱園: 'Agora Garden', 臺北田徑場: 'Taipei Stadium', 新莊棒球場: 'Xinzhuang Baseball Stadium', 臺大總圖書館: 'NTU Main Library', 松山機場航廈: 'Songshan Airport Terminal',
+  桃園機場第一航廈: 'Taoyuan Airport T1', 桃園機場第二航廈: 'Taoyuan Airport T2', 桃園巨蛋: 'Taoyuan Arena', 高鐵桃園站: 'HSR Taoyuan Station', 樂天桃園棒球場: 'Rakuten Taoyuan Baseball Stadium', 陶朱隱園: 'Agora Garden', 北區: 'North', 中區: 'Central', 南區: 'South', 東區: 'East', 竹苗中彰投實景地圖: 'Central Taiwan 3D Map', '切換地圖分區（會重新載入）': 'Switch map region (reloads the page)', 臺北田徑場: 'Taipei Stadium', 新莊棒球場: 'Xinzhuang Baseball Stadium', 臺大總圖書館: 'NTU Main Library', 松山機場航廈: 'Songshan Airport Terminal',
 });
 const E = (s) => (Object.prototype.hasOwnProperty.call(EXACT, s) ? EXACT[s] : s);
 const dir = (d) => DIR[d] || d;
@@ -68,7 +68,8 @@ const RULES = [
   [/^小人在(.+?)方 ([\d.]+) (公里|公尺)$/, (m) => 'Walker: ' + m[2] + (m[3] === '公里' ? ' km ' : ' m ') + dir(m[1])],
   [/^經費 (\d+)$/, (m) => 'Funds ' + m[1]],
   [/^(助選員|老師|牙醫|律師|里長|宣傳車) (\d+)$/, (m) => E(m[1]) + ' ' + m[2]],
-  [/^平台最後更新 (.*)　全台有效示警 (\d+) 則，北北基桃相關 $/, (m) => 'Platform updated ' + m[1] + '　' + m[2] + ' active alerts nationwide; in this area: '],
+  [/^平台最後更新 (.*)　全台有效示警 (\d+) 則，.+相關 $/, (m) => 'Platform updated ' + m[1] + '　' + m[2] + ' active alerts nationwide; in this area: '],
+  [/^目前.+沒有有效的災害示警。$/, () => 'No active disaster alerts in this area.'],
   [/^ ?場（(.+)）$/, (m) => ' shows (' + E(m[1]) + ')'],
 ];
 // 程式一段一段拼出來的句子：只在面板、提示訊息裡替換（由長到短）
@@ -80,13 +81,13 @@ const SUBS = [
   ['：看人說話', ': says what they want to hear'], ['（場上沒人）', '(no units out)'], ['被嗆中 ', 'Heckled '], ['（知道你說謊）', ' (knows you lied)'], ['（聽過你說', ' (heard you say '], ['：想要', ': wants '], ['　好感 ', '　favour '],
   ['地圖已換成', 'The map now shows '], ['時間已對到現在，雲和雨照風向飄', 'Time is set to now; clouds and rain drift with the wind'], ['，雨只下在雷達有回波的地方', '; rain falls only where the radar shows echoes'],
   ['雷達顯示 ', 'radar shows '], ['% 的範圍有雨', '% of the area with rain'], [' 站回報下雨', ' stations report rain'], [' 站有霧或能見度低', ' stations with fog or low visibility'], ['。雷達 ', '. Radar '], ['、測站 ', ', stations '],
-  ['過去 1 小時最大：', 'Max in the past hour: '], ['過去 1 小時北北基都', 'Past hour: '], ['平均 AQI ', 'Average AQI '], ['　最差 ', '　worst '], ['最好 ', 'best '], ['臺北站 ', 'Taipei station '],
+  ['過去 1 小時最大：', 'Max in the past hour: '], ['過去 1 小時這一區都', 'Past hour: '], ['平均 AQI ', 'Average AQI '], ['　最差 ', '　worst '], ['最好 ', 'best '], ['臺北站 ', 'Taipei station '], ['臺中站 ', 'Taichung station '], ['高雄站 ', 'Kaohsiung station '], ['花蓮站 ', 'Hualien station '],
   [' 空品測站　AQI ', ' air station　AQI '], ['　指標污染物 ', '　main pollutant '], ['　臭氧 ', '　ozone '], [' 氣象站　', ' weather station　'], [' 雨量站　過去 1 小時 ', ' rain gauge　past hour '], [' mm　今日累積 ', ' mm　today '], [' mm　24 小時 ', ' mm　24 h '],
   ['　濕度 ', '　humidity '], [' 濕度 ', ' humidity '], ['　今日 ', '　today '], ['　最高 ', '　high '], ['　最低 ', '　low '], ['　平均 ', '　avg '], [' 平均 ', ' avg '], ['平均 ', 'avg '], ['（全台共 ', ' (nationwide '], [' 處）', ' areas)'], [' 等 ', ' and others, '],
   ['暫時連不上資料來源（', 'Cannot reach the data source for now ('], ['最近：', 'Next: '], [' 個場地、', ' venues, '],
 ];
 // 規則都套完之後才換的標點與短詞
-const SUBS2 = [['臺北', 'Taipei'], ['細懸浮微粒', 'PM2.5'], ['懸浮微粒', 'PM10'], ['臭氧八小時', 'ozone (8 h)'], ['臭氧', 'ozone'], ['「', '“'], ['」', '”'], ['（', ' ('], ['）', ')'], ['、', ', '], ['　｜　', '　|　']];
+const SUBS2 = [['臺北', 'Taipei'], ['臺中', 'Taichung'], ['高雄', 'Kaohsiung'], ['花蓮', 'Hualien'], ['細懸浮微粒', 'PM2.5'], ['懸浮微粒', 'PM10'], ['臭氧八小時', 'ozone (8 h)'], ['臭氧', 'ozone'], ['「', '“'], ['」', '”'], ['（', ' ('], ['）', ')'], ['、', ', '], ['　｜　', '　|　']];
 const SUB_RULES = [
   [/選區 (\d+) 戶，(\d+) 位候選人/g, 'District: $1 households, $2 candidates'], [/共 (\d+) 個里/g, '$1 wards in all'], [/第 (\d+) 回合/g, 'Round $1'], [/第 (\d+) 里/g, 'Ward $1'], [/確定 (\d+) 里/g, 'won $1 wards'],
   [/已被抓到 (\d+) 戶/g, 'caught by $1 households'], [/剩 (\d+) 秒/g, '$1 s left'], [/約 (\d+) 人/g, 'about $1 people'], [/(\d+) 秒/g, '$1 s'], [/(\d+) 票/g, '$1 votes'], [/(\d+) 公尺/g, '$1 m'], [/([\d.]+) 公里/g, '$1 km'],
