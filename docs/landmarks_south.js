@@ -73,19 +73,19 @@
       K.loft(roofM, OCT, [[y, r + 0.24], [y + 0.3, 0.04]], { x });
       K.cyl(gold, 0.012, 0.05, 0.36, 8, x, y + 0.44, 0);
       K.add(gold, new T.SphereGeometry(0.05, 10, 8), x, y + 0.28, 0);
-      // 龍（左、x<0）與虎（右）：從塔身往西伸出的身體，頭朝西、張開大口當入口
-      const body = sx < 0 ? green : tig, n = 9;
+      // 龍（x>0：從岸邊看過去在左、北邊）與虎（右、南邊）：從塔身往西伸出的身體，頭朝西、張開大口當入口
+      const body = sx > 0 ? green : tig, n = 9;
       for (let i = 0; i < n; i++) {
         const t = i / (n - 1), z = L(-0.55, -1.55, t), yy = 0.2 + Math.sin(t * Math.PI) * 0.35, rr = L(0.2, 0.24, Math.sin(t * Math.PI));
         K.add(body, new T.SphereGeometry(rr, 12, 8), x + Math.sin(t * 6) * 0.08 * sx, yy, z, { sx: 1, sy: 0.85 });
-        if (sx > 0 && i % 2) K.box(dark, rr * 2.02, 0.04, 0.05, x + Math.sin(t * 6) * 0.08, yy + rr * 0.2, z);   // 虎紋
+        if (sx < 0 && i % 2) K.box(dark, rr * 2.02, 0.04, 0.05, x + Math.sin(t * 6) * 0.08, yy + rr * 0.2, z);   // 虎紋
       }
       const hz = -1.8;
       K.box(body, 0.6, 0.5, 0.5, x, 0.42, hz);                                                            // 頭
       K.box(dark, 0.36, 0.3, 0.06, x, 0.32, hz - 0.25);                                                   // 張開的嘴
       K.box(red, 0.5, 0.06, 0.18, x, 0.2, hz - 0.3);                                                      // 舌頭（門口）
       for (const ex of [-1, 1]) { K.add(gold, new T.SphereGeometry(0.06, 8, 6), x + ex * 0.18, 0.62, hz - 0.24); K.box(body, 0.06, 0.24, 0.06, x + ex * 0.2, 0.78, hz + 0.05, { rx: -0.4 }); }
-      if (sx < 0) for (const ex of [-1, 1]) K.cyl(gold, 0.01, 0.03, 0.4, 6, x + ex * 0.14, 0.86, hz + 0.1, { rx: -0.6, rz: ex * 0.3 });   // 龍角
+      if (sx > 0) for (const ex of [-1, 1]) K.cyl(gold, 0.01, 0.03, 0.4, 6, x + ex * 0.14, 0.86, hz + 0.1, { rx: -0.6, rz: ex * 0.3 });   // 龍角
       K.at(0, y0, 0, 0);
     }
     K.box(stone, 1.3, 0.06, 0.22, 0, 0.12, 0); for (const ex of [-1, 1]) K.box(red, 1.3, 0.05, 0.02, 0, 0.17, ex * 0.1);   // 兩塔之間的橋
@@ -185,10 +185,14 @@
     let pc = [0, 0]; for (const q of PR) { pc[0] += q[0] / PR.length; pc[1] += q[1] / PR.length; }
     const pgy = gh(pc[0], pc[1]) - 0.3;
     K.at(0, 0, 0, 0);
-    K.loft(brick, PR, [[pgy, 1, 1], [pgy + 0.62, 1, 1]], { cell: [0.6, 0.6] });
-    K.loft(brick, PR.map((q) => [pc[0] + (q[0] - pc[0]) * 0.985, pc[1] + (q[1] - pc[1]) * 0.985]), [[pgy + 0.62, 1, 1], [pgy + 0.68, 1, 1]], { cell: [0.6, 0.6] });
+    K.loft(brick, PR, [[pgy, 1, 1], [pgy + 0.62, 1, 1]], { cell: [0.6, 0.6], cap: false });
+    K.loft(brick, PR.map((q) => [pc[0] + (q[0] - pc[0]) * 0.985, pc[1] + (q[1] - pc[1]) * 0.985]), [[pgy + 0.62, 1, 1], [pgy + 0.68, 1, 1]], { cell: [0.6, 0.6], cap: false });
     const sh = new T.Shape(PR.map((q) => new T.Vector2(q[0], -q[1])));
-    K.add(c.stdMat(0.62, 0.55, 0.45, { roughness: 0.9 }, [0.1, 0.08, 0.06]), new T.ShapeGeometry(sh).rotateX(-Math.PI / 2), 0, pgy + 0.6, 0);
+    K.add(c.stdMat(0.72, 0.68, 0.6, { roughness: 0.9 }, [0.1, 0.08, 0.06]), new T.ShapeGeometry(sh).rotateX(-Math.PI / 2), 0, pgy + 0.64, 0);
+    // 城基上的草地與老樹（城基頂上原本是紅磚色的平面，看起來像一大塊紅板子）
+    const grassM = c.stdMat(0.42, 0.6, 0.3, { roughness: 0.95 }, [0.03, 0.05, 0.02]);
+    for (const [x, z, w, d] of [[5.6, 1.6, 3.0, 2.2], [5.0, -1.6, 2.4, 1.6], [10.4, 1.8, 1.6, 1.4]]) K.box(grassM, w, 0.02, d, x, pgy + 0.655, z);
+    for (const [x, z] of [[4.6, 2.4], [6.6, 2.0], [5.0, -2.2], [11.0, 2.4], [6.2, -0.6]]) { K.cyl(bark, 0.05, 0.08, 0.6, 6, x, pgy + 0.95, z); K.add(leaf, new T.IcosahedronGeometry(0.45, 1).scale(1.1, 0.8, 1.1), x, pgy + 1.4, z); }
     // 城基上的文物陳列館與瞭望塔
     const ty = pgy + 0.68;
     house(8.5, ty, 0.45, 1.6, 1.4, 0.4);
@@ -252,7 +256,7 @@
 
   // ---------------------------------------------------------------- 鵝鑾鼻燈塔
   // 臺灣最南端的白色燈塔（21.4 公尺），塔頂是黑色的燈籠與圓頂，晚上會亮。
-  SITES.push({ region: 'south', key: 'eluanbi', name: '鵝鑾鼻燈塔', x: 3616.4, z: 11032.67, angle: 0, hu: 0.6, hv: 0.6, skip: [], pad: 1.6 });
+  SITES.push({ region: 'south', key: 'eluanbi', name: '鵝鑾鼻燈塔', x: 3616.4, z: 11032.67, angle: 0, hu: 0.6, hv: 0.6, skip: [[3616.75, 11032.72], [3618.58, 11032.22], [3615.98, 11034.44], [3617.89, 11034.29], [3618.85, 11031.54]], pad: 1.6 });
   LM.eluanbi = (c, S) => {
     const K = Kit(c);
     const white = c.stdMat(0.97, 0.97, 0.96, { roughness: 0.5 }, [0.3, 0.3, 0.3]);
@@ -269,6 +273,14 @@
     for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2; K.cyl(black, 0.006, 0.006, 0.26, 4, Math.cos(a) * 0.195, 2.12, Math.sin(a) * 0.195); }
     K.lathe(black, [[0.23, 0], [0.2, 0.08], [0.12, 0.16], [0.02, 0.2]], 16, 0, 2.25, 0);
     K.cyl(black, 0.004, 0.01, 0.18, 4, 0, 2.53, 0);
+    // 燈塔旁的白色平房（原資料把這幾棟畫成三、四層高的公寓，擋住燈塔）
+    const gray = c.stdMat(0.5, 0.52, 0.55, { roughness: 0.7 }, [0.05, 0.05, 0.06]);
+    for (const [x0, x1, z0, z1] of [[-2.3, -0.4, 1.73, 3.33], [1.1, 2.2, -0.47, 1.33], [0.6, 1.5, 1.63, 2.93], [0.9, 2.5, -1.17, -0.27]]) {
+      const y = (S.gh || (() => 0))((x0 + x1) / 2, (z0 + z1) / 2);
+      K.box(white, x1 - x0, 0.34, z1 - z0, (x0 + x1) / 2, y + 0.12, (z0 + z1) / 2);
+      K.box(gray, x1 - x0 + 0.08, 0.04, z1 - z0 + 0.08, (x0 + x1) / 2, y + 0.31, (z0 + z1) / 2);
+      for (let i = 0; i < Math.round((x1 - x0) / 0.35); i++) K.box(black, 0.14, 0.14, (z1 - z0) + 0.02, x0 + 0.2 + i * 0.35, y + 0.15, (z0 + z1) / 2);
+    }
     K.done();
   };
 
@@ -425,7 +437,7 @@
 
   // ---------------------------------------------------------------- 嘉義車站
   // 1933 年的車站：米白色的兩層站房，中間挑高的大廳有三扇直長的大窗，前面一道雨庇；正面朝東南的站前廣場。
-  SITES.push({ region: 'south', key: 'cyst', name: '嘉義車站', x: -603.08, z: -6403.36, angle: 0.862, hu: 3.6, hv: 1.4, skip: [[-601.54, -6404.11]] });
+  SITES.push({ region: 'south', key: 'cyst', name: '嘉義車站', x: -603.08, z: -6403.36, angle: 0.862, hu: 3.6, hv: 1.4, skip: [[-601.54, -6404.11], [-598.15, -6401.87]] });
   LM.cyst = (c, S) => {
     const K = Kit(c);
     const gw = winTex('s_cy', { nx: 6, ny: 2, frame: '#efe8da', glass: ['#3e4d55', '#4a5a62'], gx: 0.45, gy: 0.4, lit: 0.6, seed: 51 });
@@ -442,6 +454,13 @@
     K.box(trim, 2.6, 0.1, 1.2, -0.05, 1.33, 0.35);
     K.box(c.stdMat(0.2, 0.22, 0.25, { roughness: 0.5 }, [0.7, 0.6, 0.4]), 1.2, 0.14, 0.03, -0.05, 1.12, 0.93);      // 站名牌
     K.box(roofM, 3.4, 0.06, 0.7, -0.05, 0.42, 1.25);                                                         // 雨庇
+    // 中央大廳的細部：高窗上緣的半圓、頂上階梯狀女兒牆與時鐘、兩翼正面的壁柱
+    for (const x of [-0.7, 0, 0.7]) { K.cyl(glass, 0.2, 0.2, 0.03, 16, x - 0.05, 1.02, 0.91, { rx: Math.PI / 2, thL: Math.PI, th0: -Math.PI / 2 }); K.cyl(trim, 0.24, 0.24, 0.02, 16, x - 0.05, 1.02, 0.9, { rx: Math.PI / 2, thL: Math.PI, th0: -Math.PI / 2 }); }
+    K.box(trim, 1.4, 0.18, 0.12, -0.05, 1.46, 0.86); K.box(trim, 0.7, 0.16, 0.12, -0.05, 1.62, 0.86);
+    K.cyl(trim, 0.15, 0.15, 0.04, 20, -0.05, 1.56, 0.93, { rx: Math.PI / 2 }); K.cyl(c.stdMat(0.95, 0.95, 0.9, { roughness: 0.4 }, [0.9, 0.85, 0.7]), 0.12, 0.12, 0.045, 20, -0.05, 1.56, 0.935, { rx: Math.PI / 2 });
+    K.box(glass, 0.012, 0.09, 0.05, -0.05, 1.59, 0.96); K.box(glass, 0.07, 0.012, 0.05, -0.02, 1.56, 0.96);
+    for (const [x0, x1, z] of [[-2.95, -1.3, 0], [1.2, 3.5, 0.68]]) for (let i = 0; i <= 5; i++) K.box(trim, 0.07, 0.72, 0.05, L(x0 + 0.05, x1 - 0.05, i / 5), 0.36, z + 0.02);
+    K.box(trim, 0.04, 0.9, 0.04, 2.2, 1.17, 1.4); K.box(c.stdMat(0.8, 0.1, 0.1, { roughness: 0.6, side: T.DoubleSide }, [0.2, 0.03, 0.03]), 0.3, 0.2, 0.01, 2.37, 1.5, 1.4);   // 站前旗桿
     for (const x of [-1.6, 1.5]) K.box(trim, 0.08, 0.42, 0.08, x, 0.21, 1.55);
     K.done();
   };
@@ -602,15 +621,19 @@
     const K = Kit(c);
     const rock = c.stdMat(0.52, 0.48, 0.42, { roughness: 0.95, flatShading: true }, [0.06, 0.05, 0.05]);
     const leaf = c.stdMat(0.3, 0.46, 0.22, { roughness: 0.85, flatShading: true }, [0.03, 0.06, 0.03]);
-    // 帆：側面是不規則的梯形，往上變薄，頂部斜削
-    const prof = [[-0.75, 0], [0.8, 0], [0.62, 0.9], [0.35, 1.65], [-0.05, 1.85], [-0.4, 1.55], [-0.62, 0.8]];
-    const sh = new T.Shape(prof.map((p) => new T.Vector2(p[0], p[1])));
-    const g = new T.ExtrudeGeometry(sh, { depth: 0.6, bevelEnabled: true, bevelThickness: 0.12, bevelSize: 0.1, bevelSegments: 1, steps: 1 }).translate(0, 0, -0.3);
-    const P = g.attributes.position, R = rng(1871);
-    for (let i = 0; i < P.count; i++) { const y = P.getY(i), k = 1 - y * 0.22; P.setZ(i, P.getZ(i) * k + (R() - 0.5) * 0.06); P.setX(i, P.getX(i) + (R() - 0.5) * 0.05); }
-    K.add(rock, g, 0, -0.3, 0, { flat: true });
-    K.add(rock, new T.IcosahedronGeometry(0.45, 0).scale(1.6, 0.4, 1.1), 0.1, -0.1, 0);
-    K.add(leaf, new T.IcosahedronGeometry(0.14, 0).scale(1.4, 0.5, 1), -0.1, 1.55, 0);
+    // 珊瑚礁岩：一整塊圓潤的岩體，底部被海浪蝕凹、往上變寬再收成斜斜的圓頂（像一片鼓起的帆），表面坑坑洞洞。
+    // 用細分的二十面體變形：位移只看頂點座標，重複的頂點位移相同，所以不會有裂縫。
+    const g = new T.IcosahedronGeometry(1, 4), P = g.attributes.position;
+    for (let i = 0; i < P.count; i++) {
+      const x = P.getX(i), y = P.getY(i), z = P.getZ(i), h = (y + 1) / 2;
+      const f = (0.45 + 0.6 * Math.sin(Math.PI * Math.pow(h, 0.62))) * (1 - 0.3 * h);
+      const n = 1 + 0.07 * Math.sin(5.1 * x + 3.3 * y) * Math.cos(4.2 * z + 2.1 * y) + 0.045 * Math.sin(11.3 * x - 7.1 * y + 5.7 * z) + 0.025 * Math.sin(23 * y + 17 * x);
+      P.setXYZ(i, (x * 0.85 * f + 0.35 * h * h) * n, (h * 2.5 - 0.35) * (1 + 0.02 * (n - 1)), z * 0.5 * f * (1 - 0.3 * h) * n);
+    }
+    K.add(rock, g, 0, -0.05, 0, { flat: true });
+    K.add(rock, new T.IcosahedronGeometry(0.5, 1).scale(1.7, 0.35, 1.2), 0.1, -0.12, 0.05, { flat: true });
+    // 頂上的一叢矮灌木
+    for (const [x, z, r] of [[0.1, 0, 0.16], [0.32, 0.06, 0.12], [-0.1, -0.05, 0.11]]) K.add(leaf, new T.IcosahedronGeometry(r, 0).scale(1.4, 0.55, 1), x + 0.3, 2.08 - Math.abs(x) * 0.3, z);
     K.done();
   };
 

@@ -57,8 +57,6 @@
     const white = c.stdMat(1.0, 1.0, 1.0, { roughness: 0.5 }, [0.45, 0.45, 0.47]);
     const roofG = c.stdMat(0.97, 0.98, 1.0, { roughness: 0.3, metalness: 0.05, side: T.DoubleSide, map: lineTex('s2_crr', 8, 6, '#ffffff', '#f2f4f6', 4) }, [0.4, 0.45, 0.5]);
     const water = c.stdMat(0.42, 0.62, 0.72, { roughness: 0.08, metalness: 0.3 }, [0.05, 0.1, 0.14]);
-    K.box(water, 2.0, 0.04, 2.4, 0, 0.0, 0);
-    K.box(white, 2.1, 0.05, 0.08, 0, 0.0, 1.22); K.box(white, 2.1, 0.05, 0.08, 0, 0.0, -1.22);
     // 正堂：玻璃牆、白框；屋頂很陡，屋脊順著長邊（z）
     const w = 0.42, d = 0.62, H = 0.62, R = 0.62;
     K.box(white, w * 2 + 0.1, 0.08, d * 2 + 0.1, 0, 0.04, -0.1);
@@ -391,7 +389,7 @@
 
   // ---------------------------------------------------------------- 祀典大天后宮（臺南）
   // 原本是明寧靖王的府邸，1684 年改為媽祖廟：紅牆、紅柱、燕尾脊，三進的廟埕往東延伸。正面朝西北西。
-  SITES.push({ region: 'south', key: 's2matsu', name: '祀典大天后宮', x: -3058.1, z: -1067.5, angle: -1.896, hu: 2.0, hv: 3.15, skip: [[-3055.9, -1065.24]], pad: 0.1 });
+  SITES.push({ region: 'south', key: 's2matsu', name: '祀典大天后宮', x: -3058.1, z: -1067.5, angle: -1.896, hu: 2.0, hv: 3.15, skip: [[-3055.9, -1065.24], [-3063.7, -1068.9]], pad: 0.1 });
   LM.s2matsu = (c, S) => {
     const K = Kit(c), tt = tileTex();
     const m = {
