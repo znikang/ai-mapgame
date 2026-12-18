@@ -1,0 +1,280 @@
+// 地標的細緻造型（south 區）。用法同 landmarks.js：在 LM 加造型函式、在 SITES 加位置（region 一定要是 'south'）。
+// 工具都從 landmarks.js 的 window.TT_LMKIT 拿；這個檔出錯只會影響這一區的新地標。
+(() => {
+  const T = window.THREE, X = window.TT_LMKIT, LM = window.TT_LM, SITES = window.TT_LM_SITES;
+  if (!T || !X || !LM || !SITES) return;
+  const { Kit, winTex, tileTex, lineTex, mkTex, rng, chamfer, notch, SQ, face, bbox, LIT, L, V3, hall, temple, brickMats, cupola, block } = X;
+
+  const SS = (z) => z * z * (3 - 2 * z), clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const OCT = Array.from({ length: 8 }, (_, i) => [Math.cos((i + 0.5) * Math.PI / 4), Math.sin((i + 0.5) * Math.PI / 4)]);
+
+  // ---------------------------------------------------------------- 衛武營國家藝術文化中心
+  // 一整片起伏的鋼板大屋頂罩住四個表演廳，屋頂中間像榕樹氣根一樣往下彎到地面，底下是開放的「榕樹廣場」。
+  SITES.push({ region: 'south', key: 'weiwuying', name: '衛武營國家藝術文化中心', x: -1616.2, z: 3063.83, angle: -0.343, hu: 11.15, hv: 7.75, skip: [[-1603.1, 3060.15]] });
+  LM.weiwuying = (c, S) => {
+    const K = Kit(c), hu = S.hu, hv = S.hv;
+    const roof = c.stdMat(0.82, 0.84, 0.86, { roughness: 0.35, metalness: 0.35, map: lineTex('s_wwy', 14, 10, '#ffffff', '#c4c9cf', 2) }, [0.18, 0.19, 0.21]);
+    const under = c.stdMat(0.93, 0.92, 0.9, { side: T.DoubleSide, roughness: 0.6 }, [0.55, 0.5, 0.42]);
+    const wall = c.stdMat(0.9, 0.9, 0.88, { roughness: 0.55 }, [0.3, 0.3, 0.3]);
+    const gw = winTex('s_wwyg', { nx: 10, ny: 3, frame: '#9aa4aa', glass: ['#3d5a6c', '#46647a', '#365264'], gx: 0.05, gy: 0.08, lit: 0.7, litCols: ['#fff1c9', '#ffe2a0'], seed: 7 });
+    const glass = c.stdMat(1, 1, 1, { roughness: 0.2, metalness: 0.3, map: gw.map, emissiveMap: gw.emis }, LIT);
+    const ROOTS = [[-0.12, 0.08], [0.24, -0.06], [0.02, 0.5]];
+    const f = (u, v) => {
+      const e = Math.max(Math.abs(u), Math.abs(v) * 1.05);
+      let y = 3.0 + 0.75 * Math.sin(u * 2.6 + 0.4) + 0.5 * Math.cos(v * 2.2 - u * 1.6) + 0.22 * Math.sin(u * 5.2 + v * 3.1);
+      y *= 1 - (0.38 + 0.22 * Math.sin(u * 3.3 + v * 2.1 + 1)) * SS(clamp((e - 0.68) / 0.32, 0, 1));
+      for (const [a, b] of ROOTS) { const d = Math.hypot((u - a) * 1.3, v - b); y *= 1 - 0.93 * Math.exp(-Math.pow(d / 0.13, 2)); }
+      return y;
+    };
+    const NX = 64, NZ = 44;
+    K.grid(roof, (s, t) => { const u = L(-1, 1, t), v = L(-1, 1, s); return [u * hu, f(u, v), v * hv]; }, NZ, NX, [0, 1, 0], (s, t) => [t * 2.2, s * 1.6]);
+    K.grid(under, (s, t) => { const u = L(-1, 1, t), v = L(-1, 1, s); return [u * hu * 0.995, f(u, v) - 0.12, v * hv * 0.995]; }, NZ, NX, [0, -1, 0]);
+    // 屋簷邊緣：上下兩層之間補一圈
+    const P = [], edge = (ax, az, bx, bz) => { for (let i = 0; i < 40; i++) { const u0 = L(ax, bx, i / 40), v0 = L(az, bz, i / 40), u1 = L(ax, bx, (i + 1) / 40), v1 = L(az, bz, (i + 1) / 40), y0 = f(u0, v0), y1 = f(u1, v1); P.push(u0 * hu, y0, v0 * hv, u1 * hu, y1, v1 * hv, u1 * hu, y1 - 0.12, v1 * hv, u0 * hu, y0, v0 * hv, u1 * hu, y1 - 0.12, v1 * hv, u0 * hu, y0 - 0.12, v0 * hv); } };
+    edge(-1, 1, 1, 1); edge(1, -1, -1, -1); edge(1, 1, 1, -1); edge(-1, -1, -1, 1);
+    K.tris(roof, P);
+    // 四個廳：曲面的白牆往上接到屋頂下緣，靠廣場那一面是玻璃
+    for (const [cx, cz, w, d] of [[-0.55, -0.42, 0.34, 0.4], [0.58, -0.38, 0.3, 0.42], [0.56, 0.5, 0.26, 0.3], [-0.6, 0.52, 0.22, 0.26]]) {
+      const top = Math.min(f(cx - w, cz), f(cx + w, cz), f(cx, cz - d), f(cx, cz + d), f(cx, cz)) - 0.14;
+      K.loft(wall, chamfer(0.35), [[-0.1, w * hu, d * hv], [top * 0.55, w * hu * 1.03, d * hv * 1.03], [top, w * hu * 0.98, d * hv * 0.98]], { x: cx * hu, z: cz * hv });
+      K.box(glass, w * hu * 1.2, top * 0.5, 0.06, cx * hu, top * 0.25, (cz - Math.sign(cz) * d * 1.02) * hv, { cell: [w * hu * 1.2 / 3, top * 0.5] });
+    }
+    // 氣根：屋頂彎下來接地的地方，用一圈喇叭形的柱腳收尾
+    for (const [a, b] of ROOTS) K.lathe(under, [[0.75, 0], [0.45, 0.12], [0.3, 0.3], [0.36, 0.55]], 18, a * hu, -0.02, b * hv);
+    K.done();
+  };
+
+  // ---------------------------------------------------------------- 左營蓮池潭龍虎塔
+  // 湖上兩座黃牆紅瓦的八角七層塔，西側各有一條龍、一隻老虎（從龍口進、虎口出），再用九曲橋接回岸邊。
+  SITES.push({ region: 'south', key: 'longhu', name: '龍虎塔', x: -2128.04, z: 2427.37, angle: 1.234, hu: 1.9, hv: 3.6, skip: [[-2127.84, 2428.5], [-2127.24, 2425.99], [-2128.79, 2426.12], [-2129.27, 2427.39]], pad: 0.2 });
+  LM.longhu = (c, S) => {
+    const K = Kit(c), gh = S.gh || (() => 0), y0 = gh(0, 0) + 0.02;
+    const yel = c.stdMat(0.93, 0.74, 0.32, { roughness: 0.6 }, [0.5, 0.36, 0.1]);
+    const red = c.stdMat(0.74, 0.16, 0.1, { roughness: 0.55 }, [0.5, 0.1, 0.05]);
+    const roofM = c.stdMat(0.9, 0.42, 0.14, { roughness: 0.5, side: T.DoubleSide }, [0.4, 0.15, 0.03]);
+    const stone = c.stdMat(0.78, 0.76, 0.7, { roughness: 0.85 }, [0.2, 0.2, 0.18]);
+    const green = c.stdMat(0.22, 0.56, 0.3, { roughness: 0.5 }, [0.06, 0.2, 0.1]);
+    const tig = c.stdMat(0.95, 0.62, 0.15, { roughness: 0.55 }, [0.4, 0.22, 0.04]);
+    const dark = c.stdMat(0.15, 0.06, 0.05, { roughness: 0.8 }, [0.05, 0.02, 0.01]);
+    const gold = c.stdMat(0.9, 0.72, 0.3, { roughness: 0.35, metalness: 0.6 }, [0.5, 0.36, 0.1]);
+    K.at(0, y0, 0, 0);
+    for (const sx of [-1, 1]) {
+      const x = sx * 1.02;
+      K.loft(stone, OCT, [[-0.6, 0.82], [0.12, 0.82], [0.14, 0.86]], { x });                                // 湖上的八角平臺
+      let y = 0.14, r = 0.6;
+      for (let f = 0; f < 7; f++) {
+        const h = f ? 0.24 : 0.3;
+        K.loft(yel, OCT, [[y, r], [y + h, r]], { x, cell: [0.3, 0.3] });
+        for (const [cx, cz] of OCT) K.cyl(red, 0.022, 0.022, h, 6, x + cx * r * 1.04, y + h / 2, cz * r * 1.04);
+        y += h;
+        K.loft(roofM, OCT, [[y + 0.02, r + 0.2], [y, r + 0.24], [y + 0.12, r * 0.92]], { x });
+        y += 0.08; r -= 0.045;
+      }
+      K.loft(roofM, OCT, [[y, r + 0.24], [y + 0.3, 0.04]], { x });
+      K.cyl(gold, 0.012, 0.05, 0.36, 8, x, y + 0.44, 0);
+      K.add(gold, new T.SphereGeometry(0.05, 10, 8), x, y + 0.28, 0);
+      // 龍（左、x<0）與虎（右）：從塔身往西伸出的身體，頭朝西、張開大口當入口
+      const body = sx < 0 ? green : tig, n = 9;
+      for (let i = 0; i < n; i++) {
+        const t = i / (n - 1), z = L(-0.55, -1.55, t), yy = 0.2 + Math.sin(t * Math.PI) * 0.35, rr = L(0.2, 0.24, Math.sin(t * Math.PI));
+        K.add(body, new T.SphereGeometry(rr, 12, 8), x + Math.sin(t * 6) * 0.08 * sx, yy, z, { sx: 1, sy: 0.85 });
+        if (sx > 0 && i % 2) K.box(dark, rr * 2.02, 0.04, 0.05, x + Math.sin(t * 6) * 0.08, yy + rr * 0.2, z);   // 虎紋
+      }
+      const hz = -1.8;
+      K.box(body, 0.6, 0.5, 0.5, x, 0.42, hz);                                                            // 頭
+      K.box(dark, 0.36, 0.3, 0.06, x, 0.32, hz - 0.25);                                                   // 張開的嘴
+      K.box(red, 0.5, 0.06, 0.18, x, 0.2, hz - 0.3);                                                      // 舌頭（門口）
+      for (const ex of [-1, 1]) { K.add(gold, new T.SphereGeometry(0.06, 8, 6), x + ex * 0.18, 0.62, hz - 0.24); K.box(body, 0.06, 0.24, 0.06, x + ex * 0.2, 0.78, hz + 0.05, { rx: -0.4 }); }
+      if (sx < 0) for (const ex of [-1, 1]) K.cyl(gold, 0.01, 0.03, 0.4, 6, x + ex * 0.14, 0.86, hz + 0.1, { rx: -0.6, rz: ex * 0.3 });   // 龍角
+      K.at(0, y0, 0, 0);
+    }
+    K.box(stone, 1.3, 0.06, 0.22, 0, 0.12, 0); for (const ex of [-1, 1]) K.box(red, 1.3, 0.05, 0.02, 0, 0.17, ex * 0.1);   // 兩塔之間的橋
+    K.done();
+  };
+
+  // ---------------------------------------------------------------- 奇美博物館
+  // 白色的西洋古典建築：中央穹頂、六柱山牆門廊、左右兩翼；門前是廣場，廣場外過一座奧林帕斯橋，再往外是阿波羅噴泉。
+  SITES.push({ region: 'south', key: 'chimei', name: '奇美博物館', x: -2805.05, z: -381.2, angle: -Math.PI / 2, hu: 8.2, hv: 8.6, skip: [[-2813.36, -384.24]] });
+  LM.chimei = (c, S) => {
+    const K = Kit(c), gh = S.gh || (() => 0);
+    const wall = c.stdMat(0.95, 0.93, 0.88, { roughness: 0.6, map: lineTex('s_cm', 18, 6, '#ffffff', '#e2ddd2', 2) }, [0.45, 0.42, 0.36]);
+    const trim = c.stdMat(0.98, 0.97, 0.94, { roughness: 0.5 }, [0.5, 0.48, 0.42]);
+    const roofM = c.stdMat(0.55, 0.6, 0.62, { roughness: 0.5 }, [0.12, 0.13, 0.14]);
+    const domeM = c.stdMat(0.9, 0.88, 0.82, { roughness: 0.4 }, [0.45, 0.42, 0.36]);
+    const gold = c.stdMat(0.88, 0.72, 0.32, { roughness: 0.35, metalness: 0.6 }, [0.5, 0.36, 0.1]);
+    const win = c.stdMat(0.2, 0.26, 0.3, { roughness: 0.3 }, [0.6, 0.5, 0.3]);
+    const water = c.stdMat(0.3, 0.55, 0.68, { roughness: 0.1, metalness: 0.2 }, [0.05, 0.12, 0.18]);
+    const pal = (x, z, w, d, h) => {
+      K.box(wall, w, h, d, x, h / 2 - 0.3, z, { cell: [w / 6, h] });
+      K.box(trim, w + 0.12, 0.12, d + 0.12, x, h - 0.3 + 0.06, z);
+      K.box(trim, w + 0.06, 0.25, d + 0.06, x, 0.1 - 0.3 + 0.125, z);
+      K.loft(roofM, SQ, [[h - 0.18, w / 2 - 0.05, d / 2 - 0.05], [h + 0.3, w / 2 - 0.5, d / 2 - 0.5]], { x, z });
+    };
+    K.box(trim, 15.6, 0.5, 9.4, 0, -0.05, -0.6);                                                          // 基座
+    pal(-5.4, -0.6, 4.6, 8.4, 1.75); pal(5.4, -0.6, 4.6, 8.4, 1.75); pal(0, -1.2, 6.6, 8.6, 2.1);
+    // 正面窗列
+    for (const sx of [-1, 1]) for (let i = 0; i < 6; i++) { const x = sx * (3.6 + i * 0.66); K.box(win, 0.26, 0.6, 0.05, x, 0.75, 3.62); K.box(trim, 0.4, 0.06, 0.08, x, 1.1, 3.63); }
+    // 門廊：六根科林斯柱、山牆
+    const pz = 3.75;
+    K.box(trim, 4.6, 0.2, 1.5, 0, 0.3, pz);
+    for (let i = 0; i < 6; i++) { const x = L(-1.9, 1.9, i / 5); K.cyl(trim, 0.15, 0.17, 1.9, 14, x, 1.35, pz + 0.55); K.box(trim, 0.42, 0.12, 0.42, x, 2.36, pz + 0.55); }
+    K.box(trim, 4.6, 0.35, 1.5, 0, 2.58, pz);
+    K.tris(trim, [-2.35, 2.75, pz + 0.76, 2.35, 2.75, pz + 0.76, 0, 3.55, pz + 0.76, -2.35, 2.75, pz + 0.76, 0, 3.55, pz + 0.76, 2.35, 2.75, pz + 0.76]);
+    K.tris(roofM, [-2.4, 2.73, pz + 0.8, 0, 3.6, pz + 0.8, 0, 3.6, pz - 0.8, -2.4, 2.73, pz + 0.8, 0, 3.6, pz - 0.8, -2.4, 2.73, pz - 0.8, 2.4, 2.73, pz + 0.8, 2.4, 2.73, pz - 0.8, 0, 3.6, pz - 0.8, 2.4, 2.73, pz + 0.8, 0, 3.6, pz - 0.8, 0, 3.6, pz + 0.8]);
+    K.box(win, 1.0, 1.3, 0.05, 0, 0.95, pz - 0.7);
+    // 鼓座與穹頂、頂上的雕像
+    K.cyl(trim, 2.05, 2.15, 0.3, 32, 0, 2.05, -1.2);
+    K.cyl(wall, 1.85, 1.85, 0.9, 32, 0, 2.65, -1.2, { cell: [0.4, 0.9] });
+    for (let i = 0; i < 16; i++) { const a = i / 16 * Math.PI * 2; K.cyl(trim, 0.07, 0.07, 0.9, 8, Math.cos(a) * 1.92, 2.65, -1.2 + Math.sin(a) * 1.92); }
+    K.cyl(trim, 2.0, 2.0, 0.14, 32, 0, 3.17, -1.2);
+    K.lathe(domeM, [[1.85, 0], [1.78, 0.45], [1.55, 0.95], [1.15, 1.35], [0.6, 1.6], [0.25, 1.66], [0.01, 1.67]], 32, 0, 3.24, -1.2);
+    K.cyl(trim, 0.28, 0.32, 0.45, 12, 0, 5.1, -1.2);
+    K.add(gold, new T.SphereGeometry(0.12, 10, 8).scale(1, 2.4, 1), 0, 5.55, -1.2);
+    // 廣場兩側的弧形柱廊
+    for (const sx of [-1, 1]) for (let i = 0; i <= 10; i++) { const a = L(0.15, 1.25, i / 10), x = sx * (2.6 + Math.sin(a) * 4.2), z = 5.3 + Math.cos(a) * 4.2 * 0.8 + 1.2; const y = gh(x, z); K.cyl(trim, 0.08, 0.09, 1.0, 10, x, y + 0.5, z); if (i < 10) { const a2 = L(0.15, 1.25, (i + 1) / 10), x2 = sx * (2.6 + Math.sin(a2) * 4.2), z2 = 5.3 + Math.cos(a2) * 4.2 * 0.8 + 1.2; K.at((x + x2) / 2, y + 1.05, (z + z2) / 2, Math.atan2(x2 - x, z2 - z)); K.box(trim, 0.22, 0.14, Math.hypot(x2 - x, z2 - z) + 0.05, 0, 0, 0); K.at(0, 0, 0, 0); } }
+    // 奧林帕斯橋：白色石拱橋，欄杆上有雕像
+    const bz0 = 21.9, bz1 = 34, by = Math.max(gh(0, bz0), gh(0, bz1));
+    const NB = 16;
+    for (let i = 0; i < NB; i++) {
+      const t0 = i / NB, t1 = (i + 1) / NB, z0 = L(bz0, bz1, t0), z1 = L(bz0, bz1, t1), y0 = by + Math.sin(t0 * Math.PI) * 0.45, y1 = by + Math.sin(t1 * Math.PI) * 0.45;
+      K.at(0, (y0 + y1) / 2, (z0 + z1) / 2, 0);
+      K.box(trim, 1.4, 0.18, z1 - z0 + 0.02, 0, 0.1, 0, { rx: -Math.atan2(y1 - y0, z1 - z0) });
+      for (const sx of [-1, 1]) K.box(trim, 0.08, 0.22, z1 - z0 + 0.02, sx * 0.66, 0.3, 0, { rx: -Math.atan2(y1 - y0, z1 - z0) });
+      K.at(0, 0, 0, 0);
+      if (i % 3 === 1) for (const sx of [-1, 1]) { K.box(trim, 0.16, 0.22, 0.16, sx * 0.66, y0 + 0.48, z0); K.add(trim, new T.CapsuleGeometry(0.05, 0.16, 3, 8), sx * 0.66, y0 + 0.7, z0); }
+    }
+    for (const t of [0.1, 0.5, 0.9]) K.cyl(trim, 0.25, 0.3, 1.0, 12, 0, by - 0.4 + Math.sin(t * Math.PI) * 0.45, L(bz0, bz1, t));
+    // 阿波羅噴泉
+    const fz = 38.15, fy = gh(0, fz);
+    K.cyl(trim, 2.0, 2.05, 0.3, 36, 0, fy + 0.15, fz);
+    K.cyl(water, 1.85, 1.85, 0.04, 36, 0, fy + 0.27, fz);
+    K.cyl(trim, 0.5, 0.65, 0.5, 16, 0, fy + 0.5, fz);
+    for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2 + 0.4; K.add(gold, new T.CapsuleGeometry(0.1, 0.28, 3, 8), Math.cos(a) * 0.75, fy + 0.55, fz + Math.sin(a) * 0.75, { rz: Math.cos(a) * 0.5, rx: -Math.sin(a) * 0.5 }); }
+    K.add(gold, new T.CapsuleGeometry(0.12, 0.42, 3, 8), 0, fy + 1.1, fz);
+    K.add(gold, new T.SphereGeometry(0.09, 8, 6), 0, fy + 1.48, fz);
+    K.done();
+  };
+
+  // ---------------------------------------------------------------- 安平古堡（熱蘭遮城）
+  // 紅磚城基原本就有（遠景地標資料裡的矮平臺）；這裡換掉上面那棟：白牆紅瓦的二層洋樓（日治時期的海關宿舍，現在是文物館）
+  // 加上旁邊的白色瞭望塔。西南方再補一段長滿榕樹根的荷蘭時代紅磚殘牆。
+  SITES.push({ region: 'south', key: 'anping', name: '安平古堡', x: -3484.93, z: -1120.16, angle: 0.4, hu: 1.3, hv: 1.3, skip: [[-3483.53, -1119.49], [-3481.65, -1120.83], [-3476.79, -1126.05], [-3476.96, -1124.7], [-3477.3, -1124.38]], zone: [-3479.5, -1122.5, 7.5, 6.5] });
+  LM.anping = (c, S) => {
+    const K = Kit(c), gh = S.gh || (() => 0);
+    const wall = c.stdMat(0.96, 0.95, 0.92, { roughness: 0.6 }, [0.45, 0.43, 0.38]);
+    const roofM = c.stdMat(0.72, 0.2, 0.12, { roughness: 0.55 }, [0.3, 0.07, 0.04]);
+    const brick = c.stdMat(0.6, 0.28, 0.2, { roughness: 0.9, map: lineTex('s_ap', 6, 14, '#ffffff', '#bfa094', 2) }, [0.2, 0.08, 0.05]);
+    const win = c.stdMat(0.24, 0.3, 0.32, { roughness: 0.3 }, [0.6, 0.5, 0.3]);
+    const leaf = c.stdMat(0.22, 0.42, 0.2, { roughness: 0.8, flatShading: true }, [0.03, 0.06, 0.03]);
+    const bark = c.stdMat(0.4, 0.33, 0.26, { roughness: 0.9 }, [0.05, 0.04, 0.03]);
+    const y0 = Math.max(gh(0, 0), 0.32);
+    K.at(0, y0, 0, 0);
+    // 洋樓：兩層、四坡紅瓦屋頂、正面一排窗（西邊這棟是熱蘭遮城博物館，城基上那棟是文物陳列館）
+    const house = (x, y, z, w, d, h) => {
+      K.box(wall, w, h, d, x, y + h / 2, z);
+      K.box(wall, w + 0.08, 0.05, d + 0.08, x, y + h / 2, z);
+      K.loft(roofM, SQ, [[y + h, w / 2 + 0.1, d / 2 + 0.1], [y + h + 0.02, w / 2 + 0.1, d / 2 + 0.1], [y + h + 0.34, Math.max(0.05, w / 2 - 0.5), Math.max(0.05, d / 2 - 0.5)]], { x, z });
+      const n = Math.max(2, Math.round(w / 0.34));
+      for (let i = 0; i < n; i++) { const xx = x + L(-w / 2 + 0.17, w / 2 - 0.17, i / (n - 1)); for (const yy of h > 0.5 ? [0.17, 0.53] : [0.2]) K.box(win, 0.16, 0.22, 0.03, xx, y + yy, z + d / 2 + 0.01); }
+    };
+    house(-0.15, 0, 0.1, 1.7, 1.2, 0.72);
+    // 紅磚城基（取代遠景資料裡那塊白色的矮平臺；外框是原資料的世界座標，換成模型座標）
+    const W = [-3481.7, -1120.8, -3480.9, -1119.2, -3478.3, -1119.9, -3477.5, -1119.4, -3477.1, -1118.1, -3475.6, -1118.3, -3474.5, -1118.8, -3472.0, -1119.5, -3472.1, -1120.0, -3472.3, -1119.9, -3472.7, -1121.1, -3472.3, -1121.2, -3472.6, -1122.3, -3475.3, -1127.9, -3475.9, -1128.1, -3478.3, -1127.5, -3478.1, -1126.7, -3480.5, -1126.0, -3481.7, -1123.9, -3482.6, -1123.4];
+    const cs = Math.cos(S.angle), sn = Math.sin(S.angle), PR = [];
+    for (let i = 0; i < W.length; i += 2) { const dx = W[i] - S.x, dz = W[i + 1] - S.z; PR.push([dx * cs - dz * sn, dx * sn + dz * cs]); }
+    let pc = [0, 0]; for (const q of PR) { pc[0] += q[0] / PR.length; pc[1] += q[1] / PR.length; }
+    const pgy = gh(pc[0], pc[1]) - 0.3;
+    K.at(0, 0, 0, 0);
+    K.loft(brick, PR, [[pgy, 1, 1], [pgy + 0.62, 1, 1]], { cell: [0.6, 0.6] });
+    K.loft(brick, PR.map((q) => [pc[0] + (q[0] - pc[0]) * 0.985, pc[1] + (q[1] - pc[1]) * 0.985]), [[pgy + 0.62, 1, 1], [pgy + 0.68, 1, 1]], { cell: [0.6, 0.6] });
+    const sh = new T.Shape(PR.map((q) => new T.Vector2(q[0], -q[1])));
+    K.add(c.stdMat(0.62, 0.55, 0.45, { roughness: 0.9 }, [0.1, 0.08, 0.06]), new T.ShapeGeometry(sh).rotateX(-Math.PI / 2), 0, pgy + 0.6, 0);
+    // 城基上的文物陳列館與瞭望塔
+    const ty = pgy + 0.68;
+    house(8.5, ty, 0.45, 1.6, 1.4, 0.4);
+    // 瞭望塔：方形三層，頂上紅色圓頂與白色欄杆
+    const tx = 9.55, tz = -0.75;
+    K.box(wall, 0.62, 1.4, 0.62, tx, 0.7 + ty, tz);
+    K.box(wall, 0.7, 0.06, 0.7, tx, 1.4 + ty, tz);
+    K.cyl(wall, 0.26, 0.28, 0.24, 12, tx, 1.55 + ty, tz);
+    K.lathe(roofM, [[0.32, 0], [0.3, 0.1], [0.22, 0.2], [0.1, 0.26], [0.01, 0.27]], 16, tx, 1.67 + ty, tz);
+    K.cyl(wall, 0.008, 0.012, 0.25, 6, tx, 2.0 + ty, tz);
+    for (let i = 0; i < 12; i++) { const a = i / 12 * Math.PI * 2; K.box(wall, 0.025, 0.08, 0.025, tx + Math.cos(a) * 0.32, 1.47 + ty, tz + Math.sin(a) * 0.32); }
+    for (const y of [0.3, 0.75, 1.15]) for (const [ax, az] of [[0, 1], [1, 0], [0, -1], [-1, 0]]) K.box(win, ax ? 0.03 : 0.12, 0.2, az ? 0.03 : 0.12, tx + ax * 0.31, y + ty, tz + az * 0.31);
+    // 荷蘭時代的城牆殘跡（西南方），被老榕樹的氣根包住
+    K.at(-0.47, gh(-0.47, -9.06), -9.06, -0.4);
+    K.box(brick, 3.4, 0.65, 0.35, 0, 0.32, 0, { cell: [0.6, 0.6] });
+    for (let i = 0; i < 5; i++) K.box(brick, 0.3, 0.2, 0.4, L(-1.5, 1.5, i / 4), 0.72, 0, { cell: [0.6, 0.6] });
+    K.cyl(bark, 0.12, 0.2, 0.9, 8, 0.6, 0.45, 0.25);
+    for (let i = 0; i < 6; i++) K.cyl(bark, 0.02, 0.03, 0.7, 5, 0.6 + Math.cos(i) * 0.35, 0.35, 0.25 + Math.sin(i) * 0.25, { rz: Math.cos(i) * 0.3 });
+    K.add(leaf, new T.IcosahedronGeometry(0.8, 1).scale(1.2, 0.65, 1), 0.6, 1.25, 0.25);
+    K.done();
+  };
+
+  // 世界座標的外框 → 模型座標（以 S.x/S.z 為原點、轉 S.angle）
+  const toLocalPts = (S, W) => { const cs = Math.cos(S.angle), sn = Math.sin(S.angle), P = []; for (let i = 0; i < W.length; i += 2) { const dx = W[i] - S.x, dz = W[i + 1] - S.z; P.push([dx * cs - dz * sn, dx * sn + dz * cs]); } return P; };
+  const capShape = (P) => new T.ShapeGeometry(new T.Shape(P.map((q) => new T.Vector2(q[0], -q[1])))).rotateX(-Math.PI / 2);
+
+  // ---------------------------------------------------------------- 國立臺灣文學館（舊臺南州廳）
+  // 1916 年的巴洛克式官廳：L 形的兩翼，米白牆面與白色飾帶，灰藍色的馬薩式屋頂；轉角是主入口，上面頂著一座圓頂。
+  SITES.push({ region: 'south', key: 'tnlit', name: '國立臺灣文學館', x: -3031.4, z: -1014.45, angle: 0, hu: 3.8, hv: 4.4, skip: [[-3031.86, -1012.88]] });
+  LM.tnlit = (c, S) => {
+    const K = Kit(c);
+    const W = [-3031.9, -1012.9, -3032.1, -1010.6, -3028.5, -1010.2, -3028.4, -1011.6, -3028.2, -1011.5, -3028.1, -1012.8, -3028.4, -1012.8, -3028.1, -1015.7, -3027.8, -1015.9, -3027.9, -1016.2, -3028.2, -1016.4, -3028.5, -1016.2, -3029.2, -1016.8, -3028.9, -1017.1, -3029.4, -1017.7, -3029.7, -1017.4, -3030.7, -1018.3, -3030.9, -1018.6, -3031.2, -1018.7, -3031.5, -1018.5, -3031.6, -1018.2, -3034.8, -1017.3, -3034.9, -1016.6, -3034.9, -1016.3, -3034.9, -1016, -3035, -1014.5, -3033.8, -1014, -3033.7, -1014.1, -3033.1, -1013.9, -3032.9, -1013.5, -3032.3, -1013.1];
+    const P = toLocalPts(S, W);
+    const gw = winTex('s_lit', { nx: 8, ny: 2, frame: '#f1e8d6', glass: ['#4a5a62', '#55666e', '#3f4f58'], gx: 0.6, gy: 0.4, lit: 0.6, litCols: ['#ffe9b8'], seed: 16, bandEvery: 1, band: '#ffffff' });
+    const wall = c.stdMat(1, 0.97, 0.9, { roughness: 0.7, map: gw.map, emissiveMap: gw.emis }, LIT);
+    const trim = c.stdMat(0.98, 0.97, 0.94, { roughness: 0.6 }, [0.45, 0.43, 0.38]);
+    const slate = c.stdMat(0.36, 0.4, 0.45, { roughness: 0.55 }, [0.07, 0.08, 0.09]);
+    const H = 1.25;
+    K.loft(wall, P, [[-0.2, 1, 1], [H, 1, 1]], { cell: [3.4, H + 0.2] });
+    K.loft(trim, P, [[H, 1, 1], [H + 0.1, 1.015, 1.015]]);
+    // 馬薩式屋頂：沿外框往內收一圈，最上面是平頂
+    let cx = 0, cz = 0; for (const q of P) { cx += q[0] / P.length; cz += q[1] / P.length; }
+    const inset = (k) => P.map((q) => [cx + (q[0] - cx) * k, cz + (q[1] - cz) * k]);
+    K.loft(slate, P, [[H + 0.1, 0.995, 0.995], [H + 0.42, 0.95, 0.95]], { x: cx * 0.05, z: cz * 0.05 });
+    K.add(slate, capShape(inset(0.95)), 0, H + 0.42, 0);
+    // 轉角入口：斜向東南，門廊、山牆，上面一座八角形鼓座與圓頂
+    const ex = -3029.95 - S.x, ez = -1017.75 - S.z, ry = Math.atan2(1, 1) * 1;
+    K.at(ex, 0, ez, Math.PI / 4);
+    K.box(wall, 1.9, H + 0.3, 1.3, 0, (H + 0.3) / 2 - 0.2, -0.2, { cell: [1.7, H + 0.3] });
+    for (let i = 0; i < 4; i++) K.cyl(trim, 0.07, 0.08, H * 0.95, 10, L(-0.7, 0.7, i / 3), H * 0.47, 0.6);
+    K.box(trim, 1.8, 0.14, 0.35, 0, H, 0.55);
+    K.tris(trim, [-0.9, H + 0.07, 0.72, 0.9, H + 0.07, 0.72, 0, H + 0.5, 0.72, -0.9, H + 0.07, 0.72, 0, H + 0.5, 0.72, 0.9, H + 0.07, 0.72]);
+    K.cyl(trim, 0.62, 0.66, 0.5, 8, 0, H + 0.35, -0.2);
+    K.lathe(slate, [[0.66, 0], [0.64, 0.3], [0.5, 0.6], [0.28, 0.78], [0.12, 0.84], [0.01, 0.85]], 8, 0, H + 0.6, -0.2);
+    K.cyl(trim, 0.08, 0.1, 0.3, 8, 0, H + 1.55, -0.2);
+    K.cyl(slate, 0.005, 0.02, 0.35, 6, 0, H + 1.85, -0.2);
+    // 兩翼末端的小圓頂
+    for (const [wx, wz] of [[-3030.2, -1010.5], [-3034.85, -1015.3]]) { K.at(wx - S.x, 0, wz - S.z, 0); K.cyl(trim, 0.42, 0.42, 0.3, 8, 0, H + 0.25, 0); K.lathe(slate, [[0.44, 0], [0.4, 0.25], [0.25, 0.45], [0.01, 0.52]], 8, 0, H + 0.4, 0); }
+    K.done();
+  };
+
+  // ---------------------------------------------------------------- 鵝鑾鼻燈塔
+  // 臺灣最南端的白色燈塔（21.4 公尺），塔頂是黑色的燈籠與圓頂，晚上會亮。
+  SITES.push({ region: 'south', key: 'eluanbi', name: '鵝鑾鼻燈塔', x: 3616.4, z: 11032.67, angle: 0, hu: 0.6, hv: 0.6, skip: [], pad: 1.6 });
+  LM.eluanbi = (c, S) => {
+    const K = Kit(c);
+    const white = c.stdMat(0.97, 0.97, 0.96, { roughness: 0.5 }, [0.3, 0.3, 0.3]);
+    const black = c.stdMat(0.12, 0.13, 0.14, { roughness: 0.4, metalness: 0.4 }, [0.03, 0.03, 0.03]);
+    const lamp = c.stdMat(0.95, 0.92, 0.75, { roughness: 0.1 }, [3.5, 3.2, 2.2]);
+    K.cyl(white, 0.7, 0.72, 0.12, 24, 0, -0.04, 0);
+    K.lathe(white, [[0.36, 0], [0.34, 0.6], [0.3, 1.3], [0.27, 1.8], [0.27, 1.86]], 24, 0, 0.02, 0);
+    for (const y of [0.45, 0.95, 1.45]) K.box(black, 0.08, 0.14, 0.02, 0, y, 0.33 - y * 0.035);
+    K.cyl(white, 0.38, 0.38, 0.06, 24, 0, 1.9, 0);
+    for (let i = 0; i < 16; i++) { const a = i / 16 * Math.PI * 2; K.cyl(black, 0.008, 0.008, 0.12, 4, Math.cos(a) * 0.36, 1.99, Math.sin(a) * 0.36); }
+    K.add(black, new T.TorusGeometry(0.36, 0.008, 4, 32).rotateX(Math.PI / 2), 0, 2.05, 0);
+    K.cyl(black, 0.21, 0.21, 0.06, 16, 0, 1.96, 0);
+    K.cyl(lamp, 0.19, 0.19, 0.26, 16, 0, 2.12, 0);
+    for (let i = 0; i < 8; i++) { const a = i / 8 * Math.PI * 2; K.cyl(black, 0.006, 0.006, 0.26, 4, Math.cos(a) * 0.195, 2.12, Math.sin(a) * 0.195); }
+    K.lathe(black, [[0.23, 0], [0.2, 0.08], [0.12, 0.16], [0.02, 0.2]], 16, 0, 2.25, 0);
+    K.cyl(black, 0.004, 0.01, 0.18, 4, 0, 2.53, 0);
+    K.done();
+  };
+
+  // ---------------------------------------------------------------- 夢時代「高雄之眼」摩天輪
+  // 蓋在夢時代購物中心頂樓、離地約 100 公尺的摩天輪，造型沿用美麗華那座（北區），底座放在商場屋頂上。
+  SITES.push({ region: 'south', key: 'dmwheel', name: '高雄之眼摩天輪', x: -1979.43, z: 3373.07, angle: 0.35, hu: 2, hv: 2, skip: [] });
+  LM.dmwheel = (c, S) => LM.wheel(Object.assign({}, c, { h: 2.88 }), S);
+
+})();

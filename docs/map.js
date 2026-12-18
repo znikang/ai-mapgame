@@ -495,6 +495,18 @@ const isBridgeTower = (x, z) => {
 // 地標佔的範圍（斜的長方形）：裡面不種樹，免得樹從屋頂穿出來
 const LM_ZONES = [];
 function lmZone(x, z, angle, hu, hv) { LM_ZONES.push({ x, z, cs: Math.cos(angle), sn: Math.sin(angle), hu, hv, r: Math.hypot(hu, hv) }); }
+// 森林界線：臺灣高山大約 3,500 公尺以上就只剩箭竹草坡和裸岩，樹越往上越稀，3,650 公尺以上不長樹
+function treeLine(TL, hf) {
+  let top = false;
+  for (let i = 0; i < TL.length; i += 3) if (hf(TL[i] * 0.01, TL[i + 1] * 0.01) > 345) { top = true; break; }
+  if (!top) return TL;
+  const out = [];
+  for (let i = 0; i < TL.length; i += 3) {
+    const h = hf(TL[i] * 0.01, TL[i + 1] * 0.01), r = Math.abs(Math.sin(TL[i] * 12.9898 + TL[i + 1] * 78.233) * 43758.5453) % 1;
+    if (h < 345 || r > (h - 345) / 20) out.push(TL[i], TL[i + 1], TL[i + 2]);
+  }
+  return out;
+}
 function lmClearTrees(TL, ox, oz) {
   const near = LM_ZONES.filter((q) => q.x + q.r > ox && q.x - q.r < ox + TS && q.z + q.r > oz && q.z - q.r < oz + TS);
   if (!near.length) return TL;
@@ -560,13 +572,24 @@ function windStep(dt) {
 }
 const LM_TRACK = [];
 function lmTrack(g, r) { LM_TRACK.push([g, r * 130]); }
+// 地標一開始用粗網格的高度擺；所在區塊的細地形載入後再貼一次地面（山坡、岬角上的地標才不會埋進地裡或浮在空中）
+const SITE_GROUPS = [];
+function siteSettle() {
+  for (const q of SITE_GROUPS) {
+    const has = tileH.has(q.k);
+    if (has === !!q.fine) continue;
+    q.fine = has;
+    q.g.position.y = has ? heightAt(q.S.x, q.S.z) - 0.02 : q.y0;
+  }
+}
 function lmCull() {
+  siteSettle();
   for (const [g, lim] of LM_TRACK) g.visible = Math.hypot(camera.position.x - g.position.x, camera.position.y - g.position.y, camera.position.z - g.position.z) < lim;
 }
 function lmDetail(key, g, arg) {
   const f = window.TT_LM && window.TT_LM[key];
   if (!f) return false;
-  try { f({ T, g, stdMat, rods }, arg); lmTrack(g, arg && arg.far ? 1e6 : arg && arg.hu ? Math.max(arg.hu, arg.hv) * (g.scale.x || 1) + 1 : 5); return true; } catch (e) { console.warn('[MAP] landmark ' + key + ' detail failed: ' + e.message); g.clear(); return false; }
+  try { f({ T, g, stdMat, rods, heightAt }, arg); lmTrack(g, arg && arg.far ? 1e6 : arg && arg.hu ? Math.max(arg.hu, arg.hv) * (g.scale.x || 1) + 1 : 5); return true; } catch (e) { console.warn('[MAP] landmark ' + key + ' detail failed: ' + e.message); g.clear(); return false; }
 }
 function addGate() {
   if (!tileSet.has(Math.floor(GATE.x / TS) + '_' + Math.floor(GATE.z / TS))) return;
@@ -653,7 +676,7 @@ function addSites() {
     g.rotation.y = S.angle;
     if (S.sc) g.scale.setScalar(S.sc);
     { const cs = Math.cos(S.angle), sn = Math.sin(S.angle), y0 = g.position.y; S.gh = (lx, lz) => coarseH(S.x + lx * cs + lz * sn, S.z - lx * sn + lz * cs) - 0.02 - y0; }   // 斜坡上的園區用：模型座標 → 相對地面高
-    if (lmDetail(S.key, g, S)) { scene.add(g); addSprite(S.name, S.x, S.z, 'place', 2); if (S.zone) lmZone(S.zone[0], S.zone[1], 0, S.zone[2], S.zone[3]); else lmZone(S.x, S.z, S.angle, S.hu + (S.pad || 0.3), S.hv + (S.pad || 0.3)); }
+    if (lmDetail(S.key, g, S)) { scene.add(g); SITE_GROUPS.push({ g, S, k: Math.floor(S.x / TS) + '_' + Math.floor(S.z / TS), y0: g.position.y }); addSprite(S.name, S.x, S.z, 'place', 2); if (S.zone) lmZone(S.zone[0], S.zone[1], 0, S.zone[2], S.zone[3]); else lmZone(S.x, S.z, S.angle, S.hu + (S.pad || 0.3), S.hv + (S.pad || 0.3)); }
   }
 }
 function addPalaces() {
@@ -3301,7 +3324,7 @@ function buildTile(key, d) {
   }
 
   // 山林：大片的森林範圍只存在遠景資料裡，這裡在區塊內照固定的格點撒樹（位置由座標決定，每次載入都一樣）
-  const TL = lmClearTrees(FOREST.length ? d.t.concat(forestTrees(ox, oz, entry.blk)) : d.t, ox, oz);
+  const TL = treeLine(lmClearTrees(FOREST.length ? d.t.concat(forestTrees(ox, oz, entry.blk)) : d.t, ox, oz), hf);
   // 5. 樹：依距離分三級（見 setTreeLod）
   entry.hf2 = hf;
   if (TL.length) { entry.TL = TL; entry.tk = [tx, tz]; setTreeLod(entry, wantTreeLod(entry, 0)); }
@@ -3760,7 +3783,7 @@ function start() {
     // 自動測試：不啟動繪圖迴圈，由外部控制
     window.__map = {
       view, tiles, labels, sprites, INDEX, OV, failed, WALKER, walkerStep, ARMY, OWN, armyDrop, armyStep, setNight, setTime, setWeather, ENV, heightAt, TREES,
-      render: () => frame(0), LM_TRACK, info: () => { renderer.info.autoReset = false; renderer.info.reset(); frame(0); return { calls: renderer.info.render.calls, tris: renderer.info.render.triangles }; },
+      render: () => frame(0), LM_TRACK, SITE_GROUPS, info: () => { renderer.info.autoReset = false; renderer.info.reset(); frame(0); return { calls: renderer.info.render.calls, tris: renderer.info.render.triangles }; },
       work: () => { updateCamera(0); updateTiles(); const t0 = performance.now(); work(); return performance.now() - t0; },
       // 反覆推進直到該載入的區塊都載入並建立完成
       settle: async () => {

@@ -321,8 +321,10 @@ for kind, geo, t in els:
             if ty == -2: continue
         big = span(pts) > BIG
         if not big and not inside(c): continue
-        if big:
-            sp = simplify(pts + [pts[0]], 0.8)[:-1]
+        # 跨區塊的水面（湖、埤塘）也放總覽層：區塊只畫自己範圍內的部分，放在中心所在的區塊會被切掉一大塊（例如高雄蓮池潭）
+        cross = ty == -1 and not big and len({tile_of(*p) for p in pts}) > 1
+        if big or cross:
+            sp = simplify(pts + [pts[0]], 0.8 if big else 0.15)[:-1]
             if len(sp) >= 3: (ov['w'] if ty == -1 else ov['g']).append(r1(sp) if ty == -1 else [ty, r1(sp)])
         else:
             tk = tile_of(*c); ox, oz = tk[0] * TS, tk[1] * TS

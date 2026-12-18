@@ -831,6 +831,8 @@ const SITES = [
   { region: 'south', key: 'tuntex', far: true, name: '高雄 85 大樓', x: -2049.3, z: 3188.75, angle: -1.242, hu: 7.15, hv: 3.4, skip: [[-2050.19, 3196.61]] },
   { region: 'south', key: 'chihkan', name: '赤崁樓', x: -3049.6, z: -1078.7, angle: -0.208, hu: 1.4, hv: 2.1, skip: [[-3048.04, -1080.29], [-3048.99, -1078.51]] },
   { region: 'south', key: 'foguang', name: '佛光山佛陀紀念館', x: -598.65, z: 1581.88, angle: 1.205, hu: 7, hv: 33, skip: [[-613.6, 1570.71], [-616.99, 1574.85], [-619.21, 1571.05], [-598.14, 1585.51], [-594.89, 1578.14], [-587.81, 1580.01], [-581.92, 1582.42], [-575.78, 1584.64], [-569.79, 1586.9], [-590.85, 1588.62], [-584.73, 1590.9], [-578.7, 1593.12], [-572.79, 1595.37], [-599.38, 1587.66], [-605.03, 1574.16], [-624.2, 1570.61], [-595.97, 1589.07], [-591.51, 1577.19], [-618, 1578.82], [-609.95, 1581.93], [-614.25, 1570.95], [-606.23, 1573.52], [-619.33, 1575.88], [-618.42, 1571.57]] },
+  { region: 'central', key: 'yushan', far: true, name: '玉山主峰', x: 1596.92, z: 8072.04, angle: 0.6, hu: 1, hv: 1, skip: [], zone: [0, 0, 0, 0] },
+  { region: 'south', key: 'yushan', far: true, name: '玉山主峰', x: 4688.62, z: -6302.39, angle: 0.6, hu: 1, hv: 1, skip: [], zone: [0, 0, 0, 0] },
   { region: 'east', key: 'hualien', name: '花蓮車站', x: 2047.4, z: -3244.5, angle: -0.422, hu: 7.6, hv: 2.2, skip: [[2041.1, -3247.71]] },
   { key: 'xingtian', name: '行天宮', x: -666.83, z: -697.5, angle: -0.04, hu: 2.5, hv: 2.9, skip: [[-669.52, -694.71]] },
 ];
@@ -2019,6 +2021,62 @@ LM.foguang = (c, S) => {
   K.done();
 };
 
+// ---------------------------------------------------------------- 玉山主峰（中區、南區都看得到）
+// 山頂的石碑、石堆和一面會飄的中華民國國旗。為了遠一點也看得到，旗桿和旗子比實物放大了幾倍。
+// 地形網格在相機靠近時才換成細的高度，所以每秒找一次附近最高點，把整組搬過去貼著山頂。
+function rocFlagTex() {
+  const cv = document.createElement('canvas'); cv.width = 384; cv.height = 256;
+  const x = cv.getContext('2d');
+  x.fillStyle = '#e8001c'; x.fillRect(0, 0, 384, 256);
+  x.fillStyle = '#000095'; x.fillRect(0, 0, 192, 128);
+  const cx = 96, cy = 64, R = 48, r = R * 0.53;
+  x.fillStyle = '#ffffff'; x.beginPath();
+  for (let i = 0; i < 24; i++) { const a = -Math.PI / 2 + i * Math.PI / 12, rr = i % 2 ? r : R; x.lineTo(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr); }
+  x.closePath(); x.fill();
+  x.fillStyle = '#000095'; x.beginPath(); x.arc(cx, cy, R * 0.5, 0, Math.PI * 2); x.fill();
+  x.fillStyle = '#ffffff'; x.beginPath(); x.arc(cx, cy, R * 0.44, 0, Math.PI * 2); x.fill();
+  const t = new T.CanvasTexture(cv); t.colorSpace = T.SRGBColorSpace; t.anisotropy = 4;
+  return t;
+}
+LM.yushan = (c, S) => {
+  const K = Kit(c), g = c.g;
+  const rock = c.stdMat(0.62, 0.6, 0.56, { roughness: 0.95, flatShading: true }, [0.12, 0.12, 0.11]);
+  const stele = c.stdMat(0.78, 0.76, 0.7, { roughness: 0.8 }, [0.25, 0.24, 0.2]);
+  const metal = c.stdMat(0.85, 0.85, 0.86, { roughness: 0.3, metalness: 0.7 }, [0.3, 0.3, 0.3]);
+  const R = rng(3952);
+  for (let i = 0; i < 9; i++) { const a = R() * 6.28, d = R() * 0.32, s = 0.12 + R() * 0.16; K.add(rock, new T.DodecahedronGeometry(s, 0), Math.cos(a) * d, -0.05 + s * 0.3, Math.sin(a) * d, { ry: R() * 3 }); }
+  K.box(stele, 0.12, 0.42, 0.06, 0.2, 0.2, 0.12);                                                     // 玉山主峰碑（放大）
+  K.box(stele, 0.18, 0.06, 0.1, 0.2, 0.0, 0.12);
+  const PH = 1.6;
+  K.cyl(metal, 0.016, 0.022, PH + 0.3, 8, -0.15, PH / 2 - 0.15, -0.05);
+  K.add(metal, new T.SphereGeometry(0.035, 10, 8), -0.15, PH + 0.03, -0.05);
+  K.done();
+  // 旗子：細分的平面，每一幀依時間讓它像波浪一樣飄
+  const FW = 1.05, FH = 0.7, NX = 16, NY = 6, geo = new T.PlaneGeometry(FW, FH, NX, NY);
+  geo.translate(FW / 2, 0, 0);
+  const base = Float32Array.from(geo.attributes.position.array);
+  const fmat = new T.MeshStandardMaterial({ map: rocFlagTex(), side: T.DoubleSide, roughness: 0.75 });
+  const flag = new T.Mesh(geo, fmat);
+  flag.position.set(-0.13, PH - FH / 2 - 0.02, -0.05); flag.castShadow = true;
+  g.add(flag);
+  const tx = S.x, tz = S.z;
+  let last = -1e9, yaw = 0;
+  flag.onBeforeRender = () => {
+    const now = performance.now() / 1000, P = geo.attributes.position.array;
+    for (let i = 0; i < P.length; i += 3) { const u = base[i] / FW; P[i + 2] = Math.sin(base[i] * 6.5 - now * 4.2 + base[i + 1] * 1.5) * 0.08 * u; P[i] = base[i] * (1 - 0.04 * u * u); }
+    geo.attributes.position.needsUpdate = true; geo.computeVertexNormals();
+    flag.rotation.y = yaw + Math.sin(now * 0.37) * 0.12;
+    if (now - last > 1 && c.heightAt) {
+      last = now;
+      let bx = tx, bz = tz, by = -1e9;
+      for (let i = -10; i <= 10; i++) for (let j = -10; j <= 10; j++) { const x = tx + i * 0.12, z = tz + j * 0.12, h = c.heightAt(x, z); if (h > by) { by = h; bx = x; bz = z; } }
+      g.position.set(bx, by - 0.04, bz);
+    }
+  };
+  // 風從東北吹來，旗子往西南飄（旗子的 +x 是飄出去的方向）
+  yaw = Math.atan2(1, -1) - S.angle;
+};
+
 // ---------------------------------------------------------------- 花蓮車站（東區）
 // 2018 年啟用的新站：跨在鐵軌上方的長條站體，上面一整片像波浪（也像中央山脈稜線）起伏的白色大屋頂，兩端是前、後站的入口大廳。
 LM.hualien = (c, S) => {
@@ -2040,5 +2098,5 @@ LM.hualien = (c, S) => {
 
 window.TT_LM = LM;
 window.TT_LM_SITES = SITES;
-window.TT_LMKIT = { Kit, winTex, tileTex, lineTex, chamfer, notch, SQ, face, bbox, LIT, L, V3 };
+window.TT_LMKIT = { Kit, winTex, tileTex, lineTex, mkTex, rng, chamfer, notch, SQ, face, bbox, LIT, L, V3, hall, temple, brickMats, cupola, block };
 })();
