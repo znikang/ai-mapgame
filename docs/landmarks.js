@@ -621,6 +621,154 @@ LM.wheel = (c) => {
   K.done();
 };
 
+// ---------------------------------------------------------------- 兩廳院（國家戲劇院、國家音樂廳）
+// 兩層白色台基與欄杆、一圈紅柱、青綠彩繪的額枋、兩層橘黃琉璃瓦屋頂。戲劇院是廡殿頂，音樂廳是歇山頂。
+LM.palace = (c, P) => {
+  const K = Kit(c), tt = tileTex(), hu = P.hu * 0.86, hv = P.hv * 0.64;
+  const ww = winTex('palace', { nx: 8, ny: 2, frame: '#7a1410', glass: ['#2b1512', '#351a15', '#40201a'], gx: 0.24, gy: 0.16, lit: 0.7, litCols: ['#ffcf7a', '#ffe2a0', '#ffb95a'], seed: 13 });
+  const st = lineTex('stone', 8, 8, '#ffffff', '#d9d6cf', 2);
+  const stone = c.stdMat(0.93, 0.92, 0.88, { roughness: 0.8, map: st }, [0.3, 0.27, 0.2]);
+  const plain = c.stdMat(0.92, 0.91, 0.87, { roughness: 0.75 }, [0.3, 0.27, 0.2]);
+  const red = c.stdMat(0.64, 0.1, 0.07, { roughness: 0.6 }, [0.5, 0.14, 0.05]);
+  const wall = c.stdMat(1, 0.95, 0.92, { roughness: 0.65, map: ww.map, emissiveMap: ww.emis }, LIT);
+  const tile = c.stdMat(0.98, 0.6, 0.12, { roughness: 0.42, map: tt }, [0.42, 0.25, 0.03]);
+  const tileD = c.stdMat(0.82, 0.46, 0.08, { side: T.DoubleSide, roughness: 0.5 }, [0.4, 0.22, 0.03]);
+  const trim = c.stdMat(0.14, 0.4, 0.36, { roughness: 0.6 }, [0.06, 0.16, 0.14]);
+  const gold = c.stdMat(0.9, 0.7, 0.22, { roughness: 0.4, metalness: 0.3 }, [0.6, 0.42, 0.1]);
+  // 兩層台基、欄杆與前後的大階梯
+  K.box(stone, P.hu * 2, 0.34, P.hv * 2, 0, 0.17, 0, { cell: [1.2, 1.2] });
+  K.ring(plain, P.hu - 0.05, P.hv - 0.05, 0.34, 0.1, 0.04);
+  K.colonnade(plain, P.hu - 0.05, P.hv - 0.05, 0.34, 0.47, 18, 18, 0.025, true);
+  K.box(stone, hu * 2.16, 0.3, hv * 2.3, 0, 0.49, 0, { cell: [1.2, 1.2] });
+  K.ring(plain, hu * 1.08 - 0.04, hv * 1.15 - 0.04, 0.64, 0.09, 0.035);
+  for (const ry of [0, Math.PI]) { K.at(0, 0, 0, ry); K.stairs(plain, hu * 1.0, 0.34, 4, 0.14, 0, 0, P.hv); K.stairs(plain, hu * 0.8, 0.3, 4, 0.12, 0, 0.34, hv * 1.15); }
+  K.at(0, 0, 0, 0);
+  // 殿身：內牆（格扇門窗）、外面一圈紅柱
+  const y0 = 0.64, colH = 1.45;
+  K.box(wall, hu * 1.74, colH, hv * 1.62, 0, y0 + colH / 2, 0, { cell: [1.7, colH / 2] });
+  K.colonnade(red, hu * 0.96, hv * 0.94, y0, y0 + colH, 13, 7, 0.07);
+  K.colonnade(plain, hu * 0.96, hv * 0.94, y0, y0 + 0.07, 13, 7, 0.1);                 // 柱礎
+  // 額枋、斗栱帶與下簷
+  const yb = y0 + colH;
+  K.box(trim, hu * 2.0, 0.13, hv * 1.98, 0, yb + 0.065, 0);
+  K.box(gold, hu * 2.02, 0.025, hv * 2.0, 0, yb + 0.0, 0);
+  K.box(red, hu * 2.06, 0.07, hv * 2.04, 0, yb + 0.165, 0);
+  K.skirt(tile, { hu: hu * 1.0 + 0.62, hv: hv * 1.0 + 0.62, iu: hu * 0.82, iv: hv * 0.8, h: 0.44, y: yb + 0.2, lift: 0.22, fascia: tileD, ridge: tileD, soffit: 0.84 });
+  // 上層矮牆與大屋頂
+  const y1 = yb + 0.62, uu = hu * 0.8, uv = hv * 0.78;
+  K.box(red, uu * 2, 0.34, uv * 2, 0, y1 + 0.17, 0);
+  K.colonnade(red, uu + 0.04, uv + 0.04, y1, y1 + 0.34, 13, 7, 0.045);
+  K.box(trim, uu * 2 + 0.12, 0.1, uv * 2 + 0.12, 0, y1 + 0.39, 0);
+  K.box(red, uu * 2 + 0.2, 0.05, uv * 2 + 0.2, 0, y1 + 0.46, 0);
+  const y2 = y1 + 0.48;
+  if (!P.gable) {
+    // 廡殿頂：四面坡一路收到正脊
+    const r = uu * 0.5;
+    K.skirt(tile, { hu: uu + 0.6, hv: uv + 0.6, iu: r, iv: 0.04, h: 1.3, y: y2, lift: 0.3, p: 1.55, fascia: tileD, ridge: tileD, ridgeR: 0.05, ns: 8, soffit: 0.84 });
+    K.box(tileD, r * 2 + 0.2, 0.12, 0.14, 0, y2 + 1.33, 0);
+    for (const sx of [-1, 1]) { K.box(gold, 0.12, 0.3, 0.16, sx * (r + 0.1), y2 + 1.4, 0); K.box(gold, 0.2, 0.1, 0.12, sx * (r + 0.02), y2 + 1.5, 0); }
+  } else {
+    // 歇山頂：下半四面坡，上半是兩端有山牆的人字頂
+    const a = uu * 0.72, bv = uv * 0.5;
+    K.skirt(tile, { hu: uu + 0.6, hv: uv + 0.6, iu: a, iv: bv, h: 0.56, y: y2, lift: 0.3, fascia: tileD, ridge: tileD, ridgeR: 0.05, soffit: 0.84 });
+    K.gable(tile, red, { hu: a, hv: bv, h: 0.86, y: y2 + 0.56, ridge: tileD, over: 0.16, ridgeH: 0.12, ridgeW: 0.14 });
+    for (const sx of [-1, 1]) K.box(gold, 0.2, 0.1, 0.12, sx * (a + 0.06), y2 + 1.42 + 0.26, 0);
+  }
+  K.done();
+};
+
+// ---------------------------------------------------------------- 自由廣場牌樓
+// 五間六柱十一樓：六根白柱、五個門洞各一座藍瓦屋頂、柱頂之間再夾六座小屋頂；中間最高，往兩邊遞減。
+LM.pailou = (c) => {
+  const K = Kit(c), tt = tileTex();
+  const white = c.stdMat(0.94, 0.94, 0.91, { roughness: 0.7 }, [0.55, 0.55, 0.5]);
+  const blue = c.stdMat(0.12, 0.24, 0.66, { roughness: 0.4, map: tt }, [0.06, 0.12, 0.3]);
+  const blueD = c.stdMat(0.07, 0.14, 0.44, { side: T.DoubleSide, roughness: 0.45 }, [0.05, 0.1, 0.28]);
+  const plaque = c.stdMat(0.08, 0.14, 0.42, { roughness: 0.5 }, [0.1, 0.16, 0.4]);
+  const gold = c.stdMat(0.92, 0.74, 0.25, { roughness: 0.4, metalness: 0.3 }, [0.8, 0.6, 0.15]);
+  const px = [0.95, 2.4, 3.75], ph = [2.3, 1.85, 1.5];
+  // 一座小屋頂：下面兩層斗栱，上面是四角起翹的廡殿頂
+  const roof = (x, y, hw, d) => {
+    K.box(white, hw * 1.25, 0.07, d * 0.9, x, y - 0.1, 0);
+    K.box(white, hw * 1.55, 0.07, d * 1.3, x, y - 0.03, 0);
+    K.at(x, 0, 0, 0);
+    K.skirt(blue, { hu: hw, hv: d, iu: hw * 0.5, iv: 0.02, h: 0.3, y, lift: 0.1, p: 1.4, fascia: blueD, fasciaH: 0.03, ridge: blueD, ridgeR: 0.02, ns: 4, nt: 6, cell: 0.16, soffit: 0.7 });
+    K.at(0, 0, 0, 0);
+    K.box(blueD, hw * 1.0 + 0.08, 0.05, 0.06, x, y + 0.32, 0);
+    for (const sx of [-1, 1]) K.box(blueD, 0.05, 0.1, 0.07, x + sx * (hw * 0.5 + 0.04), y + 0.36, 0);
+  };
+  for (let i = 0; i < 3; i++) for (const sd of [-1, 1]) {
+    K.box(white, 0.34, ph[i], 0.34, sd * px[i], ph[i] / 2, 0);
+    K.box(white, 0.52, 0.22, 0.52, sd * px[i], 0.11, 0);                        // 柱礎
+    for (const sz of [-1, 1]) K.box(white, 0.2, 0.5, 0.36, sd * px[i], 0.36, sz * 0.32, { rx: sz * 0.5 });   // 前後的抱鼓石
+    roof(sd * px[i], ph[i] + 0.14, 0.42, 0.42);                                // 柱頂的小屋頂
+  }
+  // 門洞上方：兩道橫樑夾一塊匾額，再蓋上屋頂
+  const bays = [[0, 1.9, 2.15], [1.675, 1.45, 1.72], [-1.675, 1.45, 1.72], [3.075, 1.35, 1.38], [-3.075, 1.35, 1.38]];
+  for (const [x, w, y] of bays) {
+    K.box(white, w, 0.16, 0.26, x, y - 0.5, 0);
+    K.box(white, w, 0.2, 0.26, x, y - 0.1, 0);
+    K.box(plaque, w * 0.45, 0.24, 0.2, x, y - 0.31, 0);
+    if (!x) K.box(gold, w * 0.36, 0.1, 0.22, x, y - 0.31, 0);                   // 「自由廣場」四個金字
+    for (const sx of [-1, 1]) K.box(white, 0.06, 0.24, 0.22, x + sx * w * 0.36, y - 0.31, 0);
+    K.box(white, w * 0.9, 0.2, 0.3, x, y + 0.1, 0);
+    roof(x, y + 0.36, w * 0.62, 0.55);
+  }
+  K.done();
+};
+
+// ---------------------------------------------------------------- 台北府城的城門
+// 北門保留清代原貌：石砌城台、紅磚封閉的城樓、紅瓦歇山頂。東門、南門、小南門是 1966 年改建的北方宮殿式：城台上一圈紅柱、重簷綠瓦。
+LM.citygate = (c, G) => {
+  const K = Kit(c), tt = tileTex(), hu = G.hu, hv = G.hv;
+  const dark = c.stdMat(0.05, 0.04, 0.04, { roughness: 0.9 });
+  const st = lineTex('block', 8, 8, '#ffffff', '#bdb7ab', 3);
+  const stone = c.stdMat(0.66, 0.63, 0.57, { roughness: 0.9, map: st }, [0.28, 0.25, 0.2]);
+  // 拱形門洞：前後貫通
+  const arch = (w, h, y, d) => { K.box(dark, w, h, d, 0, y + h / 2, 0); K.cyl(dark, w / 2, w / 2, d, 16, 0, y + h, 0, { rx: Math.PI / 2 }); };
+  if (!G.palace) {
+    const brick = c.stdMat(0.6, 0.22, 0.15, { roughness: 0.85, map: lineTex('brick', 4, 12, '#ffffff', '#c9b0a6', 2) }, [0.5, 0.2, 0.1]);
+    const tile = c.stdMat(0.66, 0.3, 0.19, { roughness: 0.7, map: tt }, [0.2, 0.08, 0.04]);
+    const tileD = c.stdMat(0.5, 0.2, 0.12, { side: T.DoubleSide, roughness: 0.75 }, [0.18, 0.07, 0.03]);
+    K.box(stone, hu * 2.06, 0.14, hv * 2.06, 0, 0.07, 0);
+    K.loft(stone, SQ, [[0.14, hu, hv], [0.62, hu * 0.95, hv * 0.93]], { cell: [0.5, 0.5] });
+    arch(0.34, 0.26, 0, hv * 2.02);
+    K.box(stone, hu * 1.94, 0.05, hv * 1.9, 0, 0.645, 0);
+    K.box(brick, hu * 1.6, 0.36, hv * 1.56, 0, 0.85, 0, { cell: [0.3, 0.36] });
+    for (const sd of [-1, 1]) {
+      for (const x of [-0.5, 0.5]) K.box(dark, 0.09, 0.09, 0.03, x * hu, 0.9, sd * hv * 0.79);                      // 方窗
+      K.cyl(dark, 0.06, 0.06, 0.03, 12, 0, 0.9, sd * hv * 0.785, { rx: Math.PI / 2 });                             // 圓窗
+      K.box(stone, 0.3, 0.1, 0.03, 0, 0.72, sd * hv * 0.94);                                                       // 門額「承恩門」
+    }
+    K.box(tileD, hu * 1.66, 0.04, hv * 1.62, 0, 1.04, 0);
+    const a = hu * 0.62, bv = hv * 0.46;
+    K.skirt(tile, { hu: hu * 0.98, hv: hv * 0.98, iu: a, iv: bv, h: 0.17, y: 1.06, lift: 0.07, fascia: tileD, fasciaH: 0.025, ridge: tileD, ridgeR: 0.018, ns: 4, nt: 6, cell: 0.12, soffit: 0.8 });
+    K.gable(tile, brick, { hu: a, hv: bv, h: 0.24, y: 1.23, ridge: tileD, over: 0.05, ridgeH: 0.04, ridgeW: 0.05, cell: 0.12 });
+  } else {
+    const red = c.stdMat(0.66, 0.1, 0.07, { roughness: 0.65 }, [0.5, 0.14, 0.05]);
+    const tile = c.stdMat(0.18, 0.5, 0.36, { roughness: 0.45, map: tt }, [0.05, 0.16, 0.1]);
+    const tileD = c.stdMat(0.1, 0.34, 0.24, { side: T.DoubleSide, roughness: 0.5 }, [0.04, 0.14, 0.08]);
+    const trim = c.stdMat(0.88, 0.66, 0.16, { roughness: 0.5 }, [0.3, 0.2, 0.03]);
+    const blue = c.stdMat(0.14, 0.3, 0.5, { roughness: 0.6 }, [0.05, 0.1, 0.2]);
+    K.loft(stone, SQ, [[0, hu, hv], [0.56, hu * 0.96, hv * 0.94]], { cell: [0.5, 0.5] });
+    arch(0.36, 0.26, 0, hv * 2.02);
+    K.box(stone, hu * 2.0, 0.05, hv * 1.96, 0, 0.585, 0);
+    K.ring(stone, hu * 0.96, hv * 0.93, 0.6, 0.07, 0.03);                                                           // 城台上的女牆
+    K.box(red, hu * 1.3, 0.36, hv * 1.2, 0, 0.79, 0);
+    for (const sd of [-1, 1]) K.box(dark, hu * 0.5, 0.26, 0.02, 0, 0.75, sd * hv * 0.605);
+    K.colonnade(red, hu * 0.8, hv * 0.76, 0.6, 0.97, 5, 3, 0.028);
+    K.box(blue, hu * 1.68, 0.05, hv * 1.6, 0, 0.985, 0);
+    K.box(trim, hu * 1.7, 0.015, hv * 1.62, 0, 0.955, 0);
+    K.skirt(tile, { hu: hu * 1.02, hv: hv * 1.02, iu: hu * 0.72, iv: hv * 0.68, h: 0.13, y: 1.01, lift: 0.07, fascia: tileD, fasciaH: 0.025, ridge: trim, ridgeR: 0.016, ns: 4, nt: 6, cell: 0.12, soffit: 0.8 });
+    K.box(red, hu * 1.2, 0.1, hv * 1.1, 0, 1.19, 0);
+    K.box(blue, hu * 1.24, 0.03, hv * 1.14, 0, 1.24, 0);
+    const a = hu * 0.56, bv = hv * 0.4;
+    K.skirt(tile, { hu: hu * 0.88, hv: hv * 0.86, iu: a, iv: bv, h: 0.14, y: 1.25, lift: 0.07, fascia: tileD, fasciaH: 0.025, ridge: trim, ridgeR: 0.016, ns: 4, nt: 6, cell: 0.12, soffit: 0.8 });
+    K.gable(tile, red, { hu: a, hv: bv, h: 0.22, y: 1.39, ridge: trim, over: 0.05, ridgeH: 0.035, ridgeW: 0.05, cell: 0.12 });
+  }
+  K.done();
+};
+
 window.TT_LM = LM;
 window.TT_LMKIT = { Kit, winTex, tileTex, lineTex, chamfer, notch, SQ, face, bbox, LIT, L, V3 };
 })();

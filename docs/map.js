@@ -479,11 +479,18 @@ const isBridgeTower = (x, z) => {
 };
 // 中國宮殿式建築：白色台基、一圈紅柱、重簷的黃色琉璃瓦屋頂。
 // 戲劇院是四面斜下來的廡殿頂，音樂廳是上半有山牆的歇山頂。
+// 細緻版的造型放在 landmarks.js；那邊沒有（或出錯）就回傳 false，改用這裡的簡易版
+function lmDetail(key, g, arg) {
+  const f = window.TT_LM && window.TT_LM[key];
+  if (!f) return false;
+  try { f({ T, g, stdMat, rods }, arg); return true; } catch (e) { console.warn('[MAP] landmark ' + key + ' detail failed: ' + e.message); g.clear(); return false; }
+}
 function addGate() {
   if (!tileSet.has(Math.floor(GATE.x / TS) + '_' + Math.floor(GATE.z / TS))) return;
   const g = new T.Group(), box = (sx, sy, sz) => new T.BoxGeometry(sx, sy, sz);
   g.position.set(GATE.x, coarseH(GATE.x, GATE.z) - 0.02, GATE.z);
   g.rotation.y = GATE.angle;                             // 牌樓的寬度方向垂直於中軸線
+  if (lmDetail('pailou', g)) { scene.add(g); addSprite('自由廣場', GATE.x, GATE.z, 'place', 2); return; }
   const white = stdMat(0.93, 0.93, 0.9, { roughness: 0.7 }, [0.55, 0.55, 0.5]);
   const blue = stdMat(0.1, 0.2, 0.52, { roughness: 0.4 }, [0.06, 0.12, 0.3]);
   const plaque = stdMat(0.08, 0.14, 0.4, { roughness: 0.5 }, [0.1, 0.16, 0.4]);
@@ -514,6 +521,7 @@ function addCityGates() {
     g.position.set(G.x, coarseH(G.x, G.z) - 0.02, G.z);
     g.rotation.y = G.angle;
     g.scale.setScalar(G.sc || 1);
+    if (lmDetail('citygate', g, G)) { scene.add(g); addSprite(G.name, G.x, G.z, 'place', 2); continue; }
     const dark = stdMat(0.05, 0.04, 0.04, { roughness: 0.9 });
     if (!G.palace) {
       // 北門：下層是厚實的城台與門洞，上層是幾乎不開窗的封閉城樓（防禦用），屋頂是單簷歇山
@@ -562,6 +570,7 @@ function addPalaces() {
     const g = new T.Group(), box = (sx, sy, sz) => new T.BoxGeometry(sx, sy, sz);
     g.position.set(P.x, coarseH(P.x, P.z) - 0.05, P.z);
     g.rotation.y = P.angle;
+    if (lmDetail('palace', g, P)) { scene.add(g); addSprite(P.name, P.x, P.z, 'place', 2); continue; }
     const stone = stdMat(0.9, 0.89, 0.85, { roughness: 0.8 }, [0.3, 0.27, 0.2]);
     const red = stdMat(0.6, 0.09, 0.06, { roughness: 0.65 }, [0.5, 0.14, 0.05]);
     const wall = stdMat(0.5, 0.07, 0.05, { roughness: 0.7 }, [0.4, 0.2, 0.08]);
