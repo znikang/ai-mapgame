@@ -6,7 +6,7 @@ window.TT_DISASTER = function (M) {
 'use strict';
 const API = 'https://tt-disaster.znikang-3b7.workers.dev';
 const T = M.T, $ = (id) => document.getElementById(id), clamp = M.clamp;
-const D = { on: false, alerts: null, districts: null, rain: null, showRain: true, err: '', timer: 0, objs: [], open: null, last: 0, rainMesh: null };
+const D = { on: false, alerts: null, districts: null, rain: null, showRain: true, err: '', timer: 0, objs: [], open: null, last: 0, rainMesh: null, rainLabels: [] };
 const norm = (s) => String(s || '').replace(/台/g, '臺').replace(/\s/g, '');
 const esc = (s) => String(s || '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 // 沒附顏色的示警，依類型配色
@@ -123,17 +123,28 @@ function drawRain() {
     D.rainMesh = new T.InstancedMesh(new T.CylinderGeometry(0.5, 0.5, 1, 12).translate(0, 0.5, 0), new T.MeshBasicMaterial({ transparent: true, opacity: 0.85, depthWrite: false }), 600);
     D.rainMesh.frustumCulled = false; D.rainMesh.renderOrder = 22; D.rainMesh.count = 0;
   }
-  if (!D.on || !D.showRain || !st.length) { if (D.rainMesh.parent) M.scene.remove(D.rainMesh); return; }
+  if (!D.on || !D.showRain || !st.length) { if (D.rainMesh.parent) M.scene.remove(D.rainMesh); for (const l of D.rainLabels) if (l) l.visible = false; return; }
   if (!D.rainMesh.parent) M.scene.add(D.rainMesh);
-  const m4 = new T.Matrix4(), q = new T.Quaternion(), c = new T.Color(), s = clamp(M.view.dist / 250, 0.4, 8);
+  const m4 = new T.Matrix4(), q = new T.Quaternion(), c = new T.Color(), s = clamp(M.view.dist / 120, 0.8, 14);
   let n = 0;
   for (const [, la, lo, h1] of st) {
     if (n >= 600) break;
     const [x, z] = M.ll(lo, la), y = M.heightAt(x, z), mm = h1 || 0;
-    m4.compose(new T.Vector3(x, y, z), q, new T.Vector3(2.6 * s, (mm > 0 ? 2 + mm * 0.3 : 0.5) * s, 2.6 * s));
-    D.rainMesh.setMatrixAt(n, m4); D.rainMesh.setColorAt(n, c.set(mm > 0 ? rainCol(mm) : '#8a96a3')); n++;
+    m4.compose(new T.Vector3(x, y, z), q, new T.Vector3(2.6 * s, (mm > 0 ? 3 + mm * 0.3 : 1.6) * s, 2.6 * s));
+    D.rainMesh.setMatrixAt(n, m4); D.rainMesh.setColorAt(n, c.set(mm > 0 ? rainCol(mm) : '#e8eef5')); n++;
   }
-  D.rainMesh.count = n; D.rainMesh.instanceMatrix.needsUpdate = true; if (D.rainMesh.instanceColor) D.rainMesh.instanceColor.needsUpdate = true;
+  D.rainMesh.count = n; D.rainMesh.instanceMatrix.needsUpdate = true;
+  // 拉近時，最近的 30 站頭上掛「站名 雨量」
+  const near = M.view.dist < 600 ? st.map((v) => { const [x, z] = M.ll(v[2], v[1]); return { v, x, z, d: Math.hypot(x - M.view.x, z - M.view.z) }; }).filter((o) => o.d < M.view.dist * 1.5).sort((a, b) => a.d - b.d).slice(0, 30) : [];
+  const ls = clamp(M.view.dist * 0.13, 4, 80);
+  for (let i = 0; i < near.length; i++) {
+    const o = near[i], mm = o.v[3] || 0, txt = o.v[0] + ' ' + mm + ' mm';
+    let sp = D.rainLabels[i];
+    if (!sp || sp.userData.t !== txt) { if (sp) { M.scene.remove(sp); sp.material.dispose(); } sp = D.rainLabels[i] = label(txt, new T.Color(mm > 0 ? rainCol(mm) : '#9aa7b4')); sp.userData.t = txt; M.scene.add(sp); }
+    sp.visible = true;
+    sp.position.set(o.x, M.heightAt(o.x, o.z) + (mm > 0 ? 3 + mm * 0.3 : 1.6) * s + ls * 0.05, o.z); sp.scale.set(ls, ls * 0.1875, 1);
+  }
+  for (let i = near.length; i < D.rainLabels.length; i++) if (D.rainLabels[i]) D.rainLabels[i].visible = false; if (D.rainMesh.instanceColor) D.rainMesh.instanceColor.needsUpdate = true;
 }
 function frame(dt) {
   if (!D.on) return;
@@ -184,6 +195,16 @@ function toggle(on) {
 }
 $('disToggle').addEventListener('click', () => { toggle(!D.on); $('disToggle').blur(); });
 $('disClose').addEventListener('click', () => toggle(false));
+// 點雨量柱附近：顯示那一站的雨量
+const prevClick = M.onClick;
+M.onClick = (x, z) => {
+  if (D.on && D.showRain) {
+    let best = null, bd = clamp(M.view.dist * 0.03, 2, 40);
+    for (const v of rainSt()) { const [sx, sz] = M.ll(v[2], v[1]), d = Math.hypot(sx - x, sz - z); if (d < bd) { bd = d; best = v; } }
+    if (best) { M.toast(best[0] + ' 雨量站　過去 1 小時 ' + (best[3] || 0) + ' mm　今日累積 ' + (best[5] != null ? best[5] : '—') + ' mm　24 小時 ' + (best[4] != null ? best[4] : '—') + ' mm'); return true; }
+  }
+  return prevClick ? prevClick(x, z) : false;
+};
 M.onFrame.push(frame);
 M.disaster = { D, load, toggle };
 };

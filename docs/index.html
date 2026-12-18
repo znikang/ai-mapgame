@@ -90,7 +90,7 @@
   <span id="stat"></span>
 </div>
 <div id="help" class="panel">左鍵拖曳：平移　右鍵拖曳：旋轉與俯仰　滾輪：縮放　WASD：平移　Q/E：旋轉　N：日夜切換</div>
-<div id="credit">v49　地圖資料 © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors　建築 © <a href="https://overturemaps.org" target="_blank" rel="noopener">Overture Maps Foundation</a></div>
+<div id="credit">v50　地圖資料 © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors　建築 © <a href="https://overturemaps.org" target="_blank" rel="noopener">Overture Maps Foundation</a></div>
 <div id="army" class="panel"><span id="armyInfo">紅 0 人 0 屋　藍 0 人 0 屋</span> <button id="dropRed" title="按下後點地圖放紅隊，再按一次取消">放紅隊</button> <button id="dropBlue" title="按下後點地圖放藍隊，再按一次取消">放藍隊</button> <button id="armyClear">清空</button></div>
 <div id="walk" class="panel"><span id="walkInfo">小人</span> <button id="walkGo" title="直接飛到他附近">偷看位置</button> <button id="walkFollow">跟著他</button></div>
 <div id="elec" class="panel">
@@ -114,7 +114,7 @@
   <div class="rain"><label style="display:flex;align-items:center;gap:6px;cursor:pointer"><input type="checkbox" id="disRainOn" checked style="margin:0;width:auto"> 雨量柱（過去 1 小時）</label><div id="disRain" class="hint"></div>
     <div class="legend"><span style="background:#9fe6ff"></span>0.5<span style="background:#3fb7ff"></span>2<span style="background:#2b6cff"></span>6<span style="background:#2fc24a"></span>15<span style="background:#f5d020"></span>30<span style="background:#ff8a1f"></span>50<span style="background:#ff2d2d"></span>80<span style="background:#c42bd6"></span>mm</div></div>
   <div id="disList"></div>
-  <div class="hint src">資料來源：國家災害防救科技中心「災害示警公開資料平台」（每分鐘更新）、中央氣象署自動雨量站（每 10 分鐘更新）。僅供參考，一切以官方發布為準。點一則可以看說明並移到該區。</div>
+  <div class="hint src">資料來源：國家災害防救科技中心「災害示警公開資料平台」（每分鐘更新）、中央氣象署自動雨量站（每 10 分鐘更新）。僅供參考，一切以官方發布為準。點一則示警可以看說明並移到該區；點雨量柱可以看那一站的雨量，拉近會顯示站名。</div>
 </div>
 <div id="elecHelpBox">
   <h3>選舉模式怎麼玩</h3>
@@ -174,8 +174,8 @@
 <div id="toast"></div>
 <div id="err"></div>
 <script src="three.global.js"></script>
-<script src="map.js?v=49"></script>
+<script src="map.js?v=50"></script>
 <script src="election.js?v=17"></script>
-<script src="disaster.js?v=3"></script>
+<script src="disaster.js?v=4"></script>
 </body>
 </html>
