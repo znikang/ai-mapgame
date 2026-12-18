@@ -557,6 +557,11 @@ function addWind() {
   for (const m of [tower, nac, rotor]) { m.frustumCulled = false; m.castShadow = true; scene.add(m); }
   rotor.instanceMatrix.setUsage(T.DynamicDrawUsage);
   WIND.n = n; WIND.rotor = rotor;
+  // 航空警示燈：機艙頂上一顆紅燈，晚上所有風機一起慢慢閃
+  const red = [];
+  for (let i = 0; i < n; i++) { const x = L[i * 2], z = L[i * 2 + 1]; red.push(x, Math.max(coarseH(x, z), 0) + HUB + 0.32, z); }
+  WIND.redMat = new T.PointsMaterial({ map: lampMat.map, color: col(1, 0.12, 0.08), size: 5, sizeAttenuation: false, transparent: true, opacity: 0.95, depthWrite: false, blending: T.AdditiveBlending, fog: false });
+  scene.add(lampPoints(red, WIND.redMat));
   windStep(0);
 }
 const _wm = new T.Matrix4(), _wr = new T.Matrix4();
@@ -569,6 +574,7 @@ function windStep(dt) {
     WIND.rotor.setMatrixAt(i, _wm);
   }
   WIND.rotor.instanceMatrix.needsUpdate = true;
+  if (WIND.redMat) { const ph = (WIND.t * 0.5) % 1; WIND.redMat.opacity = ph < 0.45 ? 0.95 : 0.12; }
 }
 const LM_TRACK = [];
 function lmTrack(g, r) { LM_TRACK.push([g, r * 130]); }
