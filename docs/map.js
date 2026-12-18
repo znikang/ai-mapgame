@@ -485,6 +485,21 @@ const isBridgeTower = (x, z) => {
 // 戲劇院是四面斜下來的廡殿頂，音樂廳是上半有山牆的歇山頂。
 // 細緻版的造型放在 landmarks.js；那邊沒有（或出錯）就回傳 false，改用這裡的簡易版
 // 地標離鏡頭太遠（在畫面上只剩幾個點）就不畫，省下繪製次數。r 是地標的大小，高樓看得遠所以算大一點
+// 地標佔的範圍（斜的長方形）：裡面不種樹，免得樹從屋頂穿出來
+const LM_ZONES = [];
+function lmZone(x, z, angle, hu, hv) { LM_ZONES.push({ x, z, cs: Math.cos(angle), sn: Math.sin(angle), hu, hv, r: Math.hypot(hu, hv) }); }
+function lmClearTrees(TL, ox, oz) {
+  const near = LM_ZONES.filter((q) => q.x + q.r > ox && q.x - q.r < ox + TS && q.z + q.r > oz && q.z - q.r < oz + TS);
+  if (!near.length) return TL;
+  const out = [];
+  for (let i = 0; i < TL.length; i += 3) {
+    const wx = ox + TL[i] * 0.01, wz = oz + TL[i + 1] * 0.01;
+    let hit = false;
+    for (const q of near) { const dx = wx - q.x, dz = wz - q.z; if (Math.abs(dx * q.cs - dz * q.sn) < q.hu && Math.abs(dx * q.sn + dz * q.cs) < q.hv) { hit = true; break; } }
+    if (!hit) out.push(TL[i], TL[i + 1], TL[i + 2]);
+  }
+  return out;
+}
 const LM_TRACK = [];
 function lmTrack(g, r) { LM_TRACK.push([g, r * 260]); }
 function lmCull() {
@@ -500,7 +515,7 @@ function addGate() {
   const g = new T.Group(), box = (sx, sy, sz) => new T.BoxGeometry(sx, sy, sz);
   g.position.set(GATE.x, coarseH(GATE.x, GATE.z) - 0.02, GATE.z);
   g.rotation.y = GATE.angle;                             // 牌樓的寬度方向垂直於中軸線
-  if (lmDetail('pailou', g)) { scene.add(g); addSprite('自由廣場', GATE.x, GATE.z, 'place', 2); return; }
+  if (lmDetail('pailou', g)) { lmZone(GATE.x, GATE.z, GATE.angle, 4.4, 0.8); scene.add(g); addSprite('自由廣場', GATE.x, GATE.z, 'place', 2); return; }
   const white = stdMat(0.93, 0.93, 0.9, { roughness: 0.7 }, [0.55, 0.55, 0.5]);
   const blue = stdMat(0.1, 0.2, 0.52, { roughness: 0.4 }, [0.06, 0.12, 0.3]);
   const plaque = stdMat(0.08, 0.14, 0.4, { roughness: 0.5 }, [0.1, 0.16, 0.4]);
@@ -531,7 +546,7 @@ function addCityGates() {
     g.position.set(G.x, coarseH(G.x, G.z) - 0.02, G.z);
     g.rotation.y = G.angle;
     g.scale.setScalar(G.sc || 1);
-    if (lmDetail('citygate', g, G)) { scene.add(g); addSprite(G.name, G.x, G.z, 'place', 2); continue; }
+    if (lmDetail('citygate', g, G)) { lmZone(G.x, G.z, G.angle, (G.hu + 0.25) * (G.sc || 1), (G.hv + 0.25) * (G.sc || 1)); scene.add(g); addSprite(G.name, G.x, G.z, 'place', 2); continue; }
     const dark = stdMat(0.05, 0.04, 0.04, { roughness: 0.9 });
     if (!G.palace) {
       // 北門：下層是厚實的城台與門洞，上層是幾乎不開窗的封閉城樓（防禦用），屋頂是單簷歇山
@@ -578,7 +593,7 @@ function addSites() {
     const g = new T.Group();
     g.position.set(S.x, coarseH(S.x, S.z) - 0.02, S.z);
     g.rotation.y = S.angle;
-    if (lmDetail(S.key, g, S)) { scene.add(g); addSprite(S.name, S.x, S.z, 'place', 2); }
+    if (lmDetail(S.key, g, S)) { scene.add(g); addSprite(S.name, S.x, S.z, 'place', 2); lmZone(S.x, S.z, S.angle, S.hu + (S.pad || 0.3), S.hv + (S.pad || 0.3)); }
   }
 }
 function addPalaces() {
@@ -590,7 +605,7 @@ function addPalaces() {
     const g = new T.Group(), box = (sx, sy, sz) => new T.BoxGeometry(sx, sy, sz);
     g.position.set(P.x, coarseH(P.x, P.z) - 0.05, P.z);
     g.rotation.y = P.angle;
-    if (lmDetail('palace', g, P)) { scene.add(g); addSprite(P.name, P.x, P.z, 'place', 2); continue; }
+    if (lmDetail('palace', g, P)) { lmZone(P.x, P.z, P.angle, P.hu + 0.2, P.hv + 0.9); scene.add(g); addSprite(P.name, P.x, P.z, 'place', 2); continue; }
     const stone = stdMat(0.9, 0.89, 0.85, { roughness: 0.8 }, [0.3, 0.27, 0.2]);
     const red = stdMat(0.6, 0.09, 0.06, { roughness: 0.65 }, [0.5, 0.14, 0.05]);
     const wall = stdMat(0.5, 0.07, 0.05, { roughness: 0.7 }, [0.4, 0.2, 0.08]);
@@ -2977,6 +2992,7 @@ function addSpecial(key, h, p) {
     try {
       LMF({ T, g, hu, hv, h, p, fb, angle: fb.angle, stdMat, rods, toLocal: (wx, wz) => [(wx - fb.x) * cs - (wz - fb.z) * sn, (wx - fb.x) * sn + (wz - fb.z) * cs] });
       lmTrack(g, Math.max(hu, hv, h * 2));
+      if (key !== 'wheel') lmZone(fb.x, fb.z, fb.angle, hu * (key === 'cks' ? 1.6 : 1.05) + 0.2, hv * (key === 'cks' ? 1.6 : 1.05) + 0.2);
       ovGroup.add(g);
       return;
     } catch (e) { console.warn('[MAP] landmark ' + key + ' detail failed: ' + e.message); g.clear(); }
@@ -3220,7 +3236,7 @@ function buildTile(key, d) {
   }
 
   // 山林：大片的森林範圍只存在遠景資料裡，這裡在區塊內照固定的格點撒樹（位置由座標決定，每次載入都一樣）
-  const TL = FOREST.length ? d.t.concat(forestTrees(ox, oz, entry.blk)) : d.t;
+  const TL = lmClearTrees(FOREST.length ? d.t.concat(forestTrees(ox, oz, entry.blk)) : d.t, ox, oz);
   // 5. 樹：依距離分三級（見 setTreeLod）
   entry.hf2 = hf;
   if (TL.length) { entry.TL = TL; entry.tk = [tx, tz]; setTreeLod(entry, wantTreeLod(entry, 0)); }
