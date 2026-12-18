@@ -664,4 +664,28 @@
     K.done();
   };
 
+  // ---------------------------------------------------------------- 美濃東門樓
+  // 清代美濃庄的東門：白灰牆的城門座、中間一個拱門，上面一座紅柱兩層簷的門樓。
+  SITES.push({ region: 'south', key: 'meinong', name: '美濃東門樓', x: 500.82, z: 48.37, angle: -0.67, hu: 0.55, hv: 0.5, skip: [[500.77, 47.94]], pad: 0.4 });
+  LM.meinong = (c, S) => {
+    const K = Kit(c), tt = tileTex();
+    const m = {
+      base: c.stdMat(0.86, 0.84, 0.78, { roughness: 0.85 }, [0.25, 0.24, 0.2]),
+      wall: c.stdMat(0.92, 0.9, 0.84, { roughness: 0.8 }, [0.3, 0.28, 0.24]),
+      col: c.stdMat(0.66, 0.14, 0.1, { roughness: 0.6 }, [0.45, 0.1, 0.05]),
+      beam: c.stdMat(0.2, 0.38, 0.34, { roughness: 0.6 }, [0.07, 0.14, 0.13]),
+      tile: c.stdMat(0.62, 0.3, 0.16, { roughness: 0.55, map: tt }, [0.18, 0.07, 0.03]),
+      tileD: c.stdMat(0.5, 0.24, 0.12, { side: T.DoubleSide, roughness: 0.55 }, [0.15, 0.06, 0.02]),
+      ridge: c.stdMat(0.62, 0.3, 0.16, { roughness: 0.5 }, [0.2, 0.08, 0.03]),
+    };
+    const dark = c.stdMat(0.1, 0.08, 0.07, { roughness: 0.9 }, [0.02, 0.02, 0.02]);
+    K.box(m.wall, 1.0, 0.55, 0.75, 0, 0.27, 0);
+    K.box(dark, 0.32, 0.34, 0.77, 0, 0.17, 0);
+    K.cyl(dark, 0.16, 0.16, 0.77, 12, 0, 0.34, 0, { rx: Math.PI / 2, thL: Math.PI, th0: -Math.PI / 2 });
+    K.box(m.base, 1.06, 0.06, 0.8, 0, 0.58, 0);
+    K.at(0, 0.6, 0, 0);
+    hall(K, m, { hu: 0.36, hv: 0.28, y0: 0, H: 0.24, nu: 3, nv: 2, r: 0.018, ov: 0.12, gh: 0.12, dbl: true, H2: 0.08, swallow: true });
+    K.done();
+  };
+
 })();
