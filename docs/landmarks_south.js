@@ -277,4 +277,84 @@
   SITES.push({ region: 'south', key: 'dmwheel', name: '高雄之眼摩天輪', x: -1979.43, z: 3373.07, angle: 0.35, hu: 2, hv: 2, skip: [] });
   LM.dmwheel = (c, S) => LM.wheel(Object.assign({}, c, { h: 2.88 }), S);
 
+  // ---------------------------------------------------------------- 林百貨（臺南）
+  // 1932 年的五層百貨：米白面磚、直條的壁柱，東南轉角削成斜面對著路口；一樓是騎樓，屋頂有小神社的鳥居和電梯機房。
+  SITES.push({ region: 'south', key: 'hayashi', name: '林百貨', x: -3050.5, z: -1014.3, angle: -0.18, hu: 1.12, hv: 1.22, skip: [[-3051.32, -1015.72]] });
+  LM.hayashi = (c, S) => {
+    const K = Kit(c), hu = S.hu, hv = S.hv;
+    const gw = winTex('s_hys', { nx: 4, ny: 1, frame: '#e9dfc9', glass: ['#3e4d55', '#4a5a62'], gx: 0.45, gy: 0.3, lit: 0.6, litCols: ['#ffe2a0', '#fff1c9'], seed: 32, sill: '#d8ccb4' });
+    const wall = c.stdMat(1, 0.98, 0.94, { roughness: 0.65, map: gw.map, emissiveMap: gw.emis }, LIT);
+    const tile = c.stdMat(0.92, 0.88, 0.8, { roughness: 0.6 }, [0.4, 0.37, 0.3]);
+    const dark = c.stdMat(0.3, 0.27, 0.24, { roughness: 0.7 }, [0.5, 0.4, 0.25]);
+    const red = c.stdMat(0.75, 0.14, 0.1, { roughness: 0.5 }, [0.4, 0.06, 0.04]);
+    const ch = 0.36, PR = [[-1, -1], [1, -1], [1, 1 - ch], [1 - ch * 0.9, 1], [-1, 1]];
+    const FH = 0.28, NF = 5;
+    K.loft(dark, PR, [[-0.1, 0.92, 0.92], [FH, 0.92, 0.92]], { cell: [0.4, FH] });                    // 騎樓後面的店面
+    for (const [x, z] of [[-0.85, 1], [-0.3, 1], [0.25, 1], [1, -0.85], [1, -0.3], [1, 0.2]]) K.box(tile, 0.12, FH, 0.12, x * hu * 0.98, FH / 2, z * hv * 0.98);   // 騎樓柱
+    K.loft(wall, PR, [[FH, hu, hv], [FH * NF, hu, hv]], { cell: [hu * 2 / 3, FH] });
+    for (let f = 1; f <= NF; f++) K.loft(tile, PR, [[FH * f - 0.02, hu * 1.01, hv * 1.01], [FH * f + 0.02, hu * 1.01, hv * 1.01]]);
+    K.loft(tile, PR, [[FH * NF, hu * 1.02, hv * 1.02], [FH * NF + 0.12, hu * 1.02, hv * 1.02]]);            // 女兒牆
+    // 轉角的直條飾帶
+    const cx = (1 - ch * 0.45) * hu, cz = (1 - ch * 0.45) * hv;
+    for (const k of [-1, 1]) K.box(tile, 0.05, FH * (NF - 1) + 0.1, 0.05, cx + k * 0.16, FH * (NF + 1) / 2, cz - k * 0.16);
+    // 屋頂：電梯機房、小神社（鳥居）
+    K.box(tile, 0.7, 0.32, 0.6, -0.45, FH * NF + 0.16, -0.5);
+    K.box(tile, 0.3, 0.55, 0.3, -0.75, FH * NF + 0.27, -0.75);
+    const sy = FH * NF, sx = 0.35, sz = 0.2;
+    K.box(red, 0.03, 0.22, 0.03, sx - 0.1, sy + 0.11, sz + 0.35); K.box(red, 0.03, 0.22, 0.03, sx + 0.1, sy + 0.11, sz + 0.35);
+    K.box(red, 0.3, 0.025, 0.04, sx, sy + 0.23, sz + 0.35); K.box(red, 0.24, 0.02, 0.03, sx, sy + 0.19, sz + 0.35);
+    K.box(c.stdMat(0.55, 0.45, 0.35, { roughness: 0.7 }, [0.1, 0.08, 0.05]), 0.2, 0.14, 0.18, sx, sy + 0.07, sz);
+    K.loft(c.stdMat(0.3, 0.32, 0.3, { roughness: 0.6 }, [0.05, 0.05, 0.05]), SQ, [[sy + 0.14, 0.14, 0.12], [sy + 0.22, 0.02, 0.12]], { x: sx, z: sz });
+    K.done();
+  };
+
+  // ---------------------------------------------------------------- 臺南孔子廟（全臺首學）
+  // 紅牆紅柱、燕尾脊的三進廟宇，坐北朝南。
+  SITES.push({ region: 'south', key: 'tnconf', name: '臺南孔子廟', x: -3034.45, z: -1000.4, angle: 0, hu: 1.95, hv: 3.1, skip: [[-3035.14, -997.36], [-3033.26, -998.25], [-3035.13, -1002.09]] });
+  LM.tnconf = (c, S) => {
+    const K = Kit(c), tt = tileTex();
+    const m = {
+      base: c.stdMat(0.72, 0.7, 0.66, { roughness: 0.85 }, [0.22, 0.2, 0.17]),
+      wall: c.stdMat(0.72, 0.2, 0.14, { roughness: 0.75 }, [0.4, 0.1, 0.06]),
+      col: c.stdMat(0.62, 0.12, 0.08, { roughness: 0.65 }, [0.5, 0.12, 0.05]),
+      beam: c.stdMat(0.2, 0.36, 0.34, { roughness: 0.6 }, [0.07, 0.14, 0.13]),
+      tile: c.stdMat(0.86, 0.38, 0.16, { roughness: 0.5, map: tt }, [0.24, 0.1, 0.03]),
+      tileD: c.stdMat(0.64, 0.27, 0.1, { side: T.DoubleSide, roughness: 0.55 }, [0.2, 0.08, 0.02]),
+      ridge: c.stdMat(0.86, 0.36, 0.16, { roughness: 0.5 }, [0.3, 0.1, 0.04]),
+    };
+    temple(K, m, S);
+    K.box(m.wall, S.hu * 2, 0.32, 0.06, 0, 0.16, S.hv); K.box(m.wall, S.hu * 2, 0.32, 0.06, 0, 0.16, -S.hv);   // 紅色圍牆
+    for (const sx of [-1, 1]) K.box(m.wall, 0.06, 0.32, S.hv * 2, sx * S.hu, 0.16, 0);
+    K.done();
+  };
+
+  // ---------------------------------------------------------------- 打狗英國領事館官邸（西子灣）
+  // 1879 年的紅磚洋樓，四周是一圈拱廊陽台，屋頂是灰瓦四坡頂。
+  SITES.push({ region: 'south', key: 'britcon', name: '打狗英國領事館', x: -2389.5, z: 3109.3, angle: -0.42, hu: 0.7, hv: 1.15, skip: [[-2388.77, 3108.31]], pad: 0.4 });
+  LM.britcon = (c, S) => {
+    const K = Kit(c), hu = S.hu, hv = S.hv;
+    const brick = c.stdMat(0.66, 0.3, 0.2, { roughness: 0.85, map: lineTex('s_brit', 8, 20, '#ffffff', '#c9a99a', 2) }, [0.3, 0.12, 0.06]);
+    const white = c.stdMat(0.95, 0.94, 0.9, { roughness: 0.6 }, [0.4, 0.38, 0.34]);
+    const roofM = c.stdMat(0.4, 0.38, 0.36, { roughness: 0.6 }, [0.06, 0.06, 0.05]);
+    const dark = c.stdMat(0.18, 0.12, 0.1, { roughness: 0.7 }, [0.5, 0.35, 0.18]);
+    const H = 0.36;
+    K.box(white, hu * 2 + 0.1, 0.12, hv * 2 + 0.1, 0, -0.02, 0);
+    K.box(dark, hu * 1.5, H * 2, hv * 1.6, 0, H, 0);                                                   // 拱廊後面的牆
+    for (let f = 0; f < 2; f++) {
+      const y = f * H + 0.04;
+      K.box(brick, hu * 2, 0.08, hv * 2, 0, y + H - 0.04, 0, { cell: [0.4, 0.1] });                       // 樓板
+      // 四面的拱廊：磚柱加上半圓拱
+      for (const [ax, n, len] of [[0, 5, hu], [1, 7, hv]]) for (const sd of [-1, 1]) for (let i = 0; i <= n; i++) {
+        const t = L(-len, len, i / n), x = ax ? sd * hu : t, z = ax ? t : sd * hv;
+        K.box(brick, 0.1, H - 0.05, 0.1, x, y + (H - 0.05) / 2, z, { cell: [0.4, 0.4] });
+        if (i < n) { const t2 = L(-len, len, (i + 1) / n), w = Math.abs(t2 - t), xm = ax ? sd * hu : (t + t2) / 2, zm = ax ? (t + t2) / 2 : sd * hv;
+          K.cyl(brick, w / 2, w / 2, 0.06, 12, xm, y + H - 0.12 - w * 0.15, zm, { rx: ax ? 0 : Math.PI / 2, rz: ax ? Math.PI / 2 : 0, thL: Math.PI, th0: 0, open: true }); }
+      }
+      if (f === 0) for (const sd of [-1, 1]) K.box(white, hu * 2, 0.05, 0.03, 0, H * 2 - 0.12, sd * hv);
+    }
+    K.loft(roofM, SQ, [[H * 2 + 0.04, hu + 0.12, hv + 0.12], [H * 2 + 0.36, 0.08, hv * 0.5]]);
+    for (const sx of [-0.25, 0.25]) K.box(brick, 0.1, 0.25, 0.1, sx, H * 2 + 0.3, sx * 1.6);              // 煙囪
+    K.done();
+  };
+
 })();
