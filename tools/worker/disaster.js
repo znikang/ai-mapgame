@@ -9,6 +9,7 @@
 //   GET /wx        氣象站（氣溫、濕度、風、天氣，整點）
 //   GET /syn       綜觀氣象站（天氣現象、能見度…，每 10 分鐘）
 //   GET /radar     雷達整合回波，只切地圖範圍（每 10 分鐘）
+//   GET /aqi       環境部空氣品質 AQI（每小時；需要 Secret MOENV_KEY）
 // 只有內容變了才寫 KV（免費方案每天寫入 1,000 次）。
 const FEED = 'https://alerts.ncdr.nat.gov.tw/JSONAtomFeeds.ashx';
 const UA = { 'User-Agent': 'tt-map/1.0 (github.com/znikang/ai-mapgame)' };
@@ -203,6 +204,29 @@ async function updateRadar(env) {
   return 'radar ' + W + 'x' + H + ' max ' + mx + ' wet ' + wet;
 }
 
+// 空氣品質（環境部 AQI，每小時）：需要環境部資料開放平臺的 api_key，放在 Secret MOENV_KEY
+async function updateAqi(env) {
+  if (!env.MOENV_KEY) return 'aqi no key';
+  const r = await fetch('https://data.moenv.gov.tw/api/v2/aqx_p_432?format=JSON&limit=1000&api_key=' + encodeURIComponent(env.MOENV_KEY), { headers: UA });
+  if (!r.ok) return 'aqi ' + r.status;
+  const txt = await r.text();
+  if (txt[0] !== '{' && txt[0] !== '[') return 'aqi bad ' + txt.slice(0, 40);
+  const j = JSON.parse(txt), rec = Array.isArray(j) ? j : (j.records || []);
+  const num = (v) => { const n = parseFloat(v); return isFinite(n) && n >= 0 ? n : null; };
+  const out = []; let t = '';
+  for (const s of rec) {
+    if (!REGION.test(s.county || '')) continue;
+    const lat = num(s.latitude), lon = num(s.longitude);
+    if (lat == null || lon == null) continue;
+    if ((s.publishtime || '') > t) t = s.publishtime;
+    out.push([s.sitename, r5(lat), r5(lon), num(s.aqi), s.status || '', s.pollutant || '', num(s['pm2.5']), num(s.pm10), num(s.o3), num(s['pm2.5_avg']), num(s.wind_speed), num(s.wind_direc)]);
+  }
+  const val = JSON.stringify({ time: t, fields: ['name', 'lat', 'lon', 'aqi', 'status', 'pollutant', 'pm25', 'pm10', 'o3', 'pm25avg', 'wspd', 'wdir'], st: out });
+  const old = await env.KV.get('aqi');
+  if (old !== val) await env.KV.put('aqi', val);
+  return 'aqi stations ' + out.length;
+}
+
 const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET', 'content-type': 'application/json; charset=utf-8' };
 export default {
   async fetch(req, env) {
@@ -216,11 +240,11 @@ export default {
       const body = JSON.stringify({ source: '國家災害防救科技中心 災害示警公開資料平台', feedUpdated: s.feedUpdated, total: Object.keys(s.items).length, items: list });
       return new Response(body, { headers: { ...CORS, 'cache-control': 'public, max-age=30' } });
     }
-    if (url.pathname === '/districts' || url.pathname === '/rain' || url.pathname === '/wx' || url.pathname === '/syn' || url.pathname === '/radar') {
+    if (url.pathname === '/districts' || url.pathname === '/rain' || url.pathname === '/wx' || url.pathname === '/syn' || url.pathname === '/radar' || url.pathname === '/aqi') {
       const v = await env.KV.get(url.pathname.slice(1), { cacheTtl: url.pathname === '/districts' ? 3600 : 60 });
       return new Response(v || 'null', { headers: { ...CORS, 'cache-control': 'public, max-age=' + (url.pathname === '/districts' ? 86400 : 60) } });
     }
-    return new Response(JSON.stringify({ ok: true, paths: ['/alerts', '/districts', '/rain', '/wx', '/syn', '/radar'] }), { headers: CORS });
+    return new Response(JSON.stringify({ ok: true, paths: ['/alerts', '/districts', '/rain', '/wx', '/syn', '/radar', '/aqi'] }), { headers: CORS });
   },
   async scheduled(ev, env, ctx) {
     const log = [];
@@ -228,6 +252,7 @@ export default {
     const m = new Date(ev.scheduledTime).getUTCMinutes();
     if (m % 10 === 3) { try { log.push(await updateRain(env)); } catch (e) { log.push('rain error ' + String(e).slice(0, 120)); } }
     if (m % 10 === 6) { try { log.push(await updateWx(env)); } catch (e) { log.push('wx error ' + String(e).slice(0, 120)); } try { log.push(await updateSyn(env)); } catch (e) { log.push('syn error ' + String(e).slice(0, 120)); } }
+    if (m % 10 === 7) { try { log.push(await updateAqi(env)); } catch (e) { log.push('aqi error ' + String(e).slice(0, 120)); } }
     if (m % 10 === 8) { try { log.push(await updateRadar(env)); } catch (e) { log.push('radar error ' + String(e).slice(0, 120)); } }
     console.log(log.join(' | '));
   },

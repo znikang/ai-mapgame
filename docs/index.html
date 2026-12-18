@@ -94,7 +94,7 @@
   <span id="stat"></span>
 </div>
 <div id="help" class="panel">左鍵拖曳：平移　右鍵拖曳：旋轉與俯仰　滾輪：縮放　WASD：平移　Q/E：旋轉　N：日夜切換</div>
-<div id="credit">v54　地圖資料 © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors　建築 © <a href="https://overturemaps.org" target="_blank" rel="noopener">Overture Maps Foundation</a></div>
+<div id="credit">v55　地圖資料 © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors　建築 © <a href="https://overturemaps.org" target="_blank" rel="noopener">Overture Maps Foundation</a></div>
 <div id="army" class="panel"><span id="armyInfo">紅 0 人 0 屋　藍 0 人 0 屋</span> <button id="dropRed" title="按下後點地圖放紅隊，再按一次取消">放紅隊</button> <button id="dropBlue" title="按下後點地圖放藍隊，再按一次取消">放藍隊</button> <button id="armyClear">清空</button></div>
 <div id="walk" class="panel"><span id="walkInfo">小人</span> <button id="walkGo" title="直接飛到他附近">偷看位置</button> <button id="walkFollow">跟著他</button></div>
 <div id="elec" class="panel">
@@ -115,11 +115,12 @@
 <div id="wx" class="panel">
   <div class="row"><b>氣象提示</b><button id="wxClose" title="關閉">✕</button></div>
   <div id="wxNow" class="hint now"></div>
-  <div class="row"><button id="wxMode_rain" class="on">雨量</button><button id="wxMode_temp">氣溫</button></div>
+  <div class="row"><button id="wxMode_rain" class="on">雨量</button><button id="wxMode_temp">氣溫</button><button id="wxMode_aqi">空品</button></div>
   <div id="wxMeta" class="hint">讀取中…</div>
   <div class="legend" id="wxLegendRain">過去 1 小時雨量：<span style="background:#dff3ff"></span>0<span style="background:#9fe6ff"></span>0.5<span style="background:#3fb7ff"></span>2<span style="background:#2b6cff"></span>6<span style="background:#2fc24a"></span>15<span style="background:#f5d020"></span>30<span style="background:#ff8a1f"></span>50<span style="background:#ff2d2d"></span>80<span style="background:#c42bd6"></span>mm</div>
   <div class="legend" id="wxLegendTemp" style="display:none">氣溫：<span style="background:#3b5bff"></span>8<span style="background:#43c0ff"></span>16<span style="background:#4fd8b0"></span>19<span style="background:#8fdc5a"></span>22<span style="background:#e6d84a"></span>25<span style="background:#ffb23a"></span>28<span style="background:#ff7a2a"></span>31<span style="background:#ff3b2b"></span>34°C</div>
-  <div class="hint src">雨量：每根柱子是一個雨量站，雨越大越高、顏色越深。氣溫：每根細桿是一個氣象站，球的顏色是氣溫。拉近會顯示站名和數值，點柱子看那一站的詳細資料。資料來源：中央氣象署自動雨量站（每 10 分鐘）、自動氣象站（每小時），僅供參考。</div>
+  <div class="legend" id="wxLegendAqi" style="display:none">AQI：<span style="background:#22c55e"></span>良好<span style="background:#f5d020"></span>普通<span style="background:#ff8a1f"></span>敏感族群不健康<span style="background:#ef3b3b"></span>不健康<span style="background:#9b4fd0"></span>非常不健康<span style="background:#7e1a2e"></span>危害</div>
+  <div class="hint src">雨量：每根柱子是一個雨量站，雨越大越高、顏色越深。氣溫：每根細桿是一個氣象站，球的顏色是氣溫。拉近會顯示站名和數值，點柱子看那一站的詳細資料。空品：每根細桿是一個環境部空品測站，球的顏色是 AQI。資料來源：中央氣象署自動雨量站（每 10 分鐘）、自動氣象站（每小時）、環境部空氣品質監測（每小時），僅供參考。</div>
 </div>
 <div id="dis" class="panel">
   <div class="row"><b>災害示警</b><button id="disClose" title="關閉">✕</button></div>
@@ -185,8 +186,8 @@
 <div id="toast"></div>
 <div id="err"></div>
 <script src="three.global.js"></script>
-<script src="map.js?v=54"></script>
+<script src="map.js?v=55"></script>
 <script src="election.js?v=17"></script>
-<script src="disaster.js?v=10"></script>
+<script src="disaster.js?v=11"></script>
 </body>
 </html>
