@@ -62,7 +62,7 @@ tools/
 
 | 區 | 資料夾 | 範圍（minlat minlon maxlat maxlon） | 原點 | 狀態 |
 |---|---|---|---|---|
-| 北區：北北基桃 | `docs/north` | 24.67 121.15 25.30 122.01 | 25.0, 121.6 | 4,320 區塊、42 萬棟、28 MB；有地標 |
+| 北區：北北基桃 | `docs/north` | 24.67 120.95 25.30 122.01 | 25.0, 121.6 | 4,320 區塊、42 萬棟、28 MB；有地標 |
 | 中區：竹苗中彰投 | `docs/central` | 23.43 120.2 24.95 121.45 | 24.2, 120.8 | 15,832 區塊、88 萬棟、56 MB |
 | 南區：雲嘉南高屏 | `docs/south` | 21.88 120.03 23.86 121.05 | 22.9, 120.5 | 14,583 區塊、82 萬棟、50 MB |
 | 東區：宜花東 | `docs/east` | 22.25 120.75 25.0 122.0 | 23.7, 121.4 | 20,994 區塊、53 萬棟、50 MB |
@@ -92,7 +92,7 @@ tools/
 
 ```
 pip install osmium pillow numpy
-python3 tools/build_tiles.py docs/north 24.67 121.15 25.30 122.01
+python3 tools/build_tiles.py docs/north 24.67 120.95 25.30 122.01
 node tools/pack_tiles.js docs/north   # 壓縮資料檔；不跑也可以，檢視器兩種格式都讀得懂
 ```
 
