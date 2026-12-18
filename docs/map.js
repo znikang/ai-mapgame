@@ -2555,7 +2555,8 @@ float waveH(vec2 p) {
           float sl = 1.0 - smoothstep(0.93, 0.99, wny);
           float hi = smoothstep(50.0, 70.0, vWaterP.y);                          // 600 公尺以上的山區一律是山林
           float k = max(max(rural * smoothstep(0.2, 0.8, vWaterP.y), sl * smoothstep(1.0, 3.0, vWaterP.y) * (0.4 + 0.6 * rural)), hi);
-          vec3 veg = mix(uFarm, uHill, clamp(sl * 1.4 + hi + smoothstep(8.0, 30.0, vWaterP.y) * 0.6, 0.0, 1.0)) * (0.92 + 0.16 * vN(vWaterP.xz * 0.35));
+          float sl2 = 1.0 - smoothstep(0.972, 0.993, wny);                      // 緩坡也算（丘陵多半是林地、果園）
+          vec3 veg = mix(uFarm, uHill, clamp(sl * 1.4 + sl2 * 0.8 + hi + smoothstep(8.0, 30.0, vWaterP.y) * 0.6, 0.0, 1.0)) * (0.92 + 0.16 * vN(vWaterP.xz * 0.35));
           diffuseColor.rgb = mix(diffuseColor.rgb, veg, landK * k);
         }
         // 森林的地面：畫上一團團深淺不一的樹冠紋理，遠處不畫樹的時候山看起來仍然是樹林
@@ -3035,6 +3036,7 @@ function buildOverview() {
   const isEn = window.TT_LANG === 'en';
   for (const p of OV.pl) {
     if (!isEn && !/[\u3400-\u9fff]/.test(p[0])) continue;
+    if (/[^鄉]里$/.test(p[0]) && p[0].length <= 4) continue;   // 「XX里」是很小的行政單位，滿地都是，不顯示
     if (sites.some((S) => Math.hypot(S.x - p[1], S.z - p[2]) < 4 && (S.name.includes(p[0]) || p[0].includes(S.name)))) continue;
     addSprite(p[0], p[1], p[2], 'place', p[3]);
   }
