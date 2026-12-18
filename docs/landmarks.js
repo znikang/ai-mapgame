@@ -769,6 +769,337 @@ LM.citygate = (c, G) => {
   K.done();
 };
 
+// ================================================================ 另外補上的地標
+// 這些在資料裡只是普通的方塊。SITES 記下位置（x、z：中心）、方向（angle：正面朝哪）與大小，
+// skip 是資料裡原本那幾棟輪廓的第一個點，用來把原本的方塊拿掉。
+const SITES = [
+  { key: 'presidential', name: '總統府', x: -888.1, z: -442.25, angle: 1.4817, hu: 6.5, hv: 4.55, skip: [[-893.15, -437.35]] },
+  { key: 'longshan', name: '艋舺龍山寺', x: -1009.9, z: -411.75, angle: 0.0997, hu: 2.6, hv: 3.45, skip: [[-1011.82, -413.3], [-1010.7, -409.61], [-1009.13, -413.16], [-1007.78, -410.0], [-1009.35, -413.77]] },
+  { key: 'npm', name: '故宮博物院', x: -518.7, z: -1129.9, angle: 0.43, hu: 6.6, hv: 4.3, skip: [[-521.71, -1133.79]] },
+  { key: 'tpac', name: '臺北表演藝術中心', x: -765.2, z: -941.4, angle: 0.151, hu: 3.3, hv: 3.0, skip: [[-767.55, -944.07]] },
+  { key: 'ntm', name: '國立臺灣博物館', x: -857.55, z: -472.7, angle: Math.PI, hu: 4.55, hv: 1.25, skip: [[-858.47, -474.26]] },
+  { key: 'redhouse', name: '西門紅樓', x: -939.9, z: -464.55, angle: -0.251, hu: 1.15, hv: 1.15, skip: [[-945.1, -466.27]] },
+  { key: 'nanshan', name: '臺北南山廣場', x: -331.6, z: -380.45, angle: 0, hu: 2.95, hv: 3.0, skip: [[-334.51, -381.79]] },
+  { key: 'xingtian', name: '行天宮', x: -666.83, z: -697.5, angle: -0.04, hu: 2.5, hv: 2.9, skip: [[-669.52, -694.71]] },
+];
+
+// 一座中式殿堂：台基、牆、一圈柱子、（可選的）下簷，上面是歇山頂或廡殿頂。回傳屋脊的高度。
+// swallow：閩南廟宇的燕尾脊（屋脊兩端往上翹出去）
+function hall(K, m, o) {
+  const hu = o.hu, hv = o.hv, y0 = o.y0 == null ? 0.1 : o.y0, H = o.H, ov = o.ov || Math.min(hu, hv) * 0.45, r = o.r || 0.03, cell = o.cell || 0.12;
+  if (y0 > 0) K.box(m.base, hu * 2 + ov * 1.3, y0, hv * 2 + ov * 1.3, 0, y0 / 2, 0);
+  K.box(m.wall, hu * 1.72, H, hv * 1.6, 0, y0 + H / 2, 0, m.cell ? { cell: m.cell } : null);
+  if (o.nu) K.colonnade(m.col, hu * 0.95, hv * 0.93, y0, y0 + H, o.nu, o.nv || 2, r);
+  K.box(m.beam || m.col, hu * 1.98, H * 0.09, hv * 1.94, 0, y0 + H * 1.045, 0);
+  let y = y0 + H * 1.09, u = hu, v = hv;
+  const sk = (a, b, iu, iv, h, lift) => K.skirt(m.tile, { hu: a, hv: b, iu, iv, h, y, lift, fascia: m.tileD, fasciaH: r * 0.8, ridge: m.ridge, ridgeR: r * 0.65, ns: 4, nt: 6, cell, soffit: 0.8 });
+  if (o.dbl) {
+    sk(u + ov, v + ov, u * 0.8, v * 0.78, ov * 0.55, ov * 0.4);
+    y += ov * 0.55; u *= 0.78; v *= 0.76;
+    const h2 = o.H2 || H * 0.3;
+    K.box(m.wall2 || m.col, u * 2, h2, v * 2, 0, y + h2 / 2, 0);
+    y += h2;
+  }
+  const sh = ov * 0.62, gh = o.gh || v * 0.9;
+  if (o.hip) {
+    const rr = Math.max(0.02, u - v * 0.9);
+    sk(u + ov, v + ov, rr, 0.01, sh + gh, ov * 0.45);
+    K.box(m.ridge, rr * 2 + r * 3, r * 2.4, r * 2.4, 0, y + sh + gh + r, 0);
+    for (const sx of [-1, 1]) K.box(m.ridge, r * 2, r * 5, r * 2.6, sx * (rr + r * 1.5), y + sh + gh + r * 2, 0);
+  } else {
+    const a = u * (o.ak || 0.66), bv = v * (o.bk || 0.5);
+    sk(u + ov, v + ov, a, bv, sh, ov * 0.45);
+    K.gable(m.tile, m.gableWall || m.col, { hu: a, hv: bv, h: gh, y: y + sh, ridge: m.ridge, over: ov * 0.25, ridgeH: r * 2.2, ridgeW: r * 2.4, cell });
+    if (o.swallow) for (const sx of [-1, 1]) for (const k of [0, 1]) K.box(m.ridge, u * 0.2, r * 1.1, r * 1.4, sx * (a + ov * 0.25 + u * 0.06 + k * u * 0.04), y + sh + gh + r * 2 + u * 0.03 + k * u * 0.045, 0, { rz: sx * (0.35 + k * 0.3) });
+  }
+  return y + sh + gh;
+}
+
+// ---------------------------------------------------------------- 總統府
+// 1919 年落成的紅磚建築：紅磚配白色橫帶，正面朝東，寬 130 公尺；中央塔高 60 公尺，平面是「日」字形，中間有兩個天井。
+LM.presidential = (c, S) => {
+  const K = Kit(c), hu = S.hu, hv = S.hv, H = 2.2;
+  const bw = winTex('brick', { nx: 8, ny: 4, frame: '#a9412f', glass: ['#2b2f36', '#33373e', '#3a3e45'], gx: 0.5, gy: 0.4, lit: 0.4, sill: '#e8e1d2', bandEvery: 1, band: '#e9e2d3', seed: 8 });
+  const brick = c.stdMat(1, 1, 1, { roughness: 0.75, map: bw.map, emissiveMap: bw.emis }, LIT);
+  const red = c.stdMat(0.62, 0.24, 0.17, { roughness: 0.8 }, [0.4, 0.16, 0.1]);
+  const white = c.stdMat(0.9, 0.87, 0.8, { roughness: 0.7 }, [0.5, 0.45, 0.35]);
+  const roof = c.stdMat(0.3, 0.33, 0.33, { roughness: 0.6 }, [0.06, 0.07, 0.07]);
+  const dark = c.stdMat(0.1, 0.1, 0.12, { roughness: 0.5 }, [0.7, 0.55, 0.3]);
+  const cell = [1.6, H * 0.8];
+  const wing = (sx, sz, x, z, h) => { K.box(brick, sx, h, sz, x, h / 2, z, { cell }); K.box(white, sx + 0.06, 0.08, sz + 0.06, x, h + 0.04, z); K.box(roof, sx - 0.2, 0.22, sz - 0.2, x, h + 0.19, z); K.box(white, sx + 0.05, 0.2, sz + 0.05, x, 0.1, z); };
+  // 「日」字形：前後兩翼、左右兩翼、中間一道連廊
+  wing(hu * 2, 1.5, 0, hv - 0.75, H);
+  wing(hu * 2, 1.3, 0, -hv + 0.65, H * 0.92);
+  for (const sx of [-1, 1]) wing(1.4, hv * 2 - 2.7, sx * (hu - 0.7), -0.1, H * 0.92);
+  wing(1.5, hv * 2 - 2.7, 0, -0.1, H * 0.92);
+  // 四個角與正面兩側的角塔：比屋頂高一截，上面是小圓頂
+  const turret = (x, z, w, h) => {
+    K.loft(brick, chamfer(0.3), [[0, w], [h, w]], { x, z, cell });
+    K.loft(white, chamfer(0.3), [[h, w * 1.08], [h + 0.1, w * 1.08]], { x, z });
+    K.add(roof, new T.SphereGeometry(w * 0.9, 12, 6, 0, Math.PI * 2, 0, Math.PI / 2), x, h + 0.1, z, { sy: 0.8 });
+    K.cyl(white, 0.02, 0.04, 0.3, 6, x, h + 0.1 + w * 0.72 + 0.12, z);
+  };
+  for (const sx of [-1, 1]) { turret(sx * (hu - 0.1), hv - 0.1, 0.5, H + 0.7); turret(sx * (hu - 0.1), -hv + 0.1, 0.45, H + 0.4); turret(sx * 1.55, hv + 0.05, 0.4, H + 0.75); turret(sx * hu * 0.52, hv + 0.02, 0.3, H + 0.3); }
+  // 正面中央：門廊與陽台
+  K.box(brick, 2.6, H + 0.4, 1.2, 0, (H + 0.4) / 2, hv + 0.3, { cell });
+  K.box(white, 2.7, 0.1, 1.3, 0, H + 0.45, hv + 0.3);
+  K.box(white, 2.2, 0.1, 1.2, 0, 0.75, hv + 1.2);
+  K.colonnade(white, 1.0, 0.5, 0, 0.75, 4, 2, 0.06);
+  for (const x of [-0.6, 0, 0.6]) { K.box(dark, 0.34, 0.5, 0.05, x, 0.3, hv + 0.91); K.box(dark, 0.3, 0.6, 0.05, x, 1.25, hv + 0.91); }
+  // 中央塔：方形磚塔，一層一層往上收，頂端是四坡頂與旗桿
+  const tz = hv - 0.55;
+  K.loft(brick, SQ, [[0, 0.78], [3.9, 0.78]], { z: tz, cell: [1.0, H * 0.8] });
+  K.loft(white, SQ, [[3.9, 0.86], [4.02, 0.86]], { z: tz });
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) { K.box(white, 0.16, 3.9, 0.16, sx * 0.76, 1.95, tz + sz * 0.76); K.box(white, 0.12, 0.9, 0.12, sx * 0.56, 4.47, tz + sz * 0.56); }
+  K.loft(red, SQ, [[4.02, 0.58], [4.9, 0.58]], { z: tz });
+  for (let f = 0; f < 4; f++) { const a = f * Math.PI / 2; for (const u of [-0.26, 0.26]) { K.box(dark, 0.2, 0.5, 0.04, Math.sin(a) * 0.59 + Math.cos(a) * u, 4.42, tz + Math.cos(a) * 0.59 - Math.sin(a) * u, { ry: a }); K.cyl(dark, 0.1, 0.1, 0.04, 10, Math.sin(a) * 0.59 + Math.cos(a) * u, 4.67, tz + Math.cos(a) * 0.59 - Math.sin(a) * u, { rx: Math.PI / 2, ry: a }); } }
+  K.loft(white, SQ, [[4.9, 0.68], [5.0, 0.68]], { z: tz });
+  K.loft(red, SQ, [[5.0, 0.42], [5.42, 0.42]], { z: tz });
+  K.loft(white, SQ, [[5.42, 0.5], [5.5, 0.5]], { z: tz });
+  K.at(0, 0, tz, 0);
+  K.skirt(roof, { hu: 0.5, hv: 0.5, iu: 0.04, iv: 0.04, h: 0.5, y: 5.5, p: 1.3, cell: 0.2 });
+  K.cyl(white, 0.012, 0.02, 0.6, 6, 0, 6.3, 0);
+  K.at(0, 0, 0, 0);
+  K.done();
+};
+
+// ---------------------------------------------------------------- 艋舺龍山寺
+// 三進四合院：前殿（三川殿）、中間的正殿、後殿，左右兩道護龍上有鐘樓與鼓樓。橘紅屋瓦、燕尾脊，正殿是重簷歇山頂。
+LM.longshan = (c, S) => {
+  const K = Kit(c), tt = tileTex(), hu = S.hu, hv = S.hv;
+  const ww = winTex('temple', { nx: 6, ny: 1, frame: '#7c1d14', glass: ['#3a1d12', '#b98b2a', '#4a2415'], gx: 0.3, gy: 0.2, lit: 0.6, litCols: ['#ffcf7a', '#ffb95a'], seed: 23 });
+  const m = {
+    base: c.stdMat(0.72, 0.7, 0.65, { roughness: 0.85 }, [0.25, 0.22, 0.17]),
+    wall: c.stdMat(1, 0.95, 0.9, { roughness: 0.7, map: ww.map, emissiveMap: ww.emis }, LIT), cell: [0.9, 0.36],
+    col: c.stdMat(0.62, 0.12, 0.08, { roughness: 0.65 }, [0.5, 0.14, 0.05]),
+    beam: c.stdMat(0.16, 0.38, 0.36, { roughness: 0.6 }, [0.06, 0.16, 0.14]),
+    tile: c.stdMat(0.88, 0.4, 0.17, { roughness: 0.5, map: tt }, [0.24, 0.1, 0.03]),
+    tileD: c.stdMat(0.66, 0.28, 0.1, { side: T.DoubleSide, roughness: 0.55 }, [0.2, 0.08, 0.02]),
+    ridge: c.stdMat(0.2, 0.52, 0.42, { roughness: 0.5 }, [0.08, 0.24, 0.18]),
+  };
+  const stone = m.base, A = S.angle;
+  const at = (x, z, ry) => K.at(x, 0, z, ry || 0);
+  K.box(stone, hu * 2, 0.06, hv * 2, 0, 0.03, 0);
+  at(0, hv - 0.6); hall(K, m, { hu: 1.15, hv: 0.5, H: 0.42, nu: 4, r: 0.028, ov: 0.26, gh: 0.3, swallow: true, dbl: true, H2: 0.1 });       // 前殿中央
+  for (const sx of [-1, 1]) { at(sx * 1.85, hv - 0.6); hall(K, m, { hu: 0.55, hv: 0.42, H: 0.36, nu: 2, r: 0.024, ov: 0.2, gh: 0.22, swallow: true }); }   // 兩側的龍門、虎門
+  at(0, 0.1); hall(K, m, { hu: 1.0, hv: 0.9, y0: 0.2, H: 0.55, nu: 5, nv: 5, r: 0.032, ov: 0.36, gh: 0.42, dbl: true, H2: 0.16, swallow: true });           // 正殿
+  K.stairs(stone, 0.6, 0.2, 3, 0.07, 0, 0, 1.14);
+  at(0, -hv + 0.65); hall(K, m, { hu: 1.9, hv: 0.52, H: 0.44, nu: 8, r: 0.026, ov: 0.24, gh: 0.3, swallow: true });                                     // 後殿
+  for (const sx of [-1, 1]) {
+    at(sx * (hu - 0.38), 0, Math.PI / 2); hall(K, m, { hu: hv - 1.3, hv: 0.3, H: 0.34, nu: 10, r: 0.02, ov: 0.14, gh: 0.16 });                           // 護龍
+    // 鐘樓、鼓樓：六角形的樓閣，兩層屋簷
+    at(sx * (hu - 0.38), 0.5);
+    K.cyl(m.col, 0.3, 0.32, 0.5, 6, 0, 0.75, 0, { flat: true });
+    K.lathe(m.tile, [[0.56, 0.98], [0.5, 0.96], [0.36, 1.04], [0.28, 1.14]], 6, 0, 0, 0, { flat: true, cell: [18, 1] });
+    K.cyl(m.col, 0.22, 0.24, 0.2, 6, 0, 1.22, 0, { flat: true });
+    K.lathe(m.tile, [[0.46, 1.34], [0.4, 1.32], [0.22, 1.46], [0.08, 1.68], [0.02, 1.8]], 6, 0, 0, 0, { flat: true, cell: [18, 1] });
+    K.add(m.ridge, new T.SphereGeometry(0.04, 8, 6), 0, 1.82, 0);
+  }
+  at(0, 0);
+  K.done();
+};
+
+// ---------------------------------------------------------------- 故宮博物院
+// 依山而建的宮殿式建築：米黃色牆面、藍綠琉璃瓦、橘黃屋脊；中央正館加四個角樓，前面是層層台階與欄杆。
+LM.npm = (c, S) => {
+  const K = Kit(c), tt = tileTex(), hu = S.hu, hv = S.hv;
+  const ww = winTex('npm', { nx: 8, ny: 3, frame: '#e2d5b0', glass: ['#e2d5b0', '#5a5348', '#e2d5b0', '#4c463d'], gx: 0.6, gy: 0.5, lit: 0.25, seed: 12 });
+  const wall = c.stdMat(1, 1, 1, { roughness: 0.75, map: ww.map, emissiveMap: ww.emis }, LIT);
+  const cream = c.stdMat(0.9, 0.86, 0.72, { roughness: 0.75 }, [0.4, 0.34, 0.2]);
+  const tile = c.stdMat(0.2, 0.56, 0.5, { roughness: 0.45, map: tt }, [0.05, 0.16, 0.14]);
+  const tileD = c.stdMat(0.12, 0.38, 0.34, { side: T.DoubleSide, roughness: 0.5 }, [0.04, 0.12, 0.1]);
+  const ridge = c.stdMat(0.92, 0.62, 0.16, { roughness: 0.45 }, [0.4, 0.26, 0.04]);
+  const stone = c.stdMat(0.86, 0.85, 0.8, { roughness: 0.8 }, [0.28, 0.26, 0.2]);
+  const dark = c.stdMat(0.12, 0.1, 0.09, { roughness: 0.5 }, [0.7, 0.5, 0.25]);
+  const cell = [2.0, 1.2];
+  // 兩層平台與正面的大階梯
+  K.box(stone, hu * 2, 3.5, hv * 2, 0, -1.25, 0);                                             // 往下多蓋一截，坡地上才不會懸空
+  K.ring(cream, hu - 0.05, hv - 0.05, 0.5, 0.1, 0.05);
+  K.box(stone, hu * 1.7, 0.3, hv * 1.5, 0, 0.65, -hv * 0.1);
+  K.ring(cream, hu * 0.85 - 0.05, hv * 0.75 - 0.05, 0.8, 0.09, 0.04);
+  K.stairs(stone, 2.6, 0.5, 6, 0.16, 0, 0, hv);
+  K.stairs(stone, 2.0, 0.3, 4, 0.12, 0, 0.5, hv * 0.65);
+  // 一個館體：牆、收邊的綠瓦短簷
+  const block = (x, z, bu, bv, h) => {
+    K.box(wall, bu * 2, h, bv * 2, x, 0.8 + h / 2, z, { cell });
+    K.box(cream, bu * 2 + 0.08, 0.12, bv * 2 + 0.08, x, 0.86, z);
+    K.at(x, 0, z, 0);
+    K.skirt(tile, { hu: bu + 0.22, hv: bv + 0.22, iu: bu - 0.12, iv: bv - 0.12, h: 0.26, y: 0.8 + h, lift: 0.08, fascia: tileD, ridge, ridgeR: 0.03, ns: 3, nt: 6, cell: 0.2, soffit: 0.9 });
+    K.at(0, 0, 0, 0);
+    K.box(cream, bu * 2 - 0.26, 0.1, bv * 2 - 0.26, x, 0.8 + h + 0.28, z);
+  };
+  const mu = hu * 0.5, mv = hv * 0.4, mz = -hv * 0.12;
+  block(0, mz, mu, mv, 2.0);
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+    const x = sx * hu * 0.66, z = mz + sz * hv * 0.36, bu = hu * 0.2, bv = hv * 0.24;
+    block(x, z, bu, bv, 1.5);
+    block(sx * hu * 0.5, z, hu * 0.1, bv * 0.7, 1.2);                       // 連到正館的廊
+    // 角樓上的攢尖頂小亭
+    K.box(wall, bu * 1.1, 0.4, bv * 1.1, x, 2.3 + 0.38, z, { cell });
+    K.at(x, 0, z, 0);
+    K.skirt(tile, { hu: bu * 0.8, hv: bv * 0.8, iu: 0.03, iv: 0.03, h: 0.5, y: 2.88, lift: 0.1, p: 1.5, fascia: tileD, ridge, ridgeR: 0.03, ns: 5, nt: 6, cell: 0.2 });
+    K.add(ridge, new T.SphereGeometry(0.07, 8, 6), 0, 3.42, 0);
+    K.at(0, 0, 0, 0);
+  }
+  // 正館屋頂上的大殿：一圈柱子、廡殿頂、橘黃正脊
+  K.at(0, 2.2, mz, 0);
+  const m = { base: cream, wall, cell, col: cream, beam: tileD, tile, tileD, ridge };
+  hall(K, m, { hu: mu * 0.62, hv: mv * 0.6, y0: 0.9, H: 0.6, nu: 8, nv: 4, r: 0.05, ov: 0.4, gh: 0.7, hip: true, cell: 0.2 });
+  K.at(0, 0, 0, 0);
+  // 正面入口：三個拱門
+  for (const x of [-0.7, 0, 0.7]) { K.box(dark, 0.4, 0.7, 0.06, x, 0.8 + 0.35, mz + mv + 0.01); K.cyl(dark, 0.2, 0.2, 0.06, 12, x, 1.5, mz + mv + 0.01, { rx: Math.PI / 2 }); }
+  K.done();
+};
+
+// ---------------------------------------------------------------- 臺北表演藝術中心
+// 中央一個抬高的玻璃方塊，三個劇場從三面伸出去：東邊是一顆銀色的球（球劇場），南北各一個深色的方盒。
+LM.tpac = (c, S) => {
+  const K = Kit(c), hu = S.hu, hv = S.hv;
+  const gw = winTex('tpac', { nx: 16, ny: 2, frame: '#9fb8b4', glass: ['#7fa7a4', '#8cb4b0', '#74a09d', '#98beba'], gx: 0.1, gy: 0.06, lit: 0.5, litCols: ['#fff1c9', '#ffe2a0', '#d9f2ff'], seed: 41 });
+  const glass = c.stdMat(1, 1, 1, { roughness: 0.25, metalness: 0.15, map: gw.map, emissiveMap: gw.emis }, LIT);
+  const metal = c.stdMat(0.36, 0.38, 0.4, { roughness: 0.5, metalness: 0.4, map: lineTex('panel', 6, 6, '#ffffff', '#b8bcc0', 2) }, [0.08, 0.09, 0.1]);
+  const ball = c.stdMat(0.82, 0.84, 0.86, { roughness: 0.3, metalness: 0.55, map: lineTex('dome', 4, 4, '#ffffff', '#a9afb8', 3) }, [0.2, 0.22, 0.26]);
+  const core = c.stdMat(0.2, 0.24, 0.27, { roughness: 0.4 }, [0.6, 0.5, 0.3]);
+  const stone = c.stdMat(0.7, 0.7, 0.68, { roughness: 0.8 }, [0.2, 0.2, 0.18]);
+  K.box(stone, hu * 2 + 3, 0.1, hv * 2 + 3, 0, 0.05, 0);
+  K.box(core, hu * 1.3, 1.1, hv * 1.3, 0, 0.6, 0);                                           // 底層內縮，方塊像是浮起來
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) K.box(metal, 0.3, 1.1, 0.3, sx * (hu - 0.3), 0.6, sz * (hv - 0.3));
+  K.box(glass, hu * 2, 4.4, hv * 2, 0, 1.1 + 2.2, 0, { cell: [3.2, 2.2] });
+  K.box(metal, hu * 2 + 0.06, 0.14, hv * 2 + 0.06, 0, 5.56, 0);
+  K.box(metal, hu * 1.2, 0.5, hv * 1.2, 0, 5.85, 0);
+  // 球劇場
+  K.add(ball, new T.SphereGeometry(2.25, 32, 20), hu + 0.9, 3.25, 0);
+  K.cyl(core, 0.5, 0.7, 1.3, 12, hu + 1.0, 0.65, 0);
+  // 南北兩個劇場盒：底面斜斜地往外抬高
+  const boxT = (sz, w, d, h, y) => {
+    const z0 = sz * hv, z1 = sz * (hv + d), P = [[-w, y + 0.5, z0], [w, y + 0.5, z0], [w, y, z1], [-w, y, z1]].map((q) => [q[0], q[1] - (q[2] === z0 ? 0.5 : 0), q[2]]);
+    K.box(metal, w * 2, h, d, 0, y + 0.5 + h / 2, sz * (hv + d / 2), { cell: [1.5, 1.5] });
+    K.box(metal, w * 2, 0.5, d * 0.6, 0, y + 0.25, sz * (hv + d * 0.3), { cell: [1.5, 1.5] });
+    K.box(core, w * 0.5, y + 0.2, 0.4, 0, (y + 0.2) / 2, sz * (hv + d * 0.75));
+  };
+  boxT(1, 1.9, 2.9, 2.6, 1.3);
+  boxT(-1, 2.2, 3.4, 3.0, 1.2);
+  K.done();
+};
+
+// ---------------------------------------------------------------- 國立臺灣博物館
+// 1915 年的希臘復古式建築：正面六根大柱撐起三角形山牆，中央是高起的圓頂，兩端各有一座凸出的翼樓。
+LM.ntm = (c, S) => {
+  const K = Kit(c), hu = S.hu, hv = S.hv, H = 1.25;
+  const ww = winTex('ntm', { nx: 8, ny: 2, frame: '#d9d2c0', glass: ['#3a3f45', '#444a50', '#31363c'], gx: 0.55, gy: 0.3, lit: 0.5, seed: 6 });
+  const wall = c.stdMat(1, 1, 1, { roughness: 0.75, map: ww.map, emissiveMap: ww.emis }, LIT);
+  const stone = c.stdMat(0.86, 0.83, 0.75, { roughness: 0.75 }, [0.45, 0.4, 0.3]);
+  const dome = c.stdMat(0.3, 0.4, 0.38, { roughness: 0.5, metalness: 0.2 }, [0.08, 0.12, 0.11]);
+  const dark = c.stdMat(0.1, 0.1, 0.12, { roughness: 0.5 }, [0.7, 0.55, 0.3]);
+  K.box(stone, hu * 2 + 0.1, 0.22, hv * 2 + 0.1, 0, 0.11, 0);
+  K.box(wall, hu * 2, H, hv * 1.7, 0, 0.22 + H / 2, 0, { cell: [1.6, H] });
+  K.box(stone, hu * 2 + 0.06, 0.14, hv * 1.7 + 0.06, 0, 0.22 + H + 0.07, 0);
+  K.box(stone, hu * 2 - 0.1, 0.1, hv * 1.7 - 0.1, 0, 0.22 + H + 0.19, 0);
+  for (const sx of [-1, 1]) {                                                               // 兩端的翼樓
+    K.box(wall, 1.3, H + 0.1, hv * 2.1, sx * (hu - 0.65), 0.22 + (H + 0.1) / 2, 0, { cell: [1.6, H] });
+    K.box(stone, 1.38, 0.16, hv * 2.1 + 0.08, sx * (hu - 0.65), 0.22 + H + 0.18, 0);
+    for (const u of [-0.42, 0.42]) for (const sz of [-1, 1]) K.box(stone, 0.12, H, 0.08, sx * (hu - 0.65) + u, 0.22 + H / 2, sz * hv * 1.06);
+  }
+  // 正面門廊：台階、六根柱子、三角形山牆
+  const pz = hv * 0.85 + 0.5;
+  K.box(stone, 2.3, 0.22, 1.0, 0, 0.11, pz);
+  K.stairs(stone, 2.0, 0.22, 4, 0.08, 0, 0, pz + 0.5);
+  for (let i = 0; i < 6; i++) K.rod(stone, V3(L(-0.95, 0.95, i / 5), 0.22, pz + 0.36), V3(L(-0.95, 0.95, i / 5), 0.22 + H * 0.92, pz + 0.36), 0.065);
+  K.box(stone, 2.2, 0.16, 1.0, 0, 0.22 + H, pz);
+  K.at(0, 0, pz, Math.PI / 2);
+  K.gable(stone, stone, { hu: 0.5, hv: 1.1, h: 0.36, y: 0.3 + H, over: 0, p: 1 });
+  K.at(0, 0, 0, 0);
+  K.box(dark, 0.9, 0.8, 0.06, 0, 0.62, hv * 0.85 + 0.02);
+  // 中央圓頂：方形基座、一圈柱子的鼓座、圓頂與頂上的小亭
+  K.box(stone, 1.9, 0.5, 1.9, 0, 0.22 + H + 0.35, 0);
+  K.cyl(stone, 0.78, 0.82, 0.5, 24, 0, 0.22 + H + 0.85, 0);
+  for (let i = 0; i < 16; i++) { const a = i / 16 * Math.PI * 2; K.rod(stone, V3(Math.sin(a) * 0.86, 0.22 + H + 0.6, Math.cos(a) * 0.86), V3(Math.sin(a) * 0.86, 0.22 + H + 1.08, Math.cos(a) * 0.86), 0.03); }
+  K.cyl(stone, 0.92, 0.92, 0.07, 24, 0, 0.22 + H + 1.12, 0);
+  K.add(dome, new T.SphereGeometry(0.84, 24, 10, 0, Math.PI * 2, 0, Math.PI / 2), 0, 0.22 + H + 1.15, 0, { sy: 0.85 });
+  K.cyl(stone, 0.1, 0.12, 0.2, 10, 0, 0.22 + H + 1.95, 0);
+  K.add(dome, new T.SphereGeometry(0.1, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2), 0, 0.22 + H + 2.05, 0);
+  K.done();
+};
+
+// ---------------------------------------------------------------- 西門紅樓
+// 1908 年的紅磚市場：東邊是八角形的兩層樓（八角樓），西邊接一棟十字形的長屋（十字樓）。紅磚配白色橫帶，深色屋頂。
+LM.redhouse = (c, S) => {
+  const K = Kit(c);
+  const bw = winTex('brick2', { nx: 4, ny: 2, frame: '#a43c2c', glass: ['#2b2f36', '#3a3e45'], gx: 0.6, gy: 0.45, lit: 0.6, bandEvery: 1, band: '#e9e2d3', seed: 18 });
+  const brick = c.stdMat(1, 1, 1, { roughness: 0.75, map: bw.map, emissiveMap: bw.emis }, LIT);
+  const white = c.stdMat(0.9, 0.87, 0.8, { roughness: 0.7 }, [0.5, 0.45, 0.35]);
+  const roof = c.stdMat(0.42, 0.4, 0.38, { roughness: 0.6, map: tileTex() }, [0.07, 0.07, 0.06]);
+  const roofD = c.stdMat(0.3, 0.29, 0.28, { side: T.DoubleSide, roughness: 0.65 }, [0.06, 0.06, 0.05]);
+  const R = 1.2, o8 = { ry: Math.PI / 8, flat: true };
+  K.cyl(brick, R, R, 1.2, 8, 0, 0.6, 0, Object.assign({ cell: [0.9, 0.6] }, o8));
+  K.cyl(white, R * 1.04, R * 1.04, 0.07, 8, 0, 1.23, 0, o8);
+  K.lathe(roof, [[R * 1.12, 1.26], [R * 0.8, 1.52], [R * 0.42, 1.84], [0.22, 1.96]], 8, 0, 0, 0, { ry: Math.PI / 8, flat: true, cell: [32, 2] });
+  K.cyl(white, 0.2, 0.22, 0.2, 8, 0, 2.04, 0, o8);                                           // 屋頂上的通風塔
+  K.lathe(roof, [[0.3, 2.14], [0.02, 2.36]], 8, 0, 0, 0, o8);
+  for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4; K.box(white, 0.26, 0.2, 0.2, Math.sin(a) * R * 0.84, 1.5, Math.cos(a) * R * 0.84, { ry: a }); K.box(roofD, 0.3, 0.04, 0.26, Math.sin(a) * R * 0.84, 1.62, Math.cos(a) * R * 0.84, { ry: a }); }   // 八面的老虎窗
+  K.box(white, 0.6, 0.9, 0.2, R * 0.92 + 0.05, 0.45, 0, { ry: Math.PI / 2 });                // 朝東的入口
+  // 十字樓：長屋順著 -x 延伸，中段一道橫向的短翼
+  const nave = (x0, x1, w, h) => { K.box(brick, x1 - x0, h, w * 2, (x0 + x1) / 2, h / 2, 0, { cell: [0.9, h] }); K.at((x0 + x1) / 2, 0, 0, 0); K.gable(roof, brick, { hu: (x1 - x0) / 2, hv: w + 0.06, h: 0.42, y: h, over: 0.04, ridge: roofD, ridgeH: 0.03, ridgeW: 0.04, p: 1 }); K.at(0, 0, 0, 0); };
+  nave(-7.9, -R * 0.9, 0.5, 0.72);
+  K.at(-5.7, 0, 0, Math.PI / 2);
+  K.box(brick, 4.8, 0.72, 1.0, 0, 0.36, 0, { cell: [0.9, 0.72] });
+  K.gable(roof, brick, { hu: 2.4, hv: 0.56, h: 0.42, y: 0.72, over: 0.04, ridge: roofD, ridgeH: 0.03, ridgeW: 0.04, p: 1 });
+  K.at(0, 0, 0, 0);
+  K.done();
+};
+
+// ---------------------------------------------------------------- 臺北南山廣場
+// 272 公尺的玻璃帷幕大樓，在 101 東邊。塔身往上漸漸收窄，頂端像雙手合十；東側是較矮的商場。
+LM.nanshan = (c, S) => {
+  const K = Kit(c), hu = S.hu, hv = S.hv;
+  const gw = winTex('nanshan', { nx: 8, ny: 8, frame: '#9fb3c4', glass: ['#5d7f9c', '#6789a5', '#557792', '#7093ae'], gx: 0.14, gy: 0.2, lit: 0.36, litCols: ['#ffe9b0', '#fff6dc', '#c9ecff'], seed: 51 });
+  const glass = c.stdMat(1, 1, 1, { roughness: 0.22, metalness: 0.25, map: gw.map, emissiveMap: gw.emis }, LIT);
+  const fin = c.stdMat(0.8, 0.83, 0.86, { roughness: 0.4, metalness: 0.3 }, [0.3, 0.32, 0.36]);
+  const dark = c.stdMat(0.16, 0.2, 0.25, { roughness: 0.4 }, [0.4, 0.42, 0.5]);
+  const stone = c.stdMat(0.74, 0.74, 0.72, { roughness: 0.7 }, [0.24, 0.22, 0.18]);
+  const cell = [2.4, 3.2];
+  K.box(stone, hu * 2 + 0.1, 0.5, hv * 2 + 0.1, 0, 0.25, 0);
+  K.loft(glass, chamfer(0.06), [[0.5, hu, hv], [18.5, hu, hv], [24.5, hu * 0.7, hv * 0.9], [27.2, hu * 0.52, hv * 0.82]], { cell });
+  // 東西兩面中央的凹縫（合掌的指縫）與四個角的金屬收邊
+  for (const sx of [-1, 1]) {
+    K.box(dark, 0.08, 18.0, 0.5, sx * (hu + 0.01), 9.5, 0);
+    const P = [[sx * (hu + 0.02), 18.5, 0], [sx * (hu * 0.7 + 0.02), 24.5, 0], [sx * (hu * 0.52 + 0.02), 27.3, 0]];
+    for (let i = 0; i + 1 < P.length; i++) K.rod(dark, V3(...P[i]), V3(...P[i + 1]), 0.14);
+    for (const sz of [-1, 1]) K.rod(fin, V3(sx * hu * 0.97, 0.5, sz * hv * 0.97), V3(sx * hu * 0.97, 18.5, sz * hv * 0.97), 0.07);
+  }
+  K.loft(fin, chamfer(0.06), [[27.2, hu * 0.54, hv * 0.84], [27.34, hu * 0.54, hv * 0.84]]);
+  // 東側的商場：往東一階一階降低
+  for (const [x, w, h] of [[hu + 1.3, 1.3, 4.6], [hu + 3.8, 1.25, 3.6], [hu + 5.9, 0.9, 2.6]]) { K.box(glass, w * 2, h, 3.5, x, h / 2, 0.1, { cell }); K.box(fin, w * 2 + 0.06, 0.1, 3.56, x, h + 0.05, 0.1); }
+  K.done();
+};
+
+// ---------------------------------------------------------------- 行天宮
+// 供奉關聖帝君的廟：前殿五門、中間是天井與正殿、兩側迴廊；橘紅屋瓦、燕尾脊、紅柱。
+LM.xingtian = (c, S) => {
+  const K = Kit(c), tt = tileTex(), hu = S.hu, hv = S.hv;
+  const ww = winTex('temple2', { nx: 5, ny: 1, frame: '#8a2015', glass: ['#3a1d12', '#4a2415'], gx: 0.4, gy: 0.2, lit: 0.6, litCols: ['#ffcf7a', '#ffb95a'], seed: 29 });
+  const m = {
+    base: c.stdMat(0.8, 0.78, 0.72, { roughness: 0.85 }, [0.28, 0.25, 0.2]),
+    wall: c.stdMat(1, 0.96, 0.92, { roughness: 0.7, map: ww.map, emissiveMap: ww.emis }, LIT), cell: [1.2, 0.5],
+    col: c.stdMat(0.66, 0.12, 0.08, { roughness: 0.65 }, [0.5, 0.14, 0.05]),
+    beam: c.stdMat(0.8, 0.6, 0.2, { roughness: 0.6 }, [0.3, 0.2, 0.05]),
+    tile: c.stdMat(0.9, 0.44, 0.16, { roughness: 0.5, map: tt }, [0.24, 0.1, 0.03]),
+    tileD: c.stdMat(0.68, 0.3, 0.1, { side: T.DoubleSide, roughness: 0.55 }, [0.2, 0.08, 0.02]),
+    ridge: c.stdMat(0.72, 0.2, 0.12, { roughness: 0.55 }, [0.3, 0.08, 0.04]),
+  };
+  K.box(m.base, hu * 2, 0.08, hv * 2, 0, 0.04, 0);
+  K.ring(m.ridge, hu - 0.04, hv - 0.04, 0.08, 0.3, 0.08);
+  K.ring(m.tileD, hu - 0.04, hv - 0.04, 0.38, 0.05, 0.14);                                                                     // 紅色圍牆
+  K.at(0, 0, hv - 0.75, 0); hall(K, m, { hu: 1.3, hv: 0.6, H: 0.6, nu: 4, r: 0.04, ov: 0.32, gh: 0.36, swallow: true, dbl: true, H2: 0.12 });   // 前殿
+  for (const sx of [-1, 1]) { K.at(sx * 1.95, 0, hv - 0.75, 0); hall(K, m, { hu: 0.5, hv: 0.5, H: 0.5, nu: 2, r: 0.034, ov: 0.24, gh: 0.26, swallow: true }); }
+  K.at(0, 0, -hv + 1.15, 0); hall(K, m, { hu: 1.5, hv: 0.85, y0: 0.22, H: 0.72, nu: 6, nv: 3, r: 0.045, ov: 0.4, gh: 0.46, swallow: true, dbl: true, H2: 0.16 });   // 正殿
+  K.stairs(m.base, 1.0, 0.22, 3, 0.08, 0, 0, 1.1);
+  for (const sx of [-1, 1]) { K.at(sx * (hu - 0.42), 0, -0.2, Math.PI / 2); hall(K, m, { hu: hv - 1.6, hv: 0.3, H: 0.42, nu: 8, r: 0.028, ov: 0.16, gh: 0.18 }); }   // 兩側迴廊
+  K.at(0, 0, 0, 0);
+  K.done();
+};
+
 window.TT_LM = LM;
+window.TT_LM_SITES = SITES;
 window.TT_LMKIT = { Kit, winTex, tileTex, lineTex, chamfer, notch, SQ, face, bbox, LIT, L, V3 };
 })();

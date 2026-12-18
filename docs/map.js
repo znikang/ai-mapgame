@@ -471,7 +471,11 @@ const CITY_GATES = [
   { name: '小南門（重熙門）', x: -927.33, z: -408.12, hu: 0.75, hv: 0.62, angle: 2.714, first: [-926.45, -408.41], palace: true, sc: 0.9 },
 ];
 // 有專屬造型、要略過原本方塊的建築（用輪廓的第一個點判斷）
+// landmarks.js 另外補上的地標：把資料裡原本那幾棟拿掉
+const SITE_SKIP = [];
+for (const S of window.TT_LM_SITES || []) if (window.TT_LM && window.TT_LM[S.key]) for (const q of S.skip || []) SITE_SKIP.push(q);
 const isBridgeTower = (x, z) => {
+  for (const q of SITE_SKIP) if (Math.abs(x - q[0]) + Math.abs(z - q[1]) < 0.06) return true;
   if (Math.hypot(x - (DJ.ax + DJ.dx * DJ.tower), z - (DJ.az + DJ.dz * DJ.tower)) < 4) return true;
   for (const P of PALACES) if (Math.abs(x - P.first[0]) + Math.abs(z - P.first[1]) < 0.3) return true;
   for (const G of CITY_GATES) if (Math.abs(x - G.first[0]) + Math.abs(z - G.first[1]) < 0.3) return true;
@@ -562,9 +566,19 @@ function addCityGates() {
     addSprite(G.name, G.x, G.z, 'place', 2);
   }
 }
+function addSites() {
+  for (const S of window.TT_LM_SITES || []) {
+    if (!(window.TT_LM && window.TT_LM[S.key]) || !tileSet.has(Math.floor(S.x / TS) + '_' + Math.floor(S.z / TS))) continue;
+    const g = new T.Group();
+    g.position.set(S.x, coarseH(S.x, S.z) - 0.02, S.z);
+    g.rotation.y = S.angle;
+    if (lmDetail(S.key, g, S)) { scene.add(g); addSprite(S.name, S.x, S.z, 'place', 2); }
+  }
+}
 function addPalaces() {
   addGate();
   addCityGates();
+  addSites();
   for (const P of PALACES) {
     if (!tileSet.has(Math.floor(P.x / TS) + '_' + Math.floor(P.z / TS))) continue;
     const g = new T.Group(), box = (sx, sy, sz) => new T.BoxGeometry(sx, sy, sz);
