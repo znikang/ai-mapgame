@@ -6,7 +6,7 @@ window.TT_DISASTER = function (M) {
 'use strict';
 const API = 'https://tt-disaster.znikang-3b7.workers.dev';
 const T = M.T, $ = (id) => document.getElementById(id), clamp = M.clamp;
-const D = { on: false, alerts: null, districts: null, err: '', timer: 0, objs: [], open: null, last: 0 };
+const D = { on: false, alerts: null, districts: null, rain: null, showRain: true, err: '', timer: 0, objs: [], open: null, last: 0, rainMesh: null };
 const norm = (s) => String(s || '').replace(/台/g, '臺').replace(/\s/g, '');
 const esc = (s) => String(s || '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 // 沒附顏色的示警，依類型配色
@@ -31,6 +31,7 @@ async function load() {
     const r = await fetch(API + '/alerts', { cache: 'no-store' });
     if (!r.ok) throw new Error('HTTP ' + r.status);
     D.alerts = await r.json(); D.err = ''; D.last = Date.now();
+    try { const rr = await fetch(API + '/rain', { cache: 'no-store' }); D.rain = rr.ok ? await rr.json() : null; } catch (e) { D.rain = null; }
   } catch (e) { D.err = '暫時連不上資料來源（' + (e.message || e) + '）'; }
   if (D.on) { draw(); panel(); }
 }
@@ -112,6 +113,28 @@ function draw() {
     }
   }
 }
+// ---- 雨量站：每站一根柱子，高度和顏色看過去 1 小時雨量（氣象署自動雨量站，每 10 分鐘更新）----
+const RAINCOL = [[0.5, '#9fe6ff'], [2, '#3fb7ff'], [6, '#2b6cff'], [15, '#2fc24a'], [30, '#f5d020'], [50, '#ff8a1f'], [80, '#ff2d2d'], [1e9, '#c42bd6']];
+const rainCol = (mm) => { for (const [v, c] of RAINCOL) if (mm < v) return c; return '#c42bd6'; };
+const rainSt = () => (D.rain && D.rain.st ? D.rain.st.filter((s) => s[3] != null && s[1] > 24.66 && s[1] < 25.31 && s[2] > 121.27 && s[2] < 122.02) : []);   // 只留地圖範圍內（彭佳嶼等外島不算）
+function drawRain() {
+  const st = rainSt();
+  if (!D.rainMesh) {
+    D.rainMesh = new T.InstancedMesh(new T.CylinderGeometry(0.5, 0.5, 1, 12).translate(0, 0.5, 0), new T.MeshBasicMaterial({ transparent: true, opacity: 0.85, depthWrite: false }), 600);
+    D.rainMesh.frustumCulled = false; D.rainMesh.renderOrder = 22; D.rainMesh.count = 0;
+  }
+  if (!D.on || !D.showRain || !st.length) { if (D.rainMesh.parent) M.scene.remove(D.rainMesh); return; }
+  if (!D.rainMesh.parent) M.scene.add(D.rainMesh);
+  const m4 = new T.Matrix4(), q = new T.Quaternion(), c = new T.Color(), s = clamp(M.view.dist / 250, 0.4, 8);
+  let n = 0;
+  for (const [, la, lo, h1] of st) {
+    if (n >= 600) break;
+    const [x, z] = M.ll(lo, la), y = M.heightAt(x, z), mm = h1 || 0;
+    m4.compose(new T.Vector3(x, y, z), q, new T.Vector3(2.6 * s, (mm > 0 ? 2 + mm * 0.3 : 0.5) * s, 2.6 * s));
+    D.rainMesh.setMatrixAt(n, m4); D.rainMesh.setColorAt(n, c.set(mm > 0 ? rainCol(mm) : '#8a96a3')); n++;
+  }
+  D.rainMesh.count = n; D.rainMesh.instanceMatrix.needsUpdate = true; if (D.rainMesh.instanceColor) D.rainMesh.instanceColor.needsUpdate = true;
+}
 function frame(dt) {
   if (!D.on) return;
   const s = clamp(M.view.dist * 0.11, 3, 160);
@@ -119,6 +142,7 @@ function frame(dt) {
     if (o.sprite) { o.obj.position.set(o.x, M.heightAt(o.x, o.z) + s * 0.12, o.z); o.obj.scale.set(s, s * 0.1875, 1); }
     else { o.obj.material.uniforms.uT.value += dt; o.obj.material.uniforms.uH.value = clamp(M.view.dist * 0.05, 3, 80); }   // 光牆高度跟著鏡頭距離，拉遠也看得到
   }
+  drawRain();
   if (Date.now() - D.last > 60000 && !D.loading) { D.loading = true; load().finally(() => { D.loading = false; }); }
 }
 
@@ -127,6 +151,9 @@ function panel() {
   const A = D.alerts, el = $('disList');
   $('disMeta').innerHTML = D.err ? '<span style="color:#ff8d8d">' + esc(D.err) + '</span>'
     : A ? '平台最後更新 ' + esc(fmt(A.feedUpdated)) + '　全台有效示警 ' + A.total + ' 則，北北基相關 <b>' + A.items.length + '</b> 則' : '讀取中…';
+  const R = D.rain, rs = rainSt();
+  $('disRain').innerHTML = !R ? '雨量：尚無資料（伺服器每 10 分鐘更新一次）' : '雨量站 ' + rs.length + ' 站（觀測 ' + esc(fmt(R.time)) + '）　' +
+    (rs.some((s) => s[3] > 0) ? '過去 1 小時最大：' + rs.slice().sort((a, b) => b[3] - a[3]).slice(0, 3).map((s) => esc(s[0]) + ' <b>' + s[3] + '</b> mm').join('、') : '過去 1 小時都沒有下雨');
   if (!A) { el.innerHTML = ''; return; }
   if (!A.items.length) { el.innerHTML = '<div class="none">目前北北基沒有有效的災害示警。</div>'; return; }
   el.innerHTML = A.items.map((it, i) => {
@@ -148,11 +175,12 @@ $('disList').addEventListener('click', (e) => {
   if (it._c && D.open) { M.view.x = it._c[0]; M.view.z = it._c[1]; M.view.dist = Math.max(M.view.dist, 300); }
   panel();
 });
+$('disRainOn').addEventListener('change', (e) => { D.showRain = e.target.checked; });
 function toggle(on) {
   D.on = on;
   $('dis').style.display = on ? 'block' : 'none';
   $('disToggle').classList.toggle('on', on);
-  if (on) { panel(); load(); } else clear();
+  if (on) { panel(); load(); } else { clear(); drawRain(); }
 }
 $('disToggle').addEventListener('click', () => { toggle(!D.on); $('disToggle').blur(); });
 $('disClose').addEventListener('click', () => toggle(false));
