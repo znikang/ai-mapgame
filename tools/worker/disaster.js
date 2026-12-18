@@ -6,7 +6,9 @@
 //   GET /alerts    北北基相關的有效示警（地圖用）
 //   GET /districts 北北基與周邊的行政區界（事先放進 KV，不會變）
 //   GET /rain      雨量站
-//   GET /wx        氣象站（氣溫、濕度、風、天氣）
+//   GET /wx        氣象站（氣溫、濕度、風、天氣，整點）
+//   GET /syn       綜觀氣象站（天氣現象、能見度…，每 10 分鐘）
+//   GET /radar     雷達整合回波，只切地圖範圍（每 10 分鐘）
 // 只有內容變了才寫 KV（免費方案每天寫入 1,000 次）。
 const FEED = 'https://alerts.ncdr.nat.gov.tw/JSONAtomFeeds.ashx';
 const UA = { 'User-Agent': 'tt-map/1.0 (github.com/znikang/ai-mapgame)' };
@@ -140,6 +142,67 @@ async function updateWx(env) {
   return 'wx stations ' + out.length;
 }
 
+// 綜觀氣象站（每 10 分鐘）：天氣現象、能見度、日照、風、陣風、紫外線
+async function updateSyn(env) {
+  if (!env.CWA_KEY) return 'no key';
+  const r = await fetch('https://opendata.cwa.gov.tw/api/v1/rest/datastore/O-A0003-001?format=JSON&Authorization=' + encodeURIComponent(env.CWA_KEY), { headers: UA });
+  if (!r.ok) return 'syn ' + r.status;
+  const j = JSON.parse(await r.text());
+  const st = (j.records && j.records.Station) || [];
+  const num = (v) => { const n = +v; return isFinite(n) && n > -90 ? n : null; };
+  const out = []; let t = '';
+  for (const s of st) {
+    const g = s.GeoInfo || {};
+    if (!REGION.test(g.CountyName || '')) continue;
+    const co = (g.Coordinates || []).find((c) => /WGS84/i.test(c.CoordinateName)) || (g.Coordinates || [])[0];
+    if (!co) continue;
+    const w = s.WeatherElement || {};
+    if (s.ObsTime && s.ObsTime.DateTime > t) t = s.ObsTime.DateTime;
+    out.push([s.StationName, r5(+co.StationLatitude), r5(+co.StationLongitude), (w.Weather && w.Weather !== '-99') ? w.Weather : '', w.VisibilityDescription && w.VisibilityDescription !== '-99' ? w.VisibilityDescription : '', num(w.AirTemperature), num(w.RelativeHumidity), num(w.WindDirection), num(w.WindSpeed), w.GustInfo ? num(w.GustInfo.PeakGustSpeed) : null, num(w.UVIndex), num(w.SunshineDuration)]);
+  }
+  const val = JSON.stringify({ time: t, fields: ['name', 'lat', 'lon', 'weather', 'vis', 'temp', 'rh', 'wdir', 'wspd', 'gust', 'uv', 'sun'], st: out });
+  const old = await env.KV.get('syn');
+  if (old !== val) await env.KV.put('syn', val);
+  return 'syn stations ' + out.length;
+}
+
+// 雷達整合回波（O-A0059-001）：全台 921x881 格、約 9 MB 文字，只切出地圖這一塊（約 65x62 格）。
+// 格點從西南角（StartPointLongitude/Latitude）開始，先往東、再往北排（依欄位名稱推斷，下雨時再對照官方回波圖確認）。
+// 值：dBZ 四捨五入；-1 = 沒有回波，-2 = 雷達範圍外
+const RBOX = [121.25, 24.6, 122.05, 25.35];
+async function updateRadar(env) {
+  if (!env.CWA_KEY) return 'no key';
+  const r = await fetch('https://opendata.cwa.gov.tw/fileapi/v1/opendataapi/O-A0059-001?downloadType=WEB&format=JSON&Authorization=' + encodeURIComponent(env.CWA_KEY), { headers: UA });
+  if (!r.ok) return 'radar ' + r.status;
+  const txt = await r.text();
+  const head = txt.slice(0, 4000);
+  const g = (k) => { const m = head.match(new RegExp('"' + k + '"\\s*:\\s*"?([-0-9.]+)')); return m ? +m[1] : NaN; };
+  const lon0 = g('StartPointLongitude'), lat0 = g('StartPointLatitude'), res = g('GridResolution'), nx = g('GridDimensionX'), ny = g('GridDimensionY');
+  const tm = (head.match(/"DateTime"\s*:\s*"([^"]+)"/) || [])[1] || '';
+  let p = txt.indexOf('"content"');
+  p = txt.indexOf('"', txt.indexOf(':', p) + 1) + 1;
+  const c0 = Math.max(0, Math.floor((RBOX[0] - lon0) / res)), c1 = Math.min(nx - 1, Math.ceil((RBOX[2] - lon0) / res));
+  const r0 = Math.max(0, Math.floor((RBOX[1] - lat0) / res)), r1 = Math.min(ny - 1, Math.ceil((RBOX[3] - lat0) / res));
+  let pos = p;
+  for (let i = 0, skip = r0 * nx; i < skip; i++) pos = txt.indexOf(',', pos) + 1;
+  const W = c1 - c0 + 1, H = r1 - r0 + 1, v = new Array(W * H);
+  let mx = -999, wet = 0;
+  for (let rr = 0; rr < H; rr++) {
+    for (let i = 0; i < c0; i++) pos = txt.indexOf(',', pos) + 1;
+    for (let cc = 0; cc < W; cc++) {
+      const e = txt.indexOf(',', pos), n = parseFloat(txt.slice(pos, e));
+      const d = n > -90 ? Math.round(n) : (n < -500 ? -2 : -1);
+      v[rr * W + cc] = d; if (d > mx) mx = d; if (d >= 15) wet++;
+      pos = e + 1;
+    }
+    for (let i = c1 + 1; i < nx; i++) pos = txt.indexOf(',', pos) + 1;
+  }
+  const val = JSON.stringify({ time: tm, lon0: lon0 + c0 * res, lat0: lat0 + r0 * res, res, w: W, h: H, v });
+  const old = await env.KV.get('radar');
+  if (old !== val) await env.KV.put('radar', val);
+  return 'radar ' + W + 'x' + H + ' max ' + mx + ' wet ' + wet;
+}
+
 const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET', 'content-type': 'application/json; charset=utf-8' };
 export default {
   async fetch(req, env) {
@@ -153,18 +216,19 @@ export default {
       const body = JSON.stringify({ source: '國家災害防救科技中心 災害示警公開資料平台', feedUpdated: s.feedUpdated, total: Object.keys(s.items).length, items: list });
       return new Response(body, { headers: { ...CORS, 'cache-control': 'public, max-age=30' } });
     }
-    if (url.pathname === '/districts' || url.pathname === '/rain' || url.pathname === '/wx') {
+    if (url.pathname === '/districts' || url.pathname === '/rain' || url.pathname === '/wx' || url.pathname === '/syn' || url.pathname === '/radar') {
       const v = await env.KV.get(url.pathname.slice(1), { cacheTtl: url.pathname === '/districts' ? 3600 : 60 });
       return new Response(v || 'null', { headers: { ...CORS, 'cache-control': 'public, max-age=' + (url.pathname === '/districts' ? 86400 : 60) } });
     }
-    return new Response(JSON.stringify({ ok: true, paths: ['/alerts', '/districts', '/rain', '/wx'] }), { headers: CORS });
+    return new Response(JSON.stringify({ ok: true, paths: ['/alerts', '/districts', '/rain', '/wx', '/syn', '/radar'] }), { headers: CORS });
   },
   async scheduled(ev, env, ctx) {
     const log = [];
     try { log.push(await updateAlerts(env)); } catch (e) { log.push('alerts error ' + String(e).slice(0, 120)); }
     const m = new Date(ev.scheduledTime).getUTCMinutes();
     if (m % 10 === 3) { try { log.push(await updateRain(env)); } catch (e) { log.push('rain error ' + String(e).slice(0, 120)); } }
-    if (m % 10 === 6) { try { log.push(await updateWx(env)); } catch (e) { log.push('wx error ' + String(e).slice(0, 120)); } }
+    if (m % 10 === 6) { try { log.push(await updateWx(env)); } catch (e) { log.push('wx error ' + String(e).slice(0, 120)); } try { log.push(await updateSyn(env)); } catch (e) { log.push('syn error ' + String(e).slice(0, 120)); } }
+    if (m % 10 === 8) { try { log.push(await updateRadar(env)); } catch (e) { log.push('radar error ' + String(e).slice(0, 120)); } }
     console.log(log.join(' | '));
   },
 };

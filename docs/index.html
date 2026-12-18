@@ -59,7 +59,7 @@
   #disList .h { display: flex; gap: 8px; align-items: baseline; } #disList .h i { width: 10px; height: 10px; border-radius: 50%; flex: none; transform: translateY(1px); }
   #disList .s { color: var(--muted); font-size: 12.5px; margin: 2px 0 0 18px; } #disList .d { margin: 6px 0 0 18px; font-size: 13px; line-height: 1.55; } #disList .d a { color: #8ab4ff; }
   #wx { display: none; left: 10px; top: var(--topH, 64px); width: 340px; font-size: 14px; } #wx .row { display: flex; align-items: center; margin-bottom: 6px; } #wx .row b { font-size: 17px; } #wx .row button { padding: 5px 14px; } #wx .row button + button { margin-left: 6px; } #wxClose { margin-left: auto; padding: 2px 9px; }
-  #wx .hint { color: var(--muted); font-size: 12.5px; line-height: 1.55; } #wxMeta b { color: var(--text); } #wx .src { margin-top: 8px; } #wxToggle.on { background: #2f8fe0; color: #fff; }
+  #wx .hint { color: var(--muted); font-size: 12.5px; line-height: 1.55; } #wxMeta b { color: var(--text); } #wx .src { margin-top: 8px; } #wx .now { margin-bottom: 8px; color: var(--text); font-size: 13px; } #wx .now span { color: var(--muted); font-size: 12px; } #wx .now b { color: #8fd0ff; } #wxToggle.on { background: #2f8fe0; color: #fff; }
   #wx .legend { display: flex; align-items: center; flex-wrap: wrap; gap: 3px; font-size: 11px; color: var(--muted); margin-top: 8px; } #wx .legend span { width: 12px; height: 8px; border-radius: 2px; margin-left: 4px; }
   @media (max-width: 640px) { #wx { right: 10px; width: auto; top: 110px; } }
   #disList .none { color: var(--muted); padding: 10px 2px; } #disToggle.on { background: #e0702f; color: #fff; }
@@ -94,7 +94,7 @@
   <span id="stat"></span>
 </div>
 <div id="help" class="panel">左鍵拖曳：平移　右鍵拖曳：旋轉與俯仰　滾輪：縮放　WASD：平移　Q/E：旋轉　N：日夜切換</div>
-<div id="credit">v52　地圖資料 © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors　建築 © <a href="https://overturemaps.org" target="_blank" rel="noopener">Overture Maps Foundation</a></div>
+<div id="credit">v53　地圖資料 © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors　建築 © <a href="https://overturemaps.org" target="_blank" rel="noopener">Overture Maps Foundation</a></div>
 <div id="army" class="panel"><span id="armyInfo">紅 0 人 0 屋　藍 0 人 0 屋</span> <button id="dropRed" title="按下後點地圖放紅隊，再按一次取消">放紅隊</button> <button id="dropBlue" title="按下後點地圖放藍隊，再按一次取消">放藍隊</button> <button id="armyClear">清空</button></div>
 <div id="walk" class="panel"><span id="walkInfo">小人</span> <button id="walkGo" title="直接飛到他附近">偷看位置</button> <button id="walkFollow">跟著他</button></div>
 <div id="elec" class="panel">
@@ -114,6 +114,7 @@
 <div id="elecResult"></div>
 <div id="wx" class="panel">
   <div class="row"><b>氣象提示</b><button id="wxClose" title="關閉">✕</button></div>
+  <div id="wxNow" class="hint now"></div>
   <div class="row"><button id="wxMode_rain" class="on">雨量</button><button id="wxMode_temp">氣溫</button></div>
   <div id="wxMeta" class="hint">讀取中…</div>
   <div class="legend" id="wxLegendRain">過去 1 小時雨量：<span style="background:#dff3ff"></span>0<span style="background:#9fe6ff"></span>0.5<span style="background:#3fb7ff"></span>2<span style="background:#2b6cff"></span>6<span style="background:#2fc24a"></span>15<span style="background:#f5d020"></span>30<span style="background:#ff8a1f"></span>50<span style="background:#ff2d2d"></span>80<span style="background:#c42bd6"></span>mm</div>
@@ -184,8 +185,8 @@
 <div id="toast"></div>
 <div id="err"></div>
 <script src="three.global.js"></script>
-<script src="map.js?v=52"></script>
+<script src="map.js?v=53"></script>
 <script src="election.js?v=17"></script>
-<script src="disaster.js?v=7"></script>
+<script src="disaster.js?v=8"></script>
 </body>
 </html>

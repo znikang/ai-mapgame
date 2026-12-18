@@ -140,7 +140,7 @@ const WEATHERS = {
 let weather = 'clear';
 const NIGHT_U = { value: 0 };       // 給天空著色器用的日夜值（跟 NIGHT 同步）
 let DARK = false;                  // 現在算不算夜晚（決定路燈、車燈、地標打燈要不要開）
-const ENV = { csSun: { value: new T.Vector2(0.7, 0.86) }, csK: { value: 0.35 }, haze: { value: new T.Color(0.6, 0.7, 0.85) }, clear: { value: 1 }, time: { value: 0 }, cover: { value: 0.3 }, cloudCol: { value: col(1, 1, 1) }, fogK: 1, snow: { value: 0 } };   // snow：積雪程度，屋頂、地面、樹的著色器共用
+const ENV = { drift: { value: new T.Vector2(0.02, 0.008) }, csSun: { value: new T.Vector2(0.7, 0.86) }, csK: { value: 0.35 }, haze: { value: new T.Color(0.6, 0.7, 0.85) }, clear: { value: 1 }, time: { value: 0 }, cover: { value: 0.3 }, cloudCol: { value: col(1, 1, 1) }, fogK: 1, snow: { value: 0 } };   // snow：積雪程度，屋頂、地面、樹的著色器共用
 const NOISE_GLSL = `
 float hN(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float vN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -150,21 +150,21 @@ float fbm(vec2 p) { float a = 0.5, s = 0.0; for (int i = 0; i < 4; i++) { s += a
 // 雲影：跟低空雲層用同一張雜訊圖，沿著陽光方向投到地面，所以影子會跟著雲一起飄。
 // 地面、建築、樹的著色器都用這一段，三者的影子才會連成一片。
 const CLOUD_GLSL = `
-uniform float uCsTime; uniform float uCsCover; uniform vec2 uCsSun; uniform float uCsK;
+uniform float uCsTime; uniform float uCsCover; uniform vec2 uCsSun; uniform float uCsK; uniform vec2 uCsDrift;
 float cloudShade(vec3 wp) {
   if (uCsK <= 0.001) return 1.0;
-  vec2 p = (wp.xz + uCsSun * (130.0 - wp.y)) * 0.0045 + vec2(uCsTime * 0.02, uCsTime * 0.008);
+  vec2 p = (wp.xz + uCsSun * (130.0 - wp.y)) * 0.0045 + uCsTime * uCsDrift;
   return 1.0 - uCsK * smoothstep(0.58 - uCsCover * 0.2, 0.8 - uCsCover * 0.2, fbm(p));
 }
 `;
-function cloudUniforms(sh) { sh.uniforms.uCsTime = ENV.time; sh.uniforms.uCsCover = ENV.cover; sh.uniforms.uCsSun = ENV.csSun; sh.uniforms.uCsK = ENV.csK; }
+function cloudUniforms(sh) { sh.uniforms.uCsTime = ENV.time; sh.uniforms.uCsCover = ENV.cover; sh.uniforms.uCsSun = ENV.csSun; sh.uniforms.uCsK = ENV.csK; sh.uniforms.uCsDrift = ENV.drift; }
 const sky = new T.Mesh(
   new T.SphereGeometry(1, 24, 12),
   new T.ShaderMaterial({
     side: T.BackSide, depthWrite: false, depthTest: false, fog: false,
-    uniforms: { top: { value: DAY.top.clone() }, bottom: { value: DAY.sky.clone() }, uTime: ENV.time, uCover: ENV.cover, uCloud: ENV.cloudCol, uNight: NIGHT_U, uClear: ENV.clear, uHaze: ENV.haze, uSun: { value: new T.Vector3(0.5, 0.72, 0.62).normalize() } },
+    uniforms: { uDrift: ENV.drift, top: { value: DAY.top.clone() }, bottom: { value: DAY.sky.clone() }, uTime: ENV.time, uCover: ENV.cover, uCloud: ENV.cloudCol, uNight: NIGHT_U, uClear: ENV.clear, uHaze: ENV.haze, uSun: { value: new T.Vector3(0.5, 0.72, 0.62).normalize() } },
     vertexShader: 'varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-    fragmentShader: 'uniform vec3 top; uniform vec3 bottom; uniform float uTime; uniform float uCover; uniform vec3 uCloud; uniform float uNight; uniform float uClear; uniform vec3 uSun; uniform vec3 uHaze; varying vec3 vP;' + NOISE_GLSL + `
+    fragmentShader: 'uniform vec2 uDrift; uniform vec3 top; uniform vec3 bottom; uniform float uTime; uniform float uCover; uniform vec3 uCloud; uniform float uNight; uniform float uClear; uniform vec3 uSun; uniform vec3 uHaze; varying vec3 vP;' + NOISE_GLSL + `
       void main(){
         vec3 d = normalize(vP);
         float h = clamp(d.y * 1.6, 0.0, 1.0);
@@ -181,7 +181,7 @@ const sky = new T.Mesh(
         }
         if (d.y > 0.015) {
           // 把天球投影到一個平面上畫雲，越靠近地平線越淡
-          vec2 uv = d.xz / (d.y + 0.12) * 1.3 + vec2(uTime * 0.012, uTime * 0.005);
+          vec2 uv = d.xz / (d.y + 0.12) * 1.3 + uTime * uDrift * 0.6;
           float n = fbm(uv);
           float a = smoothstep(0.78 - uCover * 0.5, 1.0 - uCover * 0.42, n) * smoothstep(0.015, 0.16, d.y);
           c = mix(c, uCloud * (0.82 + 0.18 * n), a * (0.55 + 0.45 * uCover));
@@ -198,11 +198,11 @@ const cloudLayer = new T.Mesh(
   new T.PlaneGeometry(1, 1),
   new T.ShaderMaterial({
     transparent: true, depthWrite: false, fog: false, side: T.DoubleSide,
-    uniforms: { uTime: ENV.time, uCover: ENV.cover, uCloud: ENV.cloudCol, uFade: { value: 1 } },
+    uniforms: { uDrift: ENV.drift, uTime: ENV.time, uCover: ENV.cover, uCloud: ENV.cloudCol, uFade: { value: 1 } },
     vertexShader: 'varying vec3 vW; varying vec2 vU; void main(){ vU = uv; vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
-    fragmentShader: 'uniform float uTime; uniform float uCover; uniform vec3 uCloud; uniform float uFade; varying vec3 vW; varying vec2 vU;' + NOISE_GLSL + `
+    fragmentShader: 'uniform vec2 uDrift; uniform float uTime; uniform float uCover; uniform vec3 uCloud; uniform float uFade; varying vec3 vW; varying vec2 vU;' + NOISE_GLSL + `
       void main(){
-        vec2 p = vW.xz * 0.0045 + vec2(uTime * 0.02, uTime * 0.008);
+        vec2 p = vW.xz * 0.0045 + uTime * uDrift;
         float n = fbm(p);
         float a = smoothstep(0.58 - uCover * 0.2, 0.8 - uCover * 0.2, n);
         float edge = 1.0 - smoothstep(0.3, 0.5, length(vU - 0.5));
@@ -229,16 +229,21 @@ const rain = (() => {
   g.setAttribute('aTip', new T.BufferAttribute(tip, 1));
   const m = new T.ShaderMaterial({
     transparent: true, depthWrite: false, fog: false,
-    uniforms: { uTime: ENV.time, uCenter: { value: new T.Vector3() }, uSize: { value: 100 }, uCol: { value: col(0.8, 0.85, 0.92) }, uDense: { value: 0.42 }, uWind: { value: 0 } },
-    vertexShader: `attribute float aTip; uniform float uTime; uniform vec3 uCenter; uniform float uSize; uniform float uDense; uniform float uWind; varying float vA;
+    uniforms: { uTime: ENV.time, uCenter: { value: new T.Vector3() }, uSize: { value: 100 }, uCol: { value: col(0.8, 0.85, 0.92) }, uDense: { value: 0.42 }, uWind: { value: 0 }, uWDir: { value: new T.Vector2(1, 0) }, uMask: { value: null }, uMaskOn: { value: 0 }, uMaskBox: { value: new T.Vector4(0, 0, 1, 1) } },
+    vertexShader: `attribute float aTip; uniform float uTime; uniform vec3 uCenter; uniform float uSize; uniform float uDense; uniform float uWind; uniform vec2 uWDir; uniform sampler2D uMask; uniform float uMaskOn; uniform vec4 uMaskBox; varying float vA;
       void main(){
         vec3 p = position;
         float on = step(position.z, uDense);
         p.y = fract(p.y - uTime * (1.1 + p.x * 0.5) * (1.0 + uWind * 0.4));
-        p.x = fract(p.x + uTime * uWind * 0.35);
+        p.xz = fract(p.xz + uTime * uWind * 0.35 * uWDir);   // 雨順著風飄
         vec3 w = uCenter + (p - vec3(0.5, 0.0, 0.5)) * vec3(uSize, uSize * 0.8, uSize);
-        w.y += aTip * uSize * 0.03; w.x += aTip * uSize * (0.006 + uWind * 0.03);
+        w.y += aTip * uSize * 0.03; w.xz -= aTip * uSize * (0.006 + uWind * 0.03) * uWDir;
         vA = (0.38 - aTip * 0.28) * on;
+        if (uMaskOn > 0.5) {                                   // 雷達回波：只有真的有雨的地方才下
+          vec2 mu = vec2((w.x - uMaskBox.x) / (uMaskBox.z - uMaskBox.x), (w.z - uMaskBox.y) / (uMaskBox.w - uMaskBox.y));
+          float m = (mu.x < 0.0 || mu.y < 0.0 || mu.x > 1.0 || mu.y > 1.0) ? 0.0 : texture2D(uMask, mu).r;
+          vA *= smoothstep(0.02, 0.25, m) * (0.6 + 0.6 * m);
+        }
         gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.0);
       }`,
     fragmentShader: 'uniform vec3 uCol; varying float vA; void main(){ gl_FragColor = vec4(uCol, vA); }',
@@ -3609,7 +3614,7 @@ function start() {
   applyQuality(quality, false);
   try { walkerInit(); armyInit(); } catch (e) { console.warn('[MAP] walker failed: ' + e.message); }
   // 給其他模式（election.js）用的介面：地圖的資料與幾個工具函式
-  window.TTMAP = { T, scene, view, tiles, OV, ARMY, OWN, CAP, FLAGS, TEAM_COL, WALKER, heightAt, tileCentres, screenToGround, toast, inWater, clamp, col, setWeather, getWeather: () => weather, setTime, getHour: () => HOUR, rainU: rain.material.uniforms, ll: (lon, lat) => [(lon - INDEX.lon0) * INDEX.kx, (INDEX.lat0 - lat) * INDEX.kz], ts: () => TS, onFrame: [], onClick: null };
+  window.TTMAP = { T, scene, view, tiles, OV, ARMY, OWN, CAP, FLAGS, TEAM_COL, WALKER, heightAt, tileCentres, screenToGround, toast, inWater, clamp, col, setWeather, getWeather: () => weather, setTime, getHour: () => HOUR, rainU: rain.material.uniforms, drift: ENV.drift, ll: (lon, lat) => [(lon - INDEX.lon0) * INDEX.kx, (INDEX.lat0 - lat) * INDEX.kz], ts: () => TS, onFrame: [], onClick: null };
   if (window.TT_ELECTION) window.TT_ELECTION(window.TTMAP);
   if (window.TT_DISASTER) window.TT_DISASTER(window.TTMAP);
   setTime(params.get('night') === '1' ? 21 : parseFloat(params.get('time')) || 13.5);

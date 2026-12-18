@@ -36,9 +36,10 @@ async function load() {
 }
 async function loadRain() {
   try {
-    const [r, w] = await Promise.all([fetch(API + '/rain', { cache: 'no-store' }), fetch(API + '/wx', { cache: 'no-store' })]);
+    const [r, w, sy, rd] = await Promise.all(['/rain', '/wx', '/syn', '/radar'].map((u) => fetch(API + u, { cache: 'no-store' })));
     if (!r.ok) throw new Error('HTTP ' + r.status);
-    D.rain = await r.json(); D.temp = w.ok ? await w.json() : null; D.wxErr = '';
+    D.rain = await r.json(); D.temp = w.ok ? await w.json() : null; D.syn = sy.ok ? await sy.json() : null; D.radar = rd.ok ? await rd.json() : null; D.wxErr = '';
+    live();
   } catch (e) { D.wxErr = '暫時連不上資料來源（' + (e.message || e) + '）'; }
   D.wxLast = Date.now();
   if (D.wx) wxPanel();
@@ -232,7 +233,60 @@ $('disList').addEventListener('click', (e) => {
   if (it._c && D.open) { M.view.x = it._c[0]; M.view.z = it._c[1]; M.view.dist = Math.max(M.view.dist, 300); }
   panel();
 });
+// ---- 即時天氣：把觀測資料套到地圖的天空、雨、風、時間上 ----
+const WDEF = { drift: [0.02, 0.008] };
+function nowHour() { const d = new Date(Date.now() + 8 * 3600e3); return d.getUTCHours() + d.getUTCMinutes() / 60; }   // 台灣時間
+function live() {
+  if (!D.wx) return;
+  const syn = D.syn && D.syn.st ? D.syn.st : [], rd = D.radar, ws = (D.temp && D.temp.st) || [];
+  // 雷達：dBZ 15 以上算有雨
+  let wet = 0, mx = -1, n = 0;
+  if (rd && rd.v) for (const v of rd.v) { if (v >= -1) n++; if (v >= 15) wet++; if (v > mx) mx = v; }
+  const frac = n ? wet / n : 0, cnt = (re) => syn.filter((s) => re.test(s[3] || '')).length;
+  const rainSt = cnt(/雨|雷/), fogSt = cnt(/霧/) + syn.filter((s) => /^<\s*[0-2](\D|$)/.test(s[4] || '')).length;
+  let w = 'clear', why = '';
+  if (frac > 0.002 || rainSt >= 3) { w = 'rain'; why = frac > 0.002 ? '雷達顯示 ' + Math.round(frac * 100) + '% 的範圍有雨' : rainSt + ' 站回報下雨'; }
+  else if (fogSt >= 2) { w = 'fog'; why = fogSt + ' 站有霧或能見度低'; }
+  else {
+    const o = cnt(/陰/), c = cnt(/多雲|靄|霾/), cl = cnt(/晴/);
+    w = o > Math.max(c, cl) ? 'overcast' : c > cl ? 'cloudy' : 'clear';
+    why = '晴 ' + cl + ' 站、多雲 ' + c + ' 站、陰 ' + o + ' 站';
+  }
+  // 風：各站風向風速平均成一個向量（風向是「從哪裡吹來」）
+  let u = 0, v = 0, k = 0, sp = 0;
+  for (const s of ws) if (s[5] != null && s[6] != null && s[6] > 0) { const a = s[5] * Math.PI / 180; u += -Math.sin(a) * s[6]; v += Math.cos(a) * s[6]; sp += s[6]; k++; }
+  const mvx = k ? u / k : 0, mvz = k ? v / k : 0, spd = k ? sp / k : 0, len = Math.hypot(mvx, mvz);
+  D.now = { w, why, frac, mx, spd, dir: len > 0.05 ? (Math.atan2(-mvx, mvz) * 180 / Math.PI + 360) % 360 : null };
+  if (!D.saved) D.saved = { weather: M.getWeather(), hour: M.getHour() };
+  if (M.getWeather() !== w) M.setWeather(w);
+  M.setTime(nowHour());
+  const U = M.rainU;
+  if (len > 0.05) { U.uWDir.value.set(mvx / len, mvz / len); M.drift.value.set(-mvx / len * (0.006 + spd * 0.003), -mvz / len * (0.006 + spd * 0.003)); }
+  U.uWind.value = clamp(spd / 10, 0, 1);
+  if (w === 'rain') U.uDense.value = clamp(0.3 + Math.max(0, mx - 15) / 40, 0.3, 1);
+  // 雷達回波做成一張小貼圖，雨只下在有回波的地方
+  if (rd && rd.v && frac > 0.002) {
+    const W = rd.w, H = rd.h, px = new Uint8Array(W * H * 4);
+    for (let i = 0; i < W * H; i++) px[i * 4] = Math.round(clamp((rd.v[i] - 12) / 40, 0, 1) * 255);
+    if (D.mask) D.mask.dispose();
+    D.mask = new T.DataTexture(px, W, H, T.RGBAFormat); D.mask.magFilter = D.mask.minFilter = T.LinearFilter; D.mask.needsUpdate = true;
+    const [x0, z0] = M.ll(rd.lon0, rd.lat0), [x1, z1] = M.ll(rd.lon0 + W * rd.res, rd.lat0 + H * rd.res);
+    U.uMask.value = D.mask; U.uMaskBox.value.set(x0, z0, x1, z1); U.uMaskOn.value = 1;
+  } else U.uMaskOn.value = 0;
+}
+function unlive() {
+  if (!D.saved) return;
+  const U = M.rainU;
+  U.uMaskOn.value = 0; U.uWDir.value.set(1, 0); M.drift.value.set(WDEF.drift[0], WDEF.drift[1]);
+  M.setWeather(D.saved.weather); M.setTime(D.saved.hour);
+  D.saved = null; D.now = null;
+}
+const WNAME = { clear: '晴', cloudy: '多雲', overcast: '陰', rain: '下雨', fog: '霧' };
+const dirName = (d) => d == null ? '' : ['北', '東北', '東', '東南', '南', '西南', '西', '西北'][Math.round(d / 45) % 8] + '風';
 function wxPanel() {
+  const N = D.now;
+  $('wxNow').innerHTML = !N ? '' : '地圖已換成<b>現在的天氣</b>：' + WNAME[N.w] + '（' + esc(N.why) + '）' + (N.dir != null ? '　' + dirName(N.dir) + ' 平均 ' + N.spd.toFixed(1) + ' m/s' : '') +
+    '<br><span>時間已對到現在，雲和雨照風向飄' + (M.rainU.uMaskOn.value ? '，雨只下在雷達有回波的地方' : '') + '。雷達 ' + esc(fmt(D.radar && D.radar.time)) + '、測站 ' + esc(fmt(D.syn && D.syn.time)) + '</span>';
   const R = D.rain, rs = rainSt(), W = D.temp, ts = tempSt(), rain = D.wxMode === 'rain';
   for (const k of ['rain', 'temp']) $('wxMode_' + k).classList.toggle('on', D.wxMode === k);
   $('wxLegendRain').style.display = rain ? '' : 'none'; $('wxLegendTemp').style.display = rain ? 'none' : '';
@@ -252,7 +306,7 @@ function wxToggle(on) {
   D.wx = on;
   $('wx').style.display = on ? 'block' : 'none';
   $('wxToggle').classList.toggle('on', on);
-  if (on) { wxPanel(); loadRain(); }
+  if (on) { wxPanel(); loadRain(); } else unlive();
 }
 $('wxToggle').addEventListener('click', () => { wxToggle(!D.wx); $('wxToggle').blur(); });
 $('wxClose').addEventListener('click', () => wxToggle(false));
