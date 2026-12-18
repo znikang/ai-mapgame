@@ -3030,7 +3030,14 @@ function buildOverview() {
     try { addBridges(); } catch (e) { console.warn('[MAP] bridges failed: ' + e.message); }
   }
   for (const sp of OV.sp || []) { try { addSpecial(sp[0], sp[1], sp[2]); } catch (e) { console.warn('[MAP] landmark ' + sp[0] + ' failed: ' + e.message); } }
-  for (const p of OV.pl) addSprite(p[0], p[1], p[2], 'place', p[3]);
+  // 地名標籤：中文介面不顯示只有英文名的店家；跟地標標籤重複的（例如「第一航廈」與「桃園機場第一航廈」）也不顯示
+  const sites = (window.TT_LM_SITES || []).filter((S) => (S.region || 'north') === DATA);
+  const isEn = window.TT_LANG === 'en';
+  for (const p of OV.pl) {
+    if (!isEn && !/[\u3400-\u9fff]/.test(p[0])) continue;
+    if (sites.some((S) => Math.hypot(S.x - p[1], S.z - p[2]) < 4 && (S.name.includes(p[0]) || p[0].includes(S.name)))) continue;
+    addSprite(p[0], p[1], p[2], 'place', p[3]);
+  }
   for (const s of OV.st) addSprite(s[0], s[1], s[2], s[3] ? 'subway' : 'rail', 0);
 }
 
