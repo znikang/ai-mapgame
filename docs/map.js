@@ -501,7 +501,7 @@ function lmClearTrees(TL, ox, oz) {
   return out;
 }
 const LM_TRACK = [];
-function lmTrack(g, r) { LM_TRACK.push([g, r * 260]); }
+function lmTrack(g, r) { LM_TRACK.push([g, r * 130]); }
 function lmCull() {
   for (const [g, lim] of LM_TRACK) g.visible = Math.hypot(camera.position.x - g.position.x, camera.position.y - g.position.y, camera.position.z - g.position.z) < lim;
 }
@@ -3683,7 +3683,7 @@ function start() {
     // 自動測試：不啟動繪圖迴圈，由外部控制
     window.__map = {
       view, tiles, labels, sprites, INDEX, OV, failed, WALKER, walkerStep, ARMY, OWN, armyDrop, armyStep, setNight, setTime, setWeather, ENV, heightAt, TREES,
-      render: () => frame(0),
+      render: () => frame(0), LM_TRACK, info: () => { renderer.info.autoReset = false; renderer.info.reset(); frame(0); return { calls: renderer.info.render.calls, tris: renderer.info.render.triangles }; },
       work: () => { updateCamera(0); updateTiles(); const t0 = performance.now(); work(); return performance.now() - t0; },
       // 反覆推進直到該載入的區塊都載入並建立完成
       settle: async () => {
