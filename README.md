@@ -1,6 +1,6 @@
 # 北北基實景地圖
 
-用瀏覽器看的 3D 地圖，涵蓋台北市、新北市、基隆市（約 74 × 70 公里）。
+用瀏覽器看的 3D 地圖，涵蓋台北市、新北市、基隆市，以及桃園都會區與桃園機場（桃園、中壢、八德、平鎮、龜山、蘆竹、大園、大溪；約 87 × 70 公里）。
 道路、建築、河流、海岸、地形都由開放資料生成，以 three.js 繪製，不需要安裝任何東西。
 
 ## 怎麼看
@@ -29,7 +29,7 @@
 ## 內容
 
 - 地形起伏（最高約 2,280 公尺），道路與綠地貼著地形
-- 約 34 萬棟建築，依用途有不同立面；轉角修圓、高樓上段內縮
+- 約 42 萬棟建築，依用途有不同立面；轉角修圓、高樓上段內縮
 - 八個地標有專屬造型：台北 101、新光摩天大樓、中正紀念堂、圓山大飯店、台北車站、大巨蛋、國父紀念館、美麗華摩天輪
 - 夜景：窗戶亮燈、招牌、路燈
 - 遠近分級：拉遠只畫海岸、河流、山林、主要道路與高樓；拉近才載入鏡頭附近的區塊
@@ -46,25 +46,25 @@ docs/            網頁（GitHub Pages 的根目錄）
   fireworks.js   101 煙火（按上方「101 煙火」：切成夜晚、鏡頭轉到 101，放一輪約 26 秒的煙火）
   landmarks.js   地標的細緻造型（101、新光、中正紀念堂、兩廳院、牌樓、城門、圓山、台北車站、大巨蛋、國父紀念館、摩天輪、總統府、龍山寺、故宮、北藝中心、臺博館、西門紅樓、南山廣場、行天宮、小巨蛋、流行音樂中心、新北市政府、北美館、紅毛城、保安宮、孔廟、司法大廈、臺北賓館、清真寺、監察院、市政府、中山堂、臺大醫院舊館、北門郵局、新莊體育館、天文館）
   three.global.js  three.js r187（MIT），打包成單一檔案以便從本機直接開啟
-  north/         地圖資料：index.js、overview.js、t/<x>_<z>.js（3,683 個一公里見方的區塊）
+  north/         地圖資料：index.js、overview.js、t/<x>_<z>.js（4,320 個一公里見方的區塊）
 tools/
   build_tiles.py 由原始資料產生 docs/north
-  pack_tiles.js  把產生的資料壓成比較省空間的格式（60 MB → 24 MB，內容不變）
+  pack_tiles.js  把產生的資料壓成比較省空間的格式（72 MB → 28 MB，內容不變）
 ```
 
 ## 重新產生地圖資料
 
-原始資料沒有放進倉庫（共約 550 MB），要重做的話先下載到 `info/`：
+原始資料沒有放進倉庫（共約 600 MB），要重做的話先下載到 `info/`：
 
 1. **OpenStreetMap**：從 <https://download.geofabrik.de/asia/taiwan.html> 下載 `taiwan-latest.osm.pbf`
 2. **建築（Overture Maps）**：
    ```
-   uvx overturemaps download --bbox=121.28,24.67,122.01,25.30 -f geojson --type=building -o info/overture_north.geojson
+   uvx overturemaps download --bbox=121.15,24.67,122.01,25.30 -f geojson --type=building -o info/overture_north.geojson
    ```
 3. **地形（Terrain Tiles，terrarium 格式）**：
    ```
    mkdir -p info/dem
-   for x in $(seq 3427 3436); do for y in $(seq 1750 1758); do
+   for x in $(seq 3426 3436); do for y in $(seq 1750 1758); do
      curl -s -o info/dem/12_${x}_${y}.png https://s3.amazonaws.com/elevation-tiles-prod/terrarium/12/$x/$y.png
    done; done
    ```
@@ -73,7 +73,7 @@ tools/
 
 ```
 pip install osmium pillow numpy
-python3 tools/build_tiles.py docs/north 24.67 121.28 25.30 122.01
+python3 tools/build_tiles.py docs/north 24.67 121.15 25.30 122.01
 node tools/pack_tiles.js docs/north   # 壓縮資料檔；不跑也可以，檢視器兩種格式都讀得懂
 ```
 
