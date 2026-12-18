@@ -423,4 +423,54 @@
     K.done();
   };
 
+  // ---------------------------------------------------------------- 嘉義車站
+  // 1933 年的車站：米白色的兩層站房，中間挑高的大廳有三扇直長的大窗，前面一道雨庇；正面朝東南的站前廣場。
+  SITES.push({ region: 'south', key: 'cyst', name: '嘉義車站', x: -603.08, z: -6403.36, angle: 0.862, hu: 3.6, hv: 1.4, skip: [[-601.54, -6404.11]] });
+  LM.cyst = (c, S) => {
+    const K = Kit(c);
+    const gw = winTex('s_cy', { nx: 6, ny: 2, frame: '#efe8da', glass: ['#3e4d55', '#4a5a62'], gx: 0.45, gy: 0.4, lit: 0.6, seed: 51 });
+    const wall = c.stdMat(1, 0.98, 0.94, { roughness: 0.7, map: gw.map, emissiveMap: gw.emis }, LIT);
+    const trim = c.stdMat(0.92, 0.9, 0.85, { roughness: 0.6 }, [0.35, 0.33, 0.3]);
+    const glass = c.stdMat(0.25, 0.32, 0.36, { roughness: 0.2 }, [0.9, 0.75, 0.45]);
+    const roofM = c.stdMat(0.42, 0.42, 0.42, { roughness: 0.6 }, [0.06, 0.06, 0.06]);
+    const blk = (x0, x1, z0, z1, h) => { K.box(wall, x1 - x0, h, z1 - z0, (x0 + x1) / 2, h / 2, (z0 + z1) / 2, { cell: [2.4, 0.76] }); K.box(trim, x1 - x0 + 0.06, 0.07, z1 - z0 + 0.06, (x0 + x1) / 2, h + 0.03, (z0 + z1) / 2); };
+    blk(-2.95, -1.3, -1.33, 0, 0.72); blk(1.2, 3.5, -1.33, 0.68, 0.72); blk(-1.3, 1.2, -1.33, -0.2, 0.72);
+    // 中央大廳
+    K.box(trim, 2.5, 1.3, 1.1, -0.05, 0.65, 0.35);
+    for (const x of [-0.7, 0, 0.7]) K.box(glass, 0.4, 0.85, 0.03, x - 0.05, 0.6, 0.91);
+    for (const x of [-1.1, -0.35, 0.35, 1.0]) K.box(trim, 0.12, 1.3, 0.08, x - 0.05, 0.65, 0.92);
+    K.box(trim, 2.6, 0.1, 1.2, -0.05, 1.33, 0.35);
+    K.box(c.stdMat(0.2, 0.22, 0.25, { roughness: 0.5 }, [0.7, 0.6, 0.4]), 1.2, 0.14, 0.03, -0.05, 1.12, 0.93);      // 站名牌
+    K.box(roofM, 3.4, 0.06, 0.7, -0.05, 0.42, 1.25);                                                         // 雨庇
+    for (const x of [-1.6, 1.5]) K.box(trim, 0.08, 0.42, 0.08, x, 0.21, 1.55);
+    K.done();
+  };
+
+  // ---------------------------------------------------------------- 澄清湖中興塔
+  // 湖邊山頭上的八角七層塔（約 43 公尺），白牆紅柱、橘黃琉璃瓦。
+  SITES.push({ region: 'south', key: 'zhongxing', name: '澄清湖中興塔', x: -1613.23, z: 2577.93, angle: 0, hu: 0.7, hv: 0.7, skip: [[-1613.07, 2577.28]], pad: 0.5 });
+  LM.zhongxing = (c, S) => {
+    const K = Kit(c);
+    const wall = c.stdMat(0.95, 0.93, 0.88, { roughness: 0.6 }, [0.35, 0.33, 0.28]);
+    const red = c.stdMat(0.72, 0.16, 0.1, { roughness: 0.55 }, [0.45, 0.1, 0.05]);
+    const roofM = c.stdMat(0.92, 0.6, 0.18, { roughness: 0.5, side: T.DoubleSide }, [0.4, 0.22, 0.04]);
+    const stone = c.stdMat(0.72, 0.7, 0.66, { roughness: 0.85 }, [0.2, 0.2, 0.18]);
+    const gold = c.stdMat(0.9, 0.72, 0.3, { roughness: 0.35, metalness: 0.6 }, [0.5, 0.36, 0.1]);
+    K.loft(stone, OCT, [[-1, 0.85], [0.22, 0.85], [0.25, 0.9]]);
+    let y = 0.25, r = 0.55;
+    for (let f = 0; f < 7; f++) {
+      const h = f ? 0.4 : 0.52;
+      K.loft(wall, OCT, [[y, r], [y + h, r]]);
+      for (const [cx, cz] of OCT) K.cyl(red, 0.02, 0.02, h, 6, cx * r * 1.03, y + h / 2, cz * r * 1.03);
+      for (const [cx, cz] of OCT) K.box(red, 0.12, h * 0.5, 0.02, cx * r * 1.0, y + h * 0.45, cz * r * 1.0, { ry: -Math.atan2(cz, cx) + Math.PI / 2 });
+      y += h;
+      K.loft(roofM, OCT, [[y + 0.03, r + 0.22], [y, r + 0.26], [y + 0.12, r * 0.92]]);
+      y += 0.08; r -= 0.035;
+    }
+    K.loft(roofM, OCT, [[y, r + 0.26], [y + 0.35, 0.04]]);
+    K.cyl(gold, 0.012, 0.05, 0.5, 8, 0, y + 0.55, 0);
+    K.add(gold, new T.SphereGeometry(0.05, 10, 8), 0, y + 0.36, 0);
+    K.done();
+  };
+
 })();
