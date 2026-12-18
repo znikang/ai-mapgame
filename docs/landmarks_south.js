@@ -333,9 +333,9 @@
   SITES.push({ region: 'south', key: 'britcon', name: '打狗英國領事館', x: -2389.5, z: 3109.3, angle: -0.42, hu: 0.7, hv: 1.15, skip: [[-2388.77, 3108.31]], pad: 0.4 });
   LM.britcon = (c, S) => {
     const K = Kit(c), hu = S.hu, hv = S.hv;
-    const brick = c.stdMat(0.66, 0.3, 0.2, { roughness: 0.85, map: lineTex('s_brit', 8, 20, '#ffffff', '#c9a99a', 2) }, [0.3, 0.12, 0.06]);
+    const brick = S.white ? c.stdMat(0.96, 0.95, 0.91, { roughness: 0.7 }, [0.4, 0.38, 0.34]) : c.stdMat(0.66, 0.3, 0.2, { roughness: 0.85, map: lineTex('s_brit', 8, 20, '#ffffff', '#c9a99a', 2) }, [0.3, 0.12, 0.06]);
     const white = c.stdMat(0.95, 0.94, 0.9, { roughness: 0.6 }, [0.4, 0.38, 0.34]);
-    const roofM = c.stdMat(0.4, 0.38, 0.36, { roughness: 0.6 }, [0.06, 0.06, 0.05]);
+    const roofM = S.white ? c.stdMat(0.62, 0.24, 0.16, { roughness: 0.6 }, [0.1, 0.04, 0.02]) : c.stdMat(0.4, 0.38, 0.36, { roughness: 0.6 }, [0.06, 0.06, 0.05]);
     const dark = c.stdMat(0.18, 0.12, 0.1, { roughness: 0.7 }, [0.5, 0.35, 0.18]);
     const H = 0.36;
     K.box(white, hu * 2 + 0.1, 0.12, hv * 2 + 0.1, 0, -0.02, 0);
@@ -611,6 +611,31 @@
     K.add(rock, g, 0, -0.3, 0, { flat: true });
     K.add(rock, new T.IcosahedronGeometry(0.45, 0).scale(1.6, 0.4, 1.1), 0.1, -0.1, 0);
     K.add(leaf, new T.IcosahedronGeometry(0.14, 0).scale(1.4, 0.5, 1), -0.1, 1.55, 0);
+    K.done();
+  };
+
+  // ---------------------------------------------------------------- 安平 德記洋行與樹屋
+  // 德記洋行：白色兩層洋樓，四周拱廊（沿用英國領事館的造型，換成白牆紅瓦）。
+  // 樹屋：後面的老倉庫只剩紅磚牆，整個被一棵老榕樹的根與枝幹包住，上面一大片樹冠。
+  SITES.push({ region: 'south', key: 'britcon', white: true, name: '德記洋行', x: -3488.7, z: -1143.9, angle: 0.08, hu: 1.2, hv: 1.15, skip: [[-3489.85, -1142.58]] });
+  SITES.push({ region: 'south', key: 'treehouse', name: '安平樹屋', x: -3486.2, z: -1144.6, angle: 0.08, hu: 1.3, hv: 1.6, skip: [[-3486.48, -1145.19], [-3484.78, -1143.56], [-3486.11, -1146.69]], pad: 0.4 });
+  LM.treehouse = (c, S) => {
+    const K = Kit(c), R = rng(1867);
+    const brick = c.stdMat(0.6, 0.3, 0.22, { roughness: 0.9, map: lineTex('s_tree', 6, 14, '#ffffff', '#b89a8c', 2) }, [0.15, 0.06, 0.04]);
+    const bark = c.stdMat(0.42, 0.36, 0.3, { roughness: 0.95 }, [0.05, 0.04, 0.03]);
+    const leaf = c.stdMat(0.2, 0.4, 0.18, { roughness: 0.85, flatShading: true }, [0.02, 0.05, 0.02]);
+    const wood = c.stdMat(0.5, 0.38, 0.26, { roughness: 0.8 }, [0.08, 0.05, 0.03]);
+    // 殘牆：四面磚牆，有的倒了一半、開著大窗洞
+    for (const [x, z, w, d, h] of [[0, -1.2, 2.2, 0.12, 0.55], [0, 1.2, 2.2, 0.12, 0.35], [-1.05, 0, 0.12, 2.4, 0.5], [1.05, -0.3, 0.12, 1.8, 0.45], [0, 0, 0.1, 1.2, 0.4]]) {
+      K.box(brick, w, h, d, x, h / 2, z, { cell: [0.6, 0.6] });
+      if (w > 1) for (const ox of [-0.5, 0.5]) K.box(c.stdMat(0.12, 0.08, 0.06, { roughness: 0.9 }, [0.02, 0.01, 0.01]), 0.3, 0.22, d + 0.02, x + ox, h * 0.55, z);
+    }
+    // 榕樹：幾根粗幹爬過牆頭，氣根垂下來，上面一片很寬的樹冠
+    for (let i = 0; i < 5; i++) { const a = i * 1.3, x0 = Math.cos(a) * 0.9, z0 = Math.sin(a) * 1.0; K.rod(bark, V3(x0, 0, z0), V3(x0 * 0.3, 0.9, z0 * 0.3), 0.07); K.rod(bark, V3(x0 * 0.3, 0.9, z0 * 0.3), V3(x0 * 1.1, 1.1, z0 * 1.1), 0.05); }
+    for (let i = 0; i < 30; i++) { const x = (R() - 0.5) * 2.2, z = (R() - 0.5) * 2.6; K.rod(bark, V3(x, 0.02, z), V3(x * 0.9, 0.7 + R() * 0.4, z * 0.9), 0.012 + R() * 0.012); }
+    for (let i = 0; i < 9; i++) { const a = i / 9 * Math.PI * 2, d = 0.4 + R() * 0.9; K.add(leaf, new T.IcosahedronGeometry(0.55 + R() * 0.3, 1).scale(1.2, 0.55, 1.2), Math.cos(a) * d, 1.15 + R() * 0.2, Math.sin(a) * d * 1.2); }
+    // 參觀用的木棧道與樓梯
+    K.box(wood, 0.3, 0.04, 2.0, 0.55, 0.5, 0.1); for (const z of [-0.85, 1.05]) K.box(wood, 0.04, 0.5, 0.04, 0.55, 0.25, z);
     K.done();
   };
 
