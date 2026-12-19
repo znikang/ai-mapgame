@@ -3406,6 +3406,7 @@ function buildTile(key, d) {
   if (dm) { dm.castShadow = true; dm.receiveShadow = true; group.add(dm); }
   addPillars(group, pillars);
 
+  entry.r = d.r; entry.wa = d.w; entry.rv = d.rv; entry.sc = sc; if (!entry.hf) entry.hf = hf;   // 留給風水模式等功能查附近的道路、水域
   // 4. 建築：離視角遠的區塊先用簡化版（不修圓角、不做倒角、沒有屋頂上的小東西），靠近才換成完整版
   if (d.b.length) {
     entry.b = d.b; entry.hf = hf;
@@ -3866,6 +3867,7 @@ function start() {
   if (window.TT_ELECTION) window.TT_ELECTION(window.TTMAP);
   if (window.TT_DISASTER) window.TT_DISASTER(window.TTMAP);
   if (window.TT_FUN) window.TT_FUN(window.TTMAP);
+  if (window.TT_FENGSHUI) window.TT_FENGSHUI(window.TTMAP);
   setTime(params.get('night') === '1' ? 21 : parseFloat(params.get('time')) || 13.5);
   setWeather(WEATHERS[params.get('weather')] ? params.get('weather') : 'clear'); ptMark('modes');
   console.log('[MAP] startup ' + PT.join(', '));

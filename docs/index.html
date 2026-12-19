@@ -80,6 +80,15 @@
   #funList .s { color: var(--muted); font-size: 12.5px; margin: 2px 0 0 18px; } #funList a { color: #8ab4ff; } #funList .none { color: var(--muted); padding: 10px 2px; }
   #funList .venue { padding: 4px 0 8px; } #funList .venue b { display: block; font-size: 16px; margin-top: 6px; } #funList .venue .s { margin-left: 0; } #funBack { padding: 3px 9px; font-size: 12.5px; }
   #funList .show { border-top: 1px solid rgba(255,255,255,0.08); padding: 7px 2px; } #funList .show .tm { font-variant-numeric: tabular-nums; } #funList .show .cat { color: var(--muted); font-size: 12px; } #funList .show .t { margin: 2px 0 0 18px; }
+  #fs { display: none; right: 10px; top: var(--topH, 64px); width: 360px; max-height: calc(100vh - 150px); overflow: auto; font-size: 14px; }
+  #fs .row { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; } #fs .row b { font-size: 17px; } #fsClose { margin-left: auto; padding: 2px 9px; }
+  #fs .hint { color: var(--muted); font-size: 12.5px; line-height: 1.5; } #fs .src { margin-top: 8px; }
+  .fsScore { display: flex; align-items: baseline; gap: 10px; margin-bottom: 8px; } .fsScore span { font-size: 40px; font-weight: 700; line-height: 1; } .fsScore b { font-size: 18px; } .fsScore i { margin-left: auto; color: var(--muted); font-style: normal; font-size: 12.5px; }
+  .fsItem { padding: 7px 9px; margin-bottom: 6px; border-radius: 8px; background: rgba(255,255,255,0.05); border-left: 4px solid #8a96a3; line-height: 1.5; }
+  .fsItem.good { border-left-color: #5fd38a; } .fsItem.bad { border-left-color: #ff7a5a; } .fsItem b { margin-right: 4px; }
+  .fsItem .fix { margin-top: 3px; color: #ffd98a; font-size: 13px; }
+  #fsToggle.on { background: #8a5a12; }
+  @media (max-width: 640px) { #fs { left: 10px; right: 10px; width: auto; top: auto; bottom: 120px; max-height: 50vh; } }
   @media (max-width: 640px) { #fun { left: 10px; right: 10px; width: auto; top: auto; bottom: 120px; max-height: 50vh; } }
   #elec button:disabled { opacity: 0.45; cursor: default; }
   #elecResult { display: none; position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); background: var(--panel); border-radius: 14px; padding: 18px 24px; min-width: 300px; max-height: 70vh; overflow: auto; text-align: center; }
@@ -106,6 +115,7 @@
   <select id="weather" title="天氣"></select>
   <button id="elecToggle" title="在地圖上打一場虛構選舉">選舉模式</button>
   <button id="wxToggle" title="顯示氣象署雨量站的即時雨量">氣象提示</button>
+  <button id="fsToggle" title="點一棟房子，看它的風水格局（傳統巒頭的趣味解讀）">風水</button>
   <button id="funToggle" title="地圖上的音樂、戲劇、舞蹈、展覽、電影活動（文化部公開資料）">娛樂地圖</button>
   <button id="fwToggle" title="在台北 101 放一場跨年煙火（會切成夜晚、把鏡頭轉過去）">101 煙火</button>
   <button id="disToggle" title="顯示目前北北基桃的災害示警（國家災害防救科技中心公開資料）">災害示警</button>
@@ -115,7 +125,7 @@
   <span id="stat"></span>
 </div>
 <div id="help" class="panel">左鍵拖曳：平移　右鍵拖曳：旋轉與俯仰　滾輪：縮放　WASD：平移　Q/E：旋轉　N：日夜切換</div>
-<div id="credit">v83　地圖資料 © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors　建築 © <a href="https://overturemaps.org" target="_blank" rel="noopener">Overture Maps Foundation</a></div>
+<div id="credit">v84　地圖資料 © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors　建築 © <a href="https://overturemaps.org" target="_blank" rel="noopener">Overture Maps Foundation</a></div>
 <div id="army" class="panel"><span id="armyInfo">紅 0 人 0 屋　藍 0 人 0 屋</span> <button id="dropRed" title="按下後點地圖放紅隊，再按一次取消">放紅隊</button> <button id="dropBlue" title="按下後點地圖放藍隊，再按一次取消">放藍隊</button> <button id="armyClear">清空</button></div>
 <div id="walk" class="panel"><span id="walkInfo">小人</span> <button id="walkGo" title="直接飛到他附近">偷看位置</button> <button id="walkFollow">跟著他</button></div>
 <div id="elec" class="panel">
@@ -150,6 +160,11 @@
   <div id="funMeta" class="hint">讀取中…</div>
   <div id="funList"></div>
   <div class="hint src">資料來源：文化部「藝文活動」開放資料（每天更新）。只有時間、票價說明和購票連結，沒有即時剩餘座位，實際以售票網站為準。點場地看場次；類別全開時點一個＝只看那一類。</div>
+</div>
+<div id="fs" class="panel">
+  <div class="row"><b>風水</b><button id="fsClose" title="關閉">✕</button></div>
+  <div id="fsBody"></div>
+  <div class="hint src">依地形、水域、道路與鄰近建築，用傳統「巒頭」形勢派的說法解讀，屬於民俗趣味，沒有科學根據，也不是購屋建議。坐向是以房子朝向最近道路的一面推測。</div>
 </div>
 <div id="dis" class="panel">
   <div class="row"><b>災害示警</b><button id="disClose" title="關閉">✕</button></div>
@@ -222,10 +237,11 @@
 <script src="landmarks_east.js?v=7"></script>
 <script src="landmarks_north.js?v=6"></script>
 <script src="landmarks_south2.js?v=6"></script>
-<script src="map.js?v=83"></script>
+<script src="map.js?v=84"></script>
 <script src="election.js?v=17"></script>
 <script src="disaster.js?v=14"></script>
 <script src="fun.js?v=3"></script>
+<script src="fengshui.js?v=1"></script>
 <script src="fireworks.js?v=1"></script>
 <!-- 流量統計：Cloudflare Web Analytics（不用 cookie、不記個人資料；token 本來就是公開的） -->
 <script defer src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "399e16123973415eb5c7cadec8ee5d93"}'></script>
