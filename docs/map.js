@@ -613,6 +613,7 @@ function siteSettle() {
   }
 }
 function lmCull() {
+  siteLazy();
   siteSettle();
   for (const [g, lim] of LM_TRACK) g.visible = Math.hypot(camera.position.x - g.position.x, camera.position.y - g.position.y, camera.position.z - g.position.z) < lim;
 }
@@ -698,6 +699,22 @@ function addCityGates() {
     addSprite(G.name, G.x, G.z, 'place', 2);
   }
 }
+const SITE_LAZY = [];
+function siteDone(g, S) {
+  SITE_GROUPS.push({ g, S, k: Math.floor(S.x / TS) + '_' + Math.floor(S.z / TS), y0: g.position.y });
+  addSprite(S.name, S.x, S.z, 'place', 2);
+  if (S.zone) lmZone(S.zone[0], S.zone[1], 0, S.zone[2], S.zone[3]); else lmZone(S.x, S.z, S.angle, S.hu + (S.pad || 0.3), S.hv + (S.pad || 0.3));
+}
+// 每一幀最多建一個靠近鏡頭的地標，避免一次建很多造成卡頓
+function siteLazy() {
+  for (let i = 0; i < SITE_LAZY.length; i++) {
+    const q = SITE_LAZY[i], g = q.g;
+    if (Math.hypot(camera.position.x - g.position.x, camera.position.y - g.position.y, camera.position.z - g.position.z) > q.lim) continue;
+    SITE_LAZY.splice(i, 1);
+    if (lmDetail(q.S.key, g, q.S)) scene.add(g);
+    return;
+  }
+}
 function addSites() {
   for (const S of window.TT_LM_SITES || []) {
     if ((S.region || 'north') !== DATA || !(window.TT_LM && window.TT_LM[S.key]) || !tileSet.has(Math.floor(S.x / TS) + '_' + Math.floor(S.z / TS))) continue;
@@ -706,7 +723,9 @@ function addSites() {
     g.rotation.y = S.angle;
     if (S.sc) g.scale.setScalar(S.sc);
     { const cs = Math.cos(S.angle), sn = Math.sin(S.angle), y0 = g.position.y; S.gh = (lx, lz) => coarseH(S.x + lx * cs + lz * sn, S.z - lx * sn + lz * cs) - 0.02 - y0; }   // 斜坡上的園區用：模型座標 → 相對地面高
-    if (lmDetail(S.key, g, S)) { scene.add(g); SITE_GROUPS.push({ g, S, k: Math.floor(S.x / TS) + '_' + Math.floor(S.z / TS), y0: g.position.y }); addSprite(S.name, S.x, S.z, 'place', 2); if (S.zone) lmZone(S.zone[0], S.zone[1], 0, S.zone[2], S.zone[3]); else lmZone(S.x, S.z, S.angle, S.hu + (S.pad || 0.3), S.hv + (S.pad || 0.3)); }
+    // 遠處也要看得到的（far）馬上建；其他等鏡頭靠近才建（lmCull 裡的 siteLazy），啟動時就不用一次建好整區幾十個地標
+    if (!S.far && (!TEST || params.get('lazy'))) { SITE_LAZY.push({ g, S, lim: (Math.max(S.hu, S.hv) * (S.sc || 1) + 1) * 130 * 1.2 }); siteDone(g, S); continue; }
+    if (lmDetail(S.key, g, S)) { scene.add(g); siteDone(g, S); }
   }
 }
 function addPalaces() {
@@ -2904,7 +2923,9 @@ function updateCamera(dt) {
 
 // ---------------------------------------------------------------- 總覽層（永遠顯示）
 
+const PT = []; let ptT = 0; const ptMark = (n) => { const t = performance.now(); if (ptT) PT.push(n + ' ' + Math.round(t - ptT)); ptT = t; };   // 啟動各步驟花的時間（console 的 [MAP] 訊息會列出）
 function buildOverview() {
+  ptMark('');
   ovGroup = new T.Group();
   scene.add(ovGroup);
   const b = INDEX.bounds;
@@ -2943,12 +2964,14 @@ function buildOverview() {
   for (const rl of OV.rl) if (rl[0] === 0) ribbon(flat, smoothLine(rl[1], 1, 5), 1, 0.5, 0, false, RAIL);
   for (const r of OV.r) ribbon(flat, smoothLine(r[2], 1, ROAD_R[r[0]]), 1, r[1], 0, true, ROAD[r[0]]);
   ovFlatMesh = flat.mesh(bakeMat);
+  ptMark('flat');
   if (ovFlatMesh) { ovFlatMesh.frustumCulled = false; bakeScene.add(ovFlatMesh); }
 
   // 烘焙成一張全區貼圖，貼到粗網格上
   const ovSize = Math.min(Number(params.get('ovtex')) || QUALITIES[quality].ov, MAX_TEX);
   const ovRT = makeRT(ovSize);
   bake(ovRT, X0, Z0, X1, Z1);
+  ptMark('bake');
   const cols = TERR.cols, rows = TERR.rows, pos = new Float32Array(cols * rows * 3), uv = new Float32Array(cols * rows * 2), idx = new Uint32Array((cols - 1) * (rows - 1) * 6);
   for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
     const o = j * cols + i;
@@ -2969,6 +2992,7 @@ function buildOverview() {
   const terrain = new T.Mesh(tg, ovTerrainMat);
   terrain.receiveShadow = true;
   ovGroup.add(terrain);
+  ptMark('terrain');
   // 範圍外一大片底色
   const outerMat = new T.MeshStandardMaterial({ color: bgCol, roughness: hasCoast ? 0.4 : 1 });
   if (hasCoast) { outerMat.onBeforeCompile = (sh) => withWater(sh, 'all'); outerMat.customProgramCacheKey = () => 'sea'; }
@@ -3011,6 +3035,7 @@ function buildOverview() {
   ovGroup.add(lines);
   ovGroup.userData.lines = lines;
   farLamps = lampPoints(lampPos, lampFarMat);
+  ptMark('lines');
   farLamps.frustumCulled = false;
   farLamps.visible = false;
   ovGroup.add(farLamps);
@@ -3024,12 +3049,14 @@ function buildOverview() {
   if (lmesh) { lmesh.castShadow = true; lmesh.receiveShadow = true; ovGroup.add(lmesh); }
   DECK_OX = 0; DECK_OZ = 0;
   if (IS_NORTH && tileSet.has('-19_-20')) { try { addDanjiangBridge(); } catch (e) { console.warn('[MAP] danjiang bridge failed: ' + e.message); } }
-  try { addSites(); } catch (e) { console.warn('[MAP] sites failed: ' + e.message); }
+  ptMark('preSites'); try { addSites(); } catch (e) { console.warn('[MAP] sites failed: ' + e.message); }
   try { addWind(); } catch (e) { console.warn('[MAP] wind failed: ' + e.message); }
+  ptMark('sites+wind');
   if (IS_NORTH) {
     try { addPalaces(); } catch (e) { console.warn('[MAP] palaces failed: ' + e.message); }
     try { addBridges(); } catch (e) { console.warn('[MAP] bridges failed: ' + e.message); }
   }
+  ptMark('beforeLM');
   for (const sp of OV.sp || []) { try { addSpecial(sp[0], sp[1], sp[2]); } catch (e) { console.warn('[MAP] landmark ' + sp[0] + ' failed: ' + e.message); } }
   // 地名標籤：中文介面不顯示只有英文名的店家；跟地標標籤重複的（例如「第一航廈」與「桃園機場第一航廈」）也不顯示
   const sites = (window.TT_LM_SITES || []).filter((S) => (S.region || 'north') === DATA);
@@ -3041,6 +3068,7 @@ function buildOverview() {
     addSprite(p[0], p[1], p[2], 'place', p[3]);
   }
   for (const s of OV.st) addSprite(s[0], s[1], s[2], s[3] ? 'subway' : 'rail', 0);
+  ptMark('labels');
 }
 
 function addPillars(group, pillars) {
@@ -3830,8 +3858,8 @@ function start() {
   const t0 = performance.now();
   buildOverview();
   view.y = heightAt(view.x, view.z);
-  buildUi();
-  applyQuality(quality, false);
+  buildUi(); ptMark('ui');
+  applyQuality(quality, false); ptMark('quality');
   try { walkerInit(); armyInit(); } catch (e) { console.warn('[MAP] walker failed: ' + e.message); }
   // 給其他模式（election.js）用的介面：地圖的資料與幾個工具函式
   window.TTMAP = { region: DATA, bounds: INDEX.bounds, T, scene, view, tiles, OV, ARMY, OWN, CAP, FLAGS, TEAM_COL, WALKER, heightAt, tileCentres, screenToGround, toast, inWater, clamp, col, setWeather, getWeather: () => weather, setTime, getHour: () => HOUR, rainU: rain.material.uniforms, drift: ENV.drift, ll: (lon, lat) => [(lon - INDEX.lon0) * INDEX.kx, (INDEX.lat0 - lat) * INDEX.kz], ts: () => TS, onFrame: [], onClick: null };
@@ -3839,7 +3867,8 @@ function start() {
   if (window.TT_DISASTER) window.TT_DISASTER(window.TTMAP);
   if (window.TT_FUN) window.TT_FUN(window.TTMAP);
   setTime(params.get('night') === '1' ? 21 : parseFloat(params.get('time')) || 13.5);
-  setWeather(WEATHERS[params.get('weather')] ? params.get('weather') : 'clear');
+  setWeather(WEATHERS[params.get('weather')] ? params.get('weather') : 'clear'); ptMark('modes');
+  console.log('[MAP] startup ' + PT.join(', '));
   console.log('[MAP] overview built in ' + Math.round(performance.now() - t0) + ' ms, tiles available: ' + tileSet.size + ', terrain: ' + (OV.terrain ? 'yes' : 'no') + ', landmarks: ' + (OV.sp || []).length);
   if (TEST) {
     // 自動測試：不啟動繪圖迴圈，由外部控制
